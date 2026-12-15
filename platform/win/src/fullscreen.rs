@@ -6,7 +6,9 @@
 //! Auto hide the bar reserves no space, so maximized windows cover the whole screen, and
 //! browsers that draw their own title bar fill it with their inside too. Since GitHub issue 59
 //! neither does a maximized window that does not cover the whole screen, even when Windows
-//! announced it (`bevel_core::maximized::fullscreen`, which holds the rule).
+//! announced it (`bevel_core::maximized::fullscreen`, which holds the rule). And in the moment after
+//! the bar's own place changed (`bevel_core::bar_place::Settle`) no maximized window counts at all
+//! (`fullscreen_settling`; the person's report of 2026-12-15).
 
 use std::collections::HashSet;
 use std::ptr::null_mut;
@@ -55,13 +57,14 @@ impl Fullscreen {
     }
 
     /// Works out which app, if any, the bar should be behind now (`screen` is the main
-    /// screen's rectangle); true if that changed.
-    pub fn update(&mut self, screen: &RECT) -> bool {
+    /// screen's rectangle; `settling`: the moment after the bar's own place changed, when no
+    /// maximized window counts, `bevel_core::maximized::fullscreen_settling`); true if that changed.
+    pub fn update(&mut self, screen: &RECT, settling: bool) -> bool {
         // SAFETY: read-only queries; all accept any window handle, even one that has gone.
         let now = unsafe {
             self.reported.retain(|&w| IsWindow(w as HWND) != 0);
             let front = GetForegroundWindow();
-            if self.counts(front, screen) {
+            if self.counts(front, screen, settling) {
                 Some(front as usize)
             } else {
                 // A fullscreen app stays so while the window in front is on another screen, or
@@ -69,7 +72,7 @@ impl Fullscreen {
                 let elsewhere = front.is_null()
                     || !on_main_screen(front)
                     || GetWindowLongPtrW(front, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
-                self.behind.filter(|&w| elsewhere && self.counts(w as HWND, screen))
+                self.behind.filter(|&w| elsewhere && self.counts(w as HWND, screen, settling))
             }
         };
         let changed = now != self.behind;
@@ -81,12 +84,16 @@ impl Fullscreen {
     ///
     /// # Safety
     /// Only read-only queries; any window handle.
-    unsafe fn counts(&self, window: HWND, screen: &RECT) -> bool {
+    unsafe fn counts(&self, window: HWND, screen: &RECT, settling: bool) -> bool {
         // SAFETY: as above.
         unsafe {
             can_be_fullscreen(window)
                 && on_main_screen(window)
-                && bevel_core::maximized::fullscreen(seen(window, self.reported.contains(&(window as usize))), edges(*screen))
+                && bevel_core::maximized::fullscreen_settling(
+                    seen(window, self.reported.contains(&(window as usize))),
+                    edges(*screen),
+                    settling,
+                )
         }
     }
 }

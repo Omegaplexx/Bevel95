@@ -566,6 +566,67 @@ pub fn keep_first() {
     }
 }
 
+thread_local! {
+    /// When the stand-in stepped aside (`step_aside`), until it is first again (`step_back`), and how
+    /// deep: a reservation made while another waits on Explorer (the work area's change reaches the
+    /// bar as WM_SETTINGCHANGE during the outer ABM_SETPOS, and the bar places itself again) leaves
+    /// the stand-in aside until the outer one is done.
+    static ASIDE_SINCE: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+    static ASIDE_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// The stand-in steps behind Explorer's taskbar window for a moment, so that the bar's own appbar
+/// calls that reserve its strip (ABM_NEW, ABM_QUERYPOS, ABM_SETPOS: `appbar`) reach Explorer itself.
+/// Passed on by the stand-in, such a call made in the stand-in's own process never took: Explorer
+/// never set the strip asked for (the live try of 2026-12-15: a stand-in of the probe's own on the
+/// same thread as its appbar, or on another thread of the same process, and the work area did not
+/// change; straight to Explorer, or through Bevel95's stand-in from another process, it followed at
+/// once). Believed, not seen in Windows' code: SHAppBarMessage hands the strip over in shared memory
+/// made for the first "Shell_TrayWnd"'s process, which is the caller's own here. True when the first "Shell_TrayWnd" is not the stand-in now (stepped aside, or
+/// none is up); `step_back` puts it first again either way.
+pub fn step_aside() -> bool {
+    let depth = ASIDE_DEPTH.with(|d| {
+        d.set(d.get() + 1);
+        d.get()
+    });
+    let tray = TRAY.load(Ordering::SeqCst) as HWND;
+    if tray.is_null() {
+        return true;
+    }
+    let class = wide(TRAY_CLASS);
+    // SAFETY: our own window; a plain query.
+    unsafe {
+        if depth == 1 {
+            ASIDE_SINCE.with(|a| a.set(Some(Instant::now())));
+            SetWindowPos(tray, windows_sys::Win32::UI::WindowsAndMessaging::HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+        FindWindowW(class.as_ptr(), null()) != tray
+    }
+}
+
+/// The stand-in first again after `step_aside` (quietly: this is not Windows' taskbar coming first).
+/// Programs that sent their icons meanwhile sent them to Explorer: when the moment lasted more than a
+/// quarter of a second (Explorer slow to answer the probe), they are asked again soon.
+pub fn step_back() {
+    let depth = ASIDE_DEPTH.with(|d| {
+        d.set(d.get().saturating_sub(1));
+        d.get()
+    });
+    if depth > 0 {
+        return;
+    }
+    let tray = TRAY.load(Ordering::SeqCst) as HWND;
+    let since = ASIDE_SINCE.with(|a| a.take());
+    if tray.is_null() {
+        return;
+    }
+    // SAFETY: our own window.
+    unsafe { SetWindowPos(tray, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+    if since.is_some_and(|t| t.elapsed() >= std::time::Duration::from_millis(250)) {
+        ask_again_soon();
+    }
+}
+
 /// Moves the stand-ins over the bar and the notification area's well (screen pixels): programs
 /// that look for the taskbar or its notification area to place their windows find ours.
 pub fn place(bar_rect: RECT, well: RECT) {

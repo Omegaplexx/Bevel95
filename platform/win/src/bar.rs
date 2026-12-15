@@ -452,6 +452,9 @@ pub struct App {
     rehides: u32,
     /// The look back at the screen's work area against the bar's strip (`check_place`).
     place_watch: bevel_core::bar_place::Watch,
+    /// The moment after the bar's own place changed (`bar_place::Settle`): no maximized window counts
+    /// as fullscreen meanwhile, and one left reaching into the strip is fitted back.
+    place_settle: bevel_core::bar_place::Settle,
     ticks: u32,
     /// Open menus, root first.
     pub menus: Vec<popup::Popup>,
@@ -1215,6 +1218,7 @@ pub fn run() -> u32 {
             fullscreen: Fullscreen::default(),
             rehides: 0,
             place_watch: bevel_core::bar_place::Watch::default(),
+            place_settle: bevel_core::bar_place::Settle::default(),
             ticks: 0,
             menus: Vec::new(),
             windows: Vec::new(),
@@ -3816,7 +3820,11 @@ fn in_charge_now() -> bool {
 /// row back (`bar_place::Watch::fresh`; the review of 2026-12-08, finding 1). A plain tick and
 /// ABN_POSCHANGED (which the look's own corrections cause) use `reposition`, which does not.
 fn reposition_anew(bar: HWND) {
-    with_app(|app| app.place_watch.fresh());
+    with_app(|app| {
+        app.place_watch.fresh();
+        // Windows works the work area out again: maximized windows follow it (`bar_place::Settle`).
+        app.place_settle.begin();
+    });
     reposition(bar);
 }
 
@@ -3915,8 +3923,9 @@ fn reposition(bar: HWND) {
         appbar::remove(bar);
         RECT { left: monitor.left, top: monitor.bottom - shown, right: monitor.right, bottom: monitor.bottom - shown + height }
     } else {
-        appbar::register(bar, WM_APPBAR.id());
-        appbar::place(bar, monitor, height)
+        // One step on the registration Windows has: a new height is ABM_QUERYPOS and ABM_SETPOS
+        // alone, to Explorer itself (`appbar::reserve`; 2026-12-15).
+        appbar::reserve(bar, WM_APPBAR.id(), monitor, height)
     };
     // Changing the auto-hide setting makes Windows send several "settings changed"
     // messages, each of which re-fits the bar; only log real moves. Whatever moved, the work area
@@ -3924,7 +3933,11 @@ fn reposition(bar: HWND) {
     // blind (2026-12-08).
     let moved = with_app(|app| {
         app.place_watch.soon();
-        !same_rect(&std::mem::replace(&mut app.placed, rc), &rc)
+        let moved = !same_rect(&std::mem::replace(&mut app.placed, rc), &rc);
+        if moved {
+            app.place_settle.begin();
+        }
+        moved
     })
     .unwrap_or(true);
     if moved {
@@ -4594,10 +4607,14 @@ fn tick(bar: HWND) {
     if !same_rect(&now_monitor, &monitor) || now_dpi != dpi {
         reposition_anew(bar);
     }
-    // A fullscreen app (a video, a game) on our screen: step behind it, like the real taskbar.
-    let (changed, fullscreen, options) =
-        with_app(|app| (app.fullscreen.update(&now_monitor), app.fullscreen.is_behind(), app.options))
-            .unwrap_or_default();
+    // A fullscreen app (a video, a game) on our screen: step behind it, like the real taskbar. In the
+    // moment after the bar's own place changed no maximized window counts (`bar_place::Settle`).
+    let (changed, fullscreen, options) = with_app(|app| {
+        app.place_settle.tick();
+        let settling = app.place_settle.active();
+        (app.fullscreen.update(&now_monitor, settling), app.fullscreen.is_behind(), app.options)
+    })
+    .unwrap_or_default();
     if changed {
         log(if fullscreen { "a fullscreen app is showing; stepping behind it" } else { "back on top" });
         // SAFETY: our own window.
@@ -4628,15 +4645,18 @@ fn tick(bar: HWND) {
     crate::monitor_lines::keep_on_top();
 }
 
-/// Maximized windows left above an older work area's bottom grow to the one in force
-/// (`bevel_core::bar_place::stale_maximized`: never shrunk, never while something is fullscreen),
-/// each once for a work area: a program that keeps its own size is not fought.
-fn fit_maximized(work: RECT, fullscreen: bool) {
+/// Maximized windows left above an older work area's bottom grow to the one in force; while the bar's
+/// own place settles, one left reaching into the bar's strip (as large as the whole screen a moment
+/// ago, or at a lower bar's work area) is fitted back to it (`bevel_core::bar_place::refit_maximized`:
+/// only to end at the bar's top, never while something is fullscreen), each once for a work area: a
+/// program that keeps its own size is not fought. Returns how many were fitted now.
+fn fit_maximized(work: RECT, monitor: RECT, fullscreen: bool, settling: bool) -> usize {
     static FITTED: std::sync::Mutex<Vec<(usize, i32)>> = std::sync::Mutex::new(Vec::new());
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsZoomed, SWP_ASYNCWINDOWPOS, SWP_NOOWNERZORDER, SWP_NOZORDER};
     static TIMES: AtomicU32 = AtomicU32::new(0);
     let edges = |r: RECT| bevel_core::start_failure::Edges { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    let mut fitted_now = 0;
     for h in window_list::taskbar_windows() {
         let (mut rect, mut frame) = (RECT::default(), RECT::default());
         // SAFETY: plain queries of a window with valid out-pointers of the sizes given.
@@ -4645,7 +4665,8 @@ fn fit_maximized(work: RECT, fullscreen: bool) {
                 && GetWindowRect(h, &mut rect) != 0
                 && DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS as u32, (&mut frame as *mut RECT).cast(), size_of::<RECT>() as u32) == 0
         };
-        let Some(rows) = read.then(|| bevel_core::bar_place::stale_maximized(edges(frame), edges(work), fullscreen)).flatten() else {
+        let refit = |frame: RECT| bevel_core::bar_place::refit_maximized(edges(frame), edges(work), edges(monitor), fullscreen, settling);
+        let Some(rows) = read.then(|| refit(frame)).flatten() else {
             continue;
         };
         {
@@ -4667,13 +4688,16 @@ fn fit_maximized(work: RECT, fullscreen: bool) {
         if moved == 0 && (n <= 5 || n.is_multiple_of(100)) {
             crate::log::log_win32("SetWindowPos(a maximized window fitted again)");
         }
+        fitted_now += 1;
     }
+    fitted_now
 }
 
 /// One look at the main screen's work area against the bar's window (2026-12-08: maximized
 /// windows ended above the bar, a few pixels after changes of look on one PC, about a whole bar on
 /// another). The rule, its pace and its bounds are `bevel_core::bar_place`'s; here only the facts
-/// are read and its answer carried out: the bar's strip given back and reserved afresh, after
+/// are read and its answer carried out: the bar's strip reserved afresh (never given back first, since
+/// 2026-12-15), after
 /// asking Windows' own taskbar to hide itself again when it still reserves its strip
 /// (`explorer::hide`, whose record rules decide whether auto-hide may be switched on; at most once
 /// a run). Called by the tick, which runs only while the bar is Bevel95's and the session is not
@@ -4729,10 +4753,23 @@ fn check_place(bar: HWND, fullscreen: bool, options: TaskbarOptions) {
     }
     // The work area agrees with the reserving bar: maximized windows still at an older one fit it
     // again. Not with auto-hide, where programs leave rows free for the hidden bar on purpose.
-    if visible && !options.auto_hide && info.rcWork.bottom == window.top {
-        fit_maximized(info.rcWork, fullscreen);
-    }
-    let Some(step) = with_app(|app| app.place_watch.step(&facts)) else {
+    // While the bar's own place settles, one left reaching into the strip is fitted back too.
+    let settling = with_app(|app| app.place_settle.active()).unwrap_or(false);
+    let fitted = if visible && !options.auto_hide && info.rcWork.bottom == window.top {
+        fit_maximized(info.rcWork, info.rcMonitor, fullscreen, settling)
+    } else {
+        0
+    };
+    let Some(step) = with_app(|app| {
+        let step = app.place_watch.step(&facts);
+        // Settled once the work area meets the bar and nothing was left to fit; a window fitted just
+        // now is looked at again soon.
+        app.place_settle.looked(step.action == Action::Agree, fitted);
+        if fitted > 0 {
+            app.place_watch.soon();
+        }
+        step
+    }) else {
         return;
     };
     if let Some(line) = &step.line {
@@ -4743,9 +4780,17 @@ fn check_place(bar: HWND, fullscreen: bool, options: TaskbarOptions) {
             if step.action == Action::Rehide && in_charge_now() {
                 hide_windows_taskbar();
             }
-            // Given back and asked for afresh: Windows works the work area out anew (`reposition`
-            // registers again: the bar reserves, so its own Auto hide is off).
-            appbar::remove(bar);
+            let whole_screen = with_app(|app| app.bar_style.is_bar_less()).unwrap_or(false);
+            if whole_screen {
+                // 3.1: the bar reserves nothing; its strip stays given back (`reposition`).
+                appbar::remove(bar);
+            } else {
+                // Asked for afresh without giving the strip back first (2026-12-15: that made the
+                // work area the whole screen for a moment, and maximized windows grew over the bar):
+                // the registration renewed (a no-op while Windows has it), then the pair again.
+                appbar::register(bar, WM_APPBAR.id());
+                with_app(|app| app.place_settle.begin());
+            }
             reposition(bar);
         }
         Action::Nothing | Action::Agree | Action::Wait | Action::Leave | Action::GiveUp => {}
