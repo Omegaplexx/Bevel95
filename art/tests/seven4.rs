@@ -145,6 +145,22 @@ const PAIRS: &[(&str, &str)] = &[
     ("tray-speaker-muted-16", "tray-speaker-muted-16"),
     ("vol-muted-16", "vol-muted-16"),
     ("vol-speaker-16", "vol-speaker-16"),
+    // Windows 7 Basic's (its own delivery) and the Aero sheet's icon delivered with it.
+    ("basic/menu-all-programs-771", "menu-all-programs-771-pm"),
+    ("basic/menu-band-783", "menu-band-783-pm"),
+    ("basic/menu-band-right-769", "menu-band-right-769-pm"),
+    ("basic/menu-left", "menu-left-pm"),
+    ("basic/menu-right", "menu-right-pm"),
+    ("basic/menu-search-band-784", "menu-search-band-784-pm"),
+    ("basic/menu-search-pane-782", "menu-search-pane-782-pm"),
+    ("basic/basic-caption", "basic-caption"),
+    ("basic/basic-close", "basic-close"),
+    ("basic/basic-close-glyph", "basic-close-glyph"),
+    ("basic/basic-frame-bottom", "basic-frame-bottom"),
+    ("basic/basic-frame-left", "basic-frame-left"),
+    ("basic/basic-frame-right", "basic-frame-right"),
+    ("basic/sheet-icon-basic", "sheet-icon-basic"),
+    ("sheet-icon", "sheet-icon"),
 ];
 
 /// Widths of some masters, from the delivery's list, four times the 1x width the core lays them at.
@@ -191,16 +207,23 @@ fn each_master_is_four_times_its_1x_picture() {
     assert_eq!(bytes("seven4/menu-search-band-right").len(), 84 * 216 * 4);
     // The orb: eight times the 100% orb's 60x45, three frames.
     assert_eq!(bytes("seven4/orb").len(), 3 * (8 * 60) * (8 * 45) * 4);
+    // Basic's three with no 1x picture yet: the search band's right end 21x54, its continuation
+    // 27x31, the dark Shut down glyph 6x9.
+    assert_eq!(bytes("seven4/basic/menu-search-band-right-basic").len(), 84 * 216 * 4);
+    assert_eq!(bytes("seven4/basic/menu-search-continuation").len(), 108 * 124 * 4);
+    assert_eq!(bytes("seven4/basic/menu-search-shutdown-glyph").len(), 24 * 36 * 4);
 }
 
 #[test]
 fn the_masters_live_in_the_art_file_only() {
     let all: Vec<_> = entries().filter(|e| e.what.starts_with("seven4/")).collect();
-    assert_eq!(all.len(), 144);
+    // 144 of the Aero delivery, 18 of the Basic one.
+    assert_eq!(all.len(), 162);
+    assert_eq!(all.iter().filter(|e| e.what.starts_with("seven4/basic/")).count(), 17);
     for e in &all {
         assert!(in_file(e.what), "{}", e.what);
         assert_eq!(e.looks, &[Look::Win7], "{}", e.what);
     }
     let total: usize = all.iter().map(|e| if let Art::Bytes(b) = e.art { b.len() } else { 0 }).sum();
-    assert_eq!(total, 16_469_912);
+    assert_eq!(total, 16_469_912 + 2_516_736);
 }

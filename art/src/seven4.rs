@@ -193,4 +193,27 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // volume-symbols
     s("seven4/vol-muted-16", include_bytes!("../assets/seven4/vol-muted-16-400-pm.rgba")),
     s("seven4/vol-speaker-16", include_bytes!("../assets/seven4/vol-speaker-16-400-pm.rgba")),
+    // Windows 7 Basic's own (its delivery's smaller import, 2026-12-15), apart from Aero's in
+    // `seven4/basic/` (both deliveries have a bar-zone and a bar-fade, different pictures; the Basic
+    // bar's zones, fades, Show desktop, arrow and orb are Aero's masters over Basic's opaque body, so
+    // its own of those are not taken). The Start menu (10) and the window kit (7) for later stages.
+    s("seven4/basic/menu-all-programs-771", include_bytes!("../assets/seven4/basic/menu-all-programs-771-400-pm.rgba")),
+    s("seven4/basic/menu-band-783", include_bytes!("../assets/seven4/basic/menu-band-783-400-pm.rgba")),
+    s("seven4/basic/menu-band-right-769", include_bytes!("../assets/seven4/basic/menu-band-right-769-400-pm.rgba")),
+    s("seven4/basic/menu-left", include_bytes!("../assets/seven4/basic/menu-left-400-pm.rgba")),
+    s("seven4/basic/menu-right", include_bytes!("../assets/seven4/basic/menu-right-400-pm.rgba")),
+    s("seven4/basic/menu-search-band-784", include_bytes!("../assets/seven4/basic/menu-search-band-784-400-pm.rgba")),
+    s("seven4/basic/menu-search-band-right-basic", include_bytes!("../assets/seven4/basic/menu-search-band-right-basic-400-pm.rgba")),
+    s("seven4/basic/menu-search-continuation", include_bytes!("../assets/seven4/basic/menu-search-continuation-400-pm.rgba")),
+    s("seven4/basic/menu-search-pane-782", include_bytes!("../assets/seven4/basic/menu-search-pane-782-400-pm.rgba")),
+    s("seven4/basic/menu-search-shutdown-glyph", include_bytes!("../assets/seven4/basic/menu-search-shutdown-glyph-400-pm.rgba")),
+    s("seven4/basic/basic-caption", include_bytes!("../assets/seven4/basic/basic-caption-400-pm.rgba")),
+    s("seven4/basic/basic-close", include_bytes!("../assets/seven4/basic/basic-close-400-pm.rgba")),
+    s("seven4/basic/basic-close-glyph", include_bytes!("../assets/seven4/basic/basic-close-glyph-400-pm.rgba")),
+    s("seven4/basic/basic-frame-bottom", include_bytes!("../assets/seven4/basic/basic-frame-bottom-400-pm.rgba")),
+    s("seven4/basic/basic-frame-left", include_bytes!("../assets/seven4/basic/basic-frame-left-400-pm.rgba")),
+    s("seven4/basic/basic-frame-right", include_bytes!("../assets/seven4/basic/basic-frame-right-400-pm.rgba")),
+    s("seven4/basic/sheet-icon-basic", include_bytes!("../assets/seven4/basic/sheet-icon-basic-400-pm.rgba")),
+    // The Aero property sheet's icon (delivered with Basic's, the one Aero master missing).
+    s("seven4/sheet-icon", include_bytes!("../assets/seven4/basic/sheet-icon-400-pm.rgba")),
 ];
