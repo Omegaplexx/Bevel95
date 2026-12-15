@@ -123,29 +123,17 @@ impl Default for Dpi {
     }
 }
 
-/// Windows 7's own measured sizes in quarters (its 200, 175, 150, 125 and 100%), largest first.
-const MEASURED: [i32; 5] = [8, 7, 6, 5, 4];
-
-/// How the 7 style draws Bevel95's size `quarters` (2026-12-08, the person's decision: "a scaled
-/// version of the other ones" until 7's large sizes are measured): up to 2 Windows 7's own drawing
-/// at that size (`Dpi`, not enlarged: the factor is 1); above 2 the picture of a measured size,
-/// laid out and drawn there, enlarged as a whole, so every part, letter, picture and box keeps the
-/// proportions Windows 7 gave it. The size: the largest measured one that the size is a whole
-/// number of times (2.5 = 1.25 × 2, 3 = 1.5 × 2, 3.5 = 1.75 × 2, 3.75 = 1.25 × 3, 4 = 2 × 2,
-/// enlarged in clean blocks), else the largest that it is a quarter step of times, enlarged the
-/// even way (area average: 2.25 = 1.5 × 1.5, 2.75 = 1 × 2.75, 3.25 = 1 × 3.25). The window's
-/// layout, hit-testing and the strip it keeps all come from the measured size times the factor.
+/// How the 7 style lays out Bevel95's size `quarters` (2026-12-15, the person's decision: "Windows
+/// 7's own per-size pictures and layouts go. At every size the 7 style keeps the 100% (96 DPI)
+/// layout and proportions, scaled"): always the 100% layout (`Dpi::P100`), enlarged by the size
+/// itself. The bar is 40 rows times the size (80 at 2), its slots 60 wide times the size; every
+/// window's layout, hit-testing and the strip the bar keeps come from the 100% layout times the
+/// size. Drawn sharp from the masters (`seven4`) or the 100% picture enlarged (`seven_drawn`). Until
+/// 2026-12-15 sizes 1.25 to 2 were Windows 7's own layouts in the screen's pixels and sizes above 2
+/// a measured size's picture enlarged; `Dpi`'s tables stay for the surfaces
+/// that still draw them (a Start menu or a flyout at an explicit `Dpi`) until their stage.
 pub fn enlarged(quarters: i32) -> (Dpi, crate::scale::Scale) {
-    use crate::scale::{Scale, Way};
-    let q = quarters.clamp(4, 32);
-    if q <= 8 {
-        return (Dpi { quarters: q }, Scale::ONE);
-    }
-    if let Some(&b) = MEASURED.iter().find(|&&b| q % b == 0) {
-        return (Dpi { quarters: b }, Scale::whole(q / b));
-    }
-    let b = MEASURED.iter().copied().find(|&b| (4 * q) % b == 0).unwrap_or(4);
-    (Dpi { quarters: b }, Scale::from_quarters(4 * q / b).with_way(Way::Even))
+    (Dpi::P100, crate::scale::Scale::from_quarters(quarters.clamp(4, 32)))
 }
 
 impl Dpi {
@@ -312,7 +300,7 @@ pub enum Press {
 }
 
 impl Press {
-    fn index(self) -> i32 {
+    pub(crate) fn index(self) -> i32 {
         match self {
             Press::Normal => 0,
             Press::Hot => 1,
@@ -604,7 +592,7 @@ pub fn icon_x(dpi: Dpi, w: i32, windows: usize) -> i32 {
 }
 
 /// The frame's width in a slot `w` wide holding `windows` windows.
-fn frame_w(w: i32, windows: usize) -> i32 {
+pub(crate) fn frame_w(w: i32, windows: usize) -> i32 {
     match windows {
         0 | 1 => w,
         2 => w - STACK_TWO,
@@ -736,7 +724,7 @@ const LANGUAGE_BOX_PIC: ArtPic = crate::art::pic_exactly::<{ 13 * 87 * 4 }>("sev
 
 /// The language button's box for its letters `text` (`language_w`'s band at `band`), in a bar
 /// `h` high.
-fn language_box(dpi: Dpi, font: &Font, text: &str, band: Rect) -> Rect {
+pub(crate) fn language_box(dpi: Dpi, font: &Font, text: &str, band: Rect) -> Rect {
     let (w, h) = (dpi.measured(LANGUAGE_BOX_W) + ink(font, text).1 - ink(font, "FR").1, dpi.measured(LANGUAGE_BOX_H));
     Rect::new(band.x + 7, (band.h - 4 - h) / 2, w, h)
 }
@@ -778,8 +766,14 @@ pub fn language_letters_at(dpi: Dpi, font: &Font, text: &str) -> (i32, i32) {
     (dpi.measured(LANGUAGE_INK_X) - ink(font, text).0, dpi.measured(LANGUAGE_TOP) - ink_top(font, text))
 }
 
+/// The language button's letters' measured place at `dpi`: their ink's first column from the
+/// button's left, the row of their tops.
+pub(crate) const fn language_ink_place(dpi: Dpi) -> (i32, i32) {
+    (dpi.measured(LANGUAGE_INK_X), dpi.measured(LANGUAGE_TOP))
+}
+
 /// The first row of the font's cell with ink in any of `text`'s letters.
-fn ink_top(font: &Font, text: &str) -> i32 {
+pub(crate) fn ink_top(font: &Font, text: &str) -> i32 {
     let first = |ch| {
         let g = font.glyph(ch);
         (0..font.height).find(|&row| (0..g.ink_w).any(|c| g.ink[(row * g.ink_w + c) as usize]))
@@ -814,7 +808,7 @@ pub fn ink(font: &Font, text: &str) -> (i32, i32) {
 }
 
 /// The first row of the font's cell with ink in a digit (to put the digits' tops on a row).
-fn digit_top(font: &Font) -> i32 {
+pub(crate) fn digit_top(font: &Font) -> i32 {
     let g = font.glyph('0');
     (0..font.height).find(|&row| (0..g.ink_w).any(|c| g.ink[(row * g.ink_w + c) as usize])).unwrap_or(0)
 }
@@ -852,7 +846,7 @@ const CLOCK_BOX_PIC: ArtPic = crate::art::pic_exactly::<{ 55 * 87 * 4 }>("seven/
 // Windows 7's light over a button under the pointer (`Light`), measured: 121 x 80 cells of two
 // bytes (the colour's share, the white's share plus 64, of 255), rows 0..39 the button's inside,
 // 40..79 its 2-pixel rim, column 60 + k for a pixel k to the right of the light's middle.
-const LIGHT_PIC: ArtPic = crate::art::pic_exactly::<{ 121 * 80 * 2 }>("seven/hot-light", Look::Win7);
+pub(crate) const LIGHT_PIC: ArtPic =crate::art::pic_exactly::<{ 121 * 80 * 2 }>("seven/hot-light", Look::Win7);
 
 /// Pixel (x, y) of an RGBA picture `w` wide, as 0xAARRGGBB.
 fn px(rgba: impl AsRef<[u8]>, w: i32, x: i32, y: i32) -> u32 {
@@ -1121,6 +1115,8 @@ fn orb_picture(dpi: Dpi, aero: bool) -> Option<(i32, &'static [u8])> {
 /// Paints the bar into `fb` (at least `l.width` x `l.height`) at the layout's scale. `font` draws
 /// the clock.
 pub fn paint(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, font: &Font) {
+    // (kept while the 7 style above size 1 is drawn from its masters: `seven4::bar::record`)
+    crate::seven4::bar::note(bar, l);
     let h = l.height;
     let show = bar.show_desktop.index() * HEIGHT;
     if let Some(glass) = &bar.glass {
@@ -1355,38 +1351,16 @@ mod tests {
         assert_eq!(layout_at(Dpi::P100, 1024, 3, 2, 70), layout(1024, 3, 2, 70));
     }
 
-    /// 2026-12-08: above 2 the 7 style is a measured size's picture enlarged; up to 2 Windows 7's
-    /// own drawing, not enlarged.
+    /// 2026-12-15: every size is the 100% layout times the size (the bar 40 x the size: 50, 60, 70,
+    /// 80, 100, 120, 140, 160 at 1.25 .. 4).
     #[test]
-    fn above_two_a_measured_size_is_enlarged() {
-        use crate::scale::{Scale, Way};
-        for q in 4..=8 {
-            assert_eq!(enlarged(q), (Dpi::from_quarters(q).unwrap(), Scale::ONE), "{q}");
-        }
-        let table = [
-            (9, Dpi::P150, 6),   // 2.25 = 1.5 x 1.5, the even way
-            (10, Dpi::P125, 8),  // 2.5 = 1.25 x 2
-            (11, Dpi::P100, 11), // 2.75 = 1 x 2.75, the even way
-            (12, Dpi::P150, 8),  // 3 = 1.5 x 2
-            (13, Dpi::P100, 13), // 3.25 = 1 x 3.25, the even way
-            (14, Dpi::P175, 8),  // 3.5 = 1.75 x 2
-            (15, Dpi::P125, 12), // 3.75 = 1.25 x 3
-            (16, Dpi::P200, 8),  // 4 = 2 x 2
-            (24, Dpi::P200, 12), // 6 = 2 x 3
-            (32, Dpi::P200, 16), // 8 = 2 x 4
-        ];
-        for (q, base, factor) in table {
+    fn every_size_is_the_100_percent_layout_enlarged() {
+        for q in 4..=32 {
             let (d, f) = enlarged(q);
-            assert_eq!((d, f.quarters()), (base, factor), "{q}");
-            assert_eq!(d.quarters() * f.quarters(), q * 4, "{q}: the measured size times the factor is the size");
-            if !f.is_whole() {
-                assert_eq!(f.way, Way::Even);
-            }
+            assert_eq!((d, f.quarters()), (Dpi::P100, q), "{q}");
+            assert_eq!(f.len(d.height()), 10 * q, "{q}: the bar 40 rows times the size");
         }
-        for q in 9..=32 {
-            let (d, f) = enlarged(q);
-            assert!(d.quarters() <= 8 && d.quarters() * f.quarters() == q * 4, "{q}");
-        }
+        assert_eq!([5, 6, 7, 8, 10, 12, 14, 16].map(|q| enlarged(q).1.len(HEIGHT)), [50, 60, 70, 80, 100, 120, 140, 160]);
     }
 
     #[test]

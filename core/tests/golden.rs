@@ -3596,7 +3596,7 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         t.state = if i == 3 { TaskState::Active } else { TaskState::Normal };
         t
     }).collect();
-    vec![
+    let mut scenes = vec![
         Scene { section, name: "winxp-bar-three".into(), caption: "XP bar style: three buttons, the last in front (as GUIdebook's taskbar strip)", image: xp_bar(three, false, "10:35 AM") },
         Scene { section, name: "winxp-bar-one-front".into(), caption: "XP bar style: one button, in front", image: xp_bar(vec![task("My Computer", &COMPUTER, TaskState::Active)], false, "10:35 AM") },
         Scene { section, name: "winxp-bar-start-hot".into(), caption: "XP bar style: Start under the pointer, a button in front and one flashing (TaskBandFlashButton, PROVISIONAL)", image: xp_bar_states(PointerPart::Start, false) },
@@ -3689,7 +3689,46 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
             caption: "The same at size 2.75: the 100% bar on its glass enlarged 2.75x the even way (area average)",
             image: seven_glass_size_scene(11),
         },
-    ]
+    ];
+    // 2026-12-15: the 7 bar drawn sharp from its masters (`seven_drawn = upscaled`, the default),
+    // its 100% layout times the size; Aero over the made-up backdrop, Basic on its opaque body.
+    use bevel_core::seven4::bar::Letters;
+    let section = "Windows 7 (bar style)";
+    for (q, label) in [(5, "1-25"), (6, "1-5"), (8, "2"), (12, "3"), (16, "4")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-aero-{label}"),
+            caption: "7 bar with Aero drawn from Bevel95's own masters (2026-12-15): the 100% layout times the size, the glass the 100% glass enlarged smoothly, the parts sampled at the size, the letters Windows 7's own at the size (above 2 the 24 px ones enlarged); a stack of three, a pinned program, two notification icons behind the arrow",
+            image: seven_hd_scene(q, true, true, Letters::Smooth, None, false, false, 640),
+        });
+    }
+    for (q, label) in [(5, "1-25"), (6, "1-5"), (8, "2"), (12, "3"), (16, "4")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-basic-{label}"),
+            caption: "The same in Windows 7 Basic: its opaque body under the same masters (its delivery's composition), Show desktop over the end zone",
+            image: seven_hd_scene(q, false, true, Letters::Smooth, None, false, false, 640),
+        });
+    }
+    scenes.push(Scene {
+        section,
+        name: "win7-hd-aero-2-exact".into(),
+        caption: "7 bar with Aero at 2, drawn exactly (`seven_drawn = exact`): the 100% picture enlarged",
+        image: seven_hd_scene(8, true, false, Letters::Smooth, None, false, false, 640),
+    });
+    scenes.push(Scene {
+        section,
+        name: "win7-hd-aero-2-original-letters".into(),
+        caption: "7 bar with Aero at 2 from the masters with the original letters (`seven_letters = original`): the 100% letters enlarged",
+        image: seven_hd_scene(8, true, true, Letters::Original, None, false, false, 640),
+    });
+    scenes.push(Scene {
+        section,
+        name: "win7-hd-orb-2".into(),
+        caption: "The orb at 2 from its 8x strip: resting, under the pointer, held, the menu open; Aero above, Basic below",
+        image: seven_hd_orb_scene(),
+    });
+    scenes
 }
 
 /// The 7 bar with Aero (Sky, Enable transparency) at Bevel95's size `quarters` above 2 over a
@@ -3736,8 +3775,8 @@ fn seven_glass_size_scene(quarters: i32) -> Framebuffer {
 }
 
 /// 2026-12-12: the enlarged bar's glass is the 100% glass of the screen at the bar's own pixels: at
-/// size 4 over a backdrop of 2x2 blocks, the glass is the 200% bar's glass over the unenlarged
-/// backdrop, pixel for pixel.
+/// size 4 (since 2026-12-15 the 100% bar times 4) over a backdrop of 4x4 blocks, the glass is the
+/// 100% bar's glass over the unenlarged backdrop, pixel for pixel.
 #[test]
 fn the_enlarged_bars_glass_is_the_glass_at_its_own_pixels() {
     use bevel_core::seven::glass;
@@ -3745,12 +3784,132 @@ fn the_enlarged_bars_glass_is_the_glass_at_its_own_pixels() {
     for (i, p) in small.pixels.iter_mut().enumerate() {
         *p = 0xFF00_0000 | ((i as u32).wrapping_mul(2_654_435_761) & 0x00FF_FFFF);
     }
-    let big = bevel_core::scale::upscale(&small, 2);
+    let big = bevel_core::scale::upscale(&small, 4);
     let sky = glass::Colorization::default();
     let (dpi, factor) = bevel_core::seven::enlarged(16);
     let rows = dpi.height();
     let top = 90 - rows;
-    assert_eq!(glass::glass_enlarged(&big, (0, 2 * top), 300, rows, factor, &sky), glass::glass(&small, 0, top, 300, rows, &sky));
+    assert_eq!(glass::glass_enlarged(&big, (0, 4 * top), 300, rows, factor, &sky), glass::glass(&small, 0, top, 300, rows, &sky));
+}
+
+/// The 7 bar at Bevel95's size `quarters` over a made-up backdrop (as `seven_glass_size_scene`),
+/// with Aero (`aero`) or Windows 7 Basic, drawn sharp from the masters (`upscaled`: the 1x
+/// painting's record drawn anew at the size, `seven4::bar`) or its 100% picture enlarged; `pointer`
+/// and its press, the Start menu open (`open`), as the bar has them. The live program pictures are
+/// the 1x ones (the bar draws them at their final size over it; not here).
+#[allow(clippy::too_many_arguments)]
+fn seven_hd_scene(quarters: i32, aero: bool, upscaled: bool, letters: bevel_core::seven4::bar::Letters, pointer: Option<paint::PointerPart>, down: bool, open: bool, width: i32) -> Framebuffer {
+    use bevel_core::seven::glass;
+    let theme = &bevel_core::theme::WIN7;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    let (dpi, factor) = bevel_core::seven::enlarged(quarters);
+    let rows = theme.bar.height;
+    let (sw, top) = (factor.len(width), factor.len(30));
+    let sh = top + factor.len(rows);
+    let mut screen = Framebuffer::new(sw, sh, 0);
+    for y in 0..sh {
+        for x in 0..sw {
+            let band = [rgb(0x3A6EA5), rgb(0xE8C547), rgb(0x2D8A4E), rgb(0xB03A48)][((x + y / 2) / factor.len(37)) as usize % 4];
+            screen.set(x, y, if (y - top - factor.len(rows) / 3).abs() < factor.len(1) { rgb(0xFFFFFF) } else { band });
+        }
+    }
+    let g = aero.then(|| {
+        let sky = glass::Colorization::default();
+        let mut g = glass::glass_enlarged(&screen, (0, top), width, rows, factor, &sky);
+        glass::reflect(&mut g, 0, factor.old(top), factor.old_cover(sw), factor.old_cover(sh));
+        g
+    });
+    let bar = Bar {
+        tasks: vec![task("Inbox - Mail", &MAIL, TaskState::Active), task("Notes", &DOCUMENT, TaskState::Normal)],
+        pinned: vec![paint::Pinned { icon: Some(icon(&COMPUTER, 2)), task: None }, paint::Pinned { icon: Some(icon(&MAIL, 2)), task: Some(0) }],
+        big_icons: vec![Some(icon(&MAIL, 2)), Some(icon(&DOCUMENT, 2))],
+        task_windows: vec![1, 3],
+        tray: vec![Some(icon(&COMPUTER, 1)), Some(icon(&FOLDER, 1))],
+        tray_all_shown: false,
+        clock: "3:45 PM".into(),
+        clock_widest: WIDEST.into(),
+        date: "12/15/2026".into(),
+        seven_dpi: dpi,
+        seven_glass: g,
+        pointer,
+        pointer_down: down,
+        start_pressed: open,
+        ..Bar::default()
+    };
+    let mut bar_fb = Framebuffer::new(width, rows, 0);
+    let pic = if upscaled {
+        let (_, rec) = bevel_core::seven4::bar::record(|| paint::paint_bar(&mut bar_fb, theme, &fonts, &bar));
+        bevel_core::seven4::bar::upscale(&rec.expect("the 7 bar was recorded"), factor, letters)
+    } else {
+        paint::paint_bar(&mut bar_fb, theme, &fonts, &bar);
+        factor.enlarge(&bar_fb)
+    };
+    screen.blit(&pic, 0, top);
+    screen
+}
+
+/// The orb at size 2, drawn from its 8x strip over Aero's glass and over Basic: resting, under the
+/// pointer, held, the menu open, side by side (the bar's first 90 1x columns each).
+fn seven_hd_orb_scene() -> Framebuffer {
+    use bevel_core::paint::PointerPart;
+    use bevel_core::seven4::bar::Letters;
+    let states = [(None, false, false), (Some(PointerPart::Start), false, false), (Some(PointerPart::Start), true, false), (None, false, true)];
+    let (w, h) = (180, 140);
+    let mut out = Framebuffer::new(w * 4, h * 2, rgb(0xFFFFFF));
+    for (row, aero) in [true, false].into_iter().enumerate() {
+        for (i, &(pointer, down, open)) in states.iter().enumerate() {
+            let pic = seven_hd_scene(8, aero, true, Letters::Smooth, pointer, down, open, 480);
+            out.blit(&part_of(&pic, Rect::new(0, 0, w, h)), w * i as i32, h * row as i32);
+        }
+    }
+    out
+}
+
+/// 2026-12-15: recording the 7 bar's 1x painting (`seven4::bar::record`) changes nothing of it,
+/// Aero and Basic, and the record is what was painted.
+#[test]
+fn recording_the_seven_bar_does_not_change_its_painting() {
+    let theme = &bevel_core::theme::WIN7;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    for glass in [None, Some(Framebuffer::new(480, 40, rgb(0x335577)))] {
+        let bar = Bar {
+            tasks: vec![task("Inbox - Mail", &MAIL, TaskState::Active)],
+            big_icons: vec![Some(icon(&MAIL, 2))],
+            tray: vec![Some(icon(&COMPUTER, 1))],
+            clock: "3:45 PM".into(),
+            clock_widest: WIDEST.into(),
+            date: "12/15/2026".into(),
+            seven_glass: glass,
+            ..Bar::default()
+        };
+        let (mut plain, mut recorded) = (Framebuffer::new(480, 40, 0), Framebuffer::new(480, 40, 0));
+        let a = paint::paint_bar(&mut plain, theme, &fonts, &bar);
+        let (b, rec) = bevel_core::seven4::bar::record(|| paint::paint_bar(&mut recorded, theme, &fonts, &bar));
+        assert_eq!(plain, recorded);
+        assert_eq!(a, b);
+        let rec = rec.expect("recorded");
+        assert_eq!((rec.layout.width, rec.layout.height, rec.bar.time.as_str()), (480, 40, "3:45 PM"));
+        // Outside a recording nothing is kept.
+        let ((), none) = bevel_core::seven4::bar::record(|| ());
+        assert!(none.is_none());
+    }
+}
+
+/// The masters' bar at a whole size is as wide and as high as the 1x picture enlarged, and every
+/// pixel opaque; at size 1 the platform never draws it (its picture stays the 1x one).
+#[test]
+fn the_seven_bar_from_its_masters_fills_the_enlarged_picture() {
+    use bevel_core::seven4::bar::Letters;
+    for q in [5, 6, 7, 8, 9, 11, 12, 16] {
+        for aero in [true, false] {
+            let up = seven_hd_scene(q, aero, true, Letters::Smooth, None, false, false, 300);
+            let exact = seven_hd_scene(q, aero, false, Letters::Smooth, None, false, false, 300);
+            assert_eq!((up.width, up.height), (exact.width, exact.height), "{q}");
+            assert!(up.pixels.iter().all(|p| p >> 24 == 255), "{q}");
+        }
+    }
 }
 
 /// A made-up round picture `side` wide: a disc of `color` with a soft edge one pixel wide (its
@@ -3938,9 +4097,9 @@ fn seven_size_base(dpi: bevel_core::seven::Dpi) -> Framebuffer {
     screen
 }
 
-/// The same at Bevel95's size `quarters` as the bar shows it since 2026-12-08: up to 2 Windows 7's
-/// own drawing at that size; above 2 a measured size's picture enlarged (`seven::enlarged`). With
-/// `carried_on`, the rule before: every size drawn by Windows 7's rule carried on past 200%.
+/// The same at Bevel95's size `quarters` as the Start menu shows it since 2026-12-15 (and the bar
+/// drawn exactly): the 100% picture enlarged by the size (`seven::enlarged`). With `carried_on`, the
+/// rule before 2026-12-08: every size drawn by Windows 7's rule carried on past 200%.
 fn seven_size_scene(quarters: i32, carried_on: bool) -> Framebuffer {
     if carried_on {
         return seven_size_base(bevel_core::seven::Dpi::from_quarters(quarters).unwrap());
@@ -3949,18 +4108,16 @@ fn seven_size_scene(quarters: i32, carried_on: bool) -> Framebuffer {
     factor.enlarge(&seven_size_base(dpi))
 }
 
-/// 2026-12-08: 7 at 4 is 7 at 2 enlarged 2x pixel for pixel, 3 is 1.5 enlarged 2x, 2.5 is 1.25
-/// enlarged 2x; 1 to 2 are Windows 7's own drawing, not enlarged.
+/// 2026-12-15: 7 at 4 is the 100% picture enlarged 4x pixel for pixel, at 3 enlarged 3x, at 2 2x.
 #[test]
-fn seven_above_two_is_a_measured_size_enlarged() {
+fn seven_at_every_size_is_its_100_percent_picture_enlarged() {
     use bevel_core::scale::upscale;
     use bevel_core::seven::Dpi;
-    assert_eq!(seven_size_scene(16, false), upscale(&seven_size_base(Dpi::P200), 2));
-    assert_eq!(seven_size_scene(12, false), upscale(&seven_size_base(Dpi::P150), 2));
-    assert_eq!(seven_size_scene(10, false), upscale(&seven_size_base(Dpi::P125), 2));
-    for q in 4..=8 {
-        assert_eq!(seven_size_scene(q, false), seven_size_base(Dpi::from_quarters(q).unwrap()), "{q}");
+    let base = seven_size_base(Dpi::P100);
+    for n in [2, 3, 4] {
+        assert_eq!(seven_size_scene(4 * n, false), upscale(&base, n), "{n}");
     }
+    assert_eq!(seven_size_scene(4, false), base);
 }
 
 /// The person's two pictures (not golden pictures: written into `private`): the 7 bar with the

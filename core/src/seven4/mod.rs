@@ -13,7 +13,9 @@
 //!   from its part of the master into its own rectangle, so no slice leaves a gap or repeats a
 //!   column at any quarter size and any place.
 //! - [`orb`]: the Start orb from its 8x strip (limited Lanczos 3).
+//! - [`bar`]: the taskbar and the orb, Aero and Basic (stage 2).
 
+pub mod bar;
 pub mod orb;
 
 use crate::fb::Rect;

@@ -1017,10 +1017,16 @@ impl Properties {
             Part::Check(Check::PersonalizedMenus) => false,
             // XP greyed its Customize... while Hide inactive icons was unticked (GitHub issue 13).
             Part::Customize => self.xp() && self.values.options.hide_inactive,
-            // How a size is drawn matters only between whole numbers, and never under 7 (every
-            // size drawn by Windows 7's own rule: brief 118), nor under XP drawn upscaled (its own
-            // way at every size); nor does the box under 7.
-            Part::WayList => !self.seven() && !(self.xp() && self.values.xp_upscaled) && self.quarters && !self.values.scale.is_whole(),
+            // How a size is drawn matters only between whole numbers, and never under XP or 7 drawn
+            // upscaled (their own way at every size); the quarter sizes' box never under 7.
+            // (Since 2026-12-15 the 7 style drawn exactly is its 100% picture enlarged, as XP's: the
+            // ways apply there at a size between whole numbers, which its list always offers.)
+            Part::WayList => {
+                !(self.seven() && self.values.seven_upscaled)
+                    && !(self.xp() && self.values.xp_upscaled)
+                    && (self.quarters || self.seven())
+                    && !self.values.scale.is_whole()
+            }
             // The XP style's own choice, shown only under it (brief 123).
             Part::XpDrawn(_) => self.xp(),
             // The 7 style's own (2026-12-15); its letters matter only where it is drawn sharp.

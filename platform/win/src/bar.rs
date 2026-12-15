@@ -705,27 +705,26 @@ impl App {
         Fonts { regular: &self.regular, bold: &self.bold }
     }
 
-    /// The scale Windows 7's bar is drawn for in the screen's own pixels (brief 116, step 5):
-    /// under the 7 style at Bevel95's sizes 1.25, 1.5 and 2, as Windows 7 drew 125%, 150% and
-    /// 200%; none at other sizes and styles (those keep the enlarging).
-    pub fn seven_native(&self) -> Option<bevel_core::seven::Dpi> {
-        use bevel_core::seven::Dpi;
-        self.seven_menu_dpi().filter(|&d| d != Dpi::P100)
-    }
-
-    /// The scale Windows 7's Start menu is laid out and drawn for (brief 119): under the 7 style at
-    /// every size, 100% included; none under the other styles. Above 2 it is the measured size whose
-    /// picture is enlarged (`seven::enlarged`, 2026-12-08); up to 2 the size itself, in the screen's
-    /// own pixels.
+    /// The scale Windows 7's Start menu and the 7 style's other windows are laid out and drawn for
+    /// (brief 119): under the 7 style its 100% layout at every size since 2026-12-15
+    /// (`seven::enlarged`: Windows 7's own per-size layouts are gone), enlarged by `seven_factor`;
+    /// none under the other styles.
     pub fn seven_menu_dpi(&self) -> Option<bevel_core::seven::Dpi> {
         (self.bar_style == bevel_core::theme::BarStyle::Seven).then(|| bevel_core::seven::enlarged(self.scale.quarters()).0)
     }
 
-    /// Under the 7 style above 2 (2026-12-08): how much the measured size's picture is enlarged
-    /// (`seven::enlarged`); 1 everywhere else. Windows 7's Start menu, its popups, tooltips and box
-    /// of hidden icons are enlarged by it; the bar by `bar_scale`.
+    /// Under the 7 style: how much its 100% pictures are enlarged, the size itself (2026-12-15), drawn
+    /// the way chosen for sizes between whole numbers; 1 everywhere else. Windows 7's Start menu, its
+    /// popups, tooltips, flyouts and box of hidden icons are enlarged by it; the bar by `bar_scale`
+    /// (the same), drawn from the masters where `seven_drawn = upscaled`.
     pub fn seven_factor(&self) -> Scale {
-        if self.bar_style == bevel_core::theme::BarStyle::Seven { bevel_core::seven::enlarged(self.scale.quarters()).1 } else { Scale::ONE }
+        if self.bar_style == bevel_core::theme::BarStyle::Seven { self.scale } else { Scale::ONE }
+    }
+
+    /// The 7 bar is drawn sharp from its masters (`seven4::bar`): the 7 style above size 1 with
+    /// `seven_drawn = upscaled`, Aero and Basic alike (2026-12-15).
+    pub fn seven_upscaled_now(&self) -> bool {
+        self.bar_style == bevel_core::theme::BarStyle::Seven && self.seven_upscaled && self.scale.quarters() > 4
     }
 
     /// A 7 task button is being dragged (held and moved past the drag threshold).
@@ -733,25 +732,17 @@ impl App {
         self.seven_drag.as_ref().is_some_and(|d| d.grab.is_some())
     }
 
-    /// The bar window's own scale: 1 while Windows 7's bar is drawn at the screen's pixels
-    /// (`seven_native`), the factor its measured picture is enlarged by under 7 above 2 (2026-12-08:
-    /// at 2.75 and 3.25 the 100% bar, so the factor is the whole size over 1), else the size in force
-    /// (popups and other windows always use `scale`).
+    /// The bar window's own scale: the size in force, in every style (since 2026-12-15 the 7 style
+    /// too: its 100% layout times the size; until then Windows 7's own layouts at 1.25 to 2, drawn at
+    /// the screen's pixels, and a measured size enlarged above 2).
     pub fn bar_scale(&self) -> Scale {
-        if self.bar_style == bevel_core::theme::BarStyle::Seven && self.scale.quarters() > 8 {
-            self.seven_factor()
-        } else if self.seven_native().is_some() {
-            Scale::ONE
-        } else {
-            self.scale
-        }
+        self.scale
     }
 
-    /// The scale the bar's live program pictures are drawn at: the final size, except under 7 above
-    /// 2, where they are drawn at the measured size and enlarged with the bar (2026-12-08: the
-    /// whole picture one consistent enlargement), so 1.
+    /// The scale the bar's live program pictures are drawn at: the final size (each picture of the
+    /// box's size on the screen, sharp).
     pub fn final_scale(&self) -> Scale {
-        if self.seven_factor().quarters() > 4 { Scale::ONE } else { self.bar_scale() }
+        self.bar_scale()
     }
 
     /// The bar is drawn over Aero's glass: the 7 style's Aero look, at every size (2026-12-12). Where
@@ -763,9 +754,9 @@ impl App {
         aero_glass_of(self.bar_style, self.seven_aero)
     }
 
-    /// The bar's height in its own (`bar_scale`) pixels.
+    /// The bar's height in its own (`bar_scale`) pixels: the look's 1x bar (the 7 style's 40).
     pub fn bar_rows(&self) -> i32 {
-        self.seven_native().map_or(self.theme.bar.height, |d| d.height())
+        self.theme.bar.height
     }
 
     /// The folder tree a cascading Start submenu shows.
@@ -4895,7 +4886,8 @@ fn paint_bar(bar: HWND) {
         // programs'. The battery's only on a PC with a battery, as in Windows 95 to 2000.
         // Under XP's and 7's styles their own pictures (2026-12-03): XP's speaker and network (its
         // battery pictures are 2000's own), 7's at the scale's size.
-        let seven_px = app.seven_native().map_or(16, |d| d.tray_icon());
+        // (drawn from the masters above size 1, 7's own pictures at the final size: 16 x the size)
+        let seven_px = if app.seven_upscaled_now() { app.bar_scale().len(16) } else { 16 };
         let (network, power, speaker) = {
             use bevel_core::style_pictures as sp;
             match app.bar_style {
@@ -4951,7 +4943,9 @@ fn paint_bar(bar: HWND) {
             .chain(icons.iter().map(|i| {
                 if i.is_volume() {
                     Some(speaker.clone())
-                } else if app.seven_native().is_some() {
+                } else if app.bar_style == theme::BarStyle::Seven {
+                    // (whole: the 7 painting shrinks it to 16 itself, the masters' way draws it at its
+                    // final size)
                     i.picture.clone()
                 } else {
                     i.picture.as_ref().map(|p| p.downscaled(16))
@@ -5147,8 +5141,8 @@ fn paint_bar(bar: HWND) {
                 state.task_progress = app.groups.iter().map(|g| g.windows.iter().find_map(|&w| crate::progress::of(w))).collect();
                 state.task_flash = app.groups.iter().map(|g| g.windows.iter().find_map(|&w| crate::progress::flash_of(w))).collect();
             }
-            // Step 5: at 1.25, 1.5 and 2 the bar as Windows 7 drew those scales, not enlarged.
-            state.seven_dpi = app.seven_native().unwrap_or_default();
+            // The 100% layout at every size (2026-12-15).
+            state.seven_dpi = bevel_core::seven::Dpi::P100;
             state.seven_thick = app.seven_thick_lines;
             // Windows 7's language button, while Windows has several input languages (under Aero
             // only: Windows 7 Basic's bar stays as before Aero came).
@@ -5242,10 +5236,17 @@ fn paint_bar(bar: HWND) {
         let bar_scale = app.bar_scale();
         // XP above size 1 upscaled (brief 121): the parts with masters drawn again at the size.
         let upscaled = app.bar_style == theme::BarStyle::Xp && app.xp_upscaled && bar_scale.quarters() > 4;
-        let (layout, ops) = if upscaled {
-            bevel_core::xp4::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state))
+        // The 7 style above size 1 drawn sharp from its masters (2026-12-15): the 1x painting's
+        // record drawn anew at the size.
+        let seven_sharp = app.seven_upscaled_now();
+        let (layout, ops, seven_record) = if upscaled {
+            let (layout, ops) = bevel_core::xp4::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state));
+            (layout, ops, None)
+        } else if seven_sharp {
+            let (layout, rec) = bevel_core::seven4::bar::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state));
+            (layout, Vec::new(), rec)
         } else {
-            (paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state), Vec::new())
+            (paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state), Vec::new(), None)
         };
         app.task_row = layout.scroll.map_or(0, |s| s.row); // within the rows there are now
         // Under 7 above 2 (2026-12-08) the live pictures are drawn at the measured size and
@@ -5263,7 +5264,14 @@ fn paint_bar(bar: HWND) {
             perf::record(Metric::BarPaint, elapsed.saturating_sub(layout));
         }
         let present = perf::timer(Metric::BarPresent);
-        let mut screen = if upscaled { bevel_core::xp4::upscale(&fb, &ops, bar_scale) } else { bar_scale.enlarge(&fb) };
+        let mut screen = if upscaled {
+            bevel_core::xp4::upscale(&fb, &ops, bar_scale)
+        } else if let Some(rec) = &seven_record {
+            use bevel_core::seven4::bar::Letters;
+            bevel_core::seven4::bar::upscale(rec, bar_scale, if app.seven_smooth_letters { Letters::Smooth } else { Letters::Original })
+        } else {
+            bar_scale.enlarge(&fb)
+        };
         // XP's and 7's live pictures at their final size over the enlarged bar (the owner,
         // 2026-11-25: a deliberate exception to "paint at 1x and enlarge").
         if final_scale == bar_scale {
@@ -5360,7 +5368,7 @@ pub fn tray_box_anchor() -> Option<(bevel_core::seven::Dpi, Scale, Vec<tray::Key
         }
         let arrow = app.layout.as_ref()?.tray_arrow?;
         let s = app.bar_scale();
-        let centre = app.placed.left + s.at(bevel_core::seven::overflow_centre(app.seven_native().unwrap_or_default(), arrow.x));
+        let centre = app.placed.left + s.at(bevel_core::seven::overflow_centre(bevel_core::seven::Dpi::P100, arrow.x));
         let m = app.monitor;
         Some((dpi, app.seven_factor(), app.tray_hidden.clone(), centre, app.bar_top_on_screen(), Rect::new(m.left, m.top, rect_w(&m), rect_h(&m))))
     })

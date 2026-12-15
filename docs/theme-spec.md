@@ -3440,3 +3440,32 @@ dialog unit).
 - The list's words, from each PC's desk.cpl string table: 98 "16 Color", "256 Color", "True Color (32 bit)";
   2000 "16 Colors", "256 Colors", "True Color (32 bit)".
 - The list's focus: dots with black between, as on the Background page's Display list.
+## The 7 style above size 1: the 100% layout times the size, drawn from Bevel95's masters (2026-12-15, `core/src/seven4/`)
+
+Not measured on Windows: Bevel95's own rule. Every size keeps Windows 7's 100% (96 DPI) layout, enlarged.
+
+| Size | 1 | 1.25 | 1.5 | 1.75 | 2 | 2.5 | 3 | 3.5 | 4 |
+|---|---|---|---|---|---|---|---|---|---|
+| Bar height (40 x size) | 40 | 50 | 60 | 70 | 80 | 100 | 120 | 140 | 160 |
+| Full slot (60 x size) | 60 | 75 | 90 | 105 | 120 | 150 | 180 | 210 | 240 |
+
+Until 2026-12-15 sizes 1.25 to 2 were Windows 7's own layouts (bar 48, 56, 64, 72) and larger sizes a measured
+size enlarged (bar 96 to 144). Live on a 2560x1440 screen: the bar 50, 60, 80, 120, 160 rows at 1.25, 1.5, 2, 3, 4,
+the work area ending at its top.
+
+Drawn from the masters (`seven_drawn = upscaled`): each part's rectangle is the 1x one times the size, every
+slice edge rounded to the screen's pixel first (`Scale::at`), each slice sampled from its 4x master straight
+into its rectangle (by area when it shrinks, bilinear with centres aligned when it grows, premultiplied).
+Slice margins (1x; the master's are four times): task button 3 on each side; tray and clock boxes 2 across,
+14 down; language box 6 across, 15 above, 13 below; progress 2 (green and red 2 left, 3 right; yellow 2 and
+2; marquee none) across, 2 down; the band's fades 39 at each end (the master's 156 columns, mirrored on the
+right). Show desktop, the stack edges, the page arrows and the hidden-icons arrow scale whole (the arrow's
+picture 21x20 at the zone's first column, row 11). The orb: the 8x strip's frame (480x360, centre 240,180) at
+scale = bar height / 320, centred on 1x column 27 and the bar's middle row, in a box 56 1x columns wide; a
+limited Lanczos 3 (equal byte for byte to the delivery's 87 reference pictures). Windows 7 Basic: the opaque
+body A7C0DC under the same masters, Show desktop over the end zone, the arrow up (pressed) while its box is open.
+
+Letters (`seven_letters = smooth`): Segoe UI 9 pt at 3 px a quarter (15, 18, 21, 24 px stored for 1.25 to 2);
+above 2 the 24 px letters' ClearType levels enlarged bilinearly by 3 x quarters / 24 (PROVISIONAL until those
+sizes are captured); the clock's digits' tops on the 1x rows (8, 25) times the size, each line centred in the
+clock's space on the screen.
