@@ -8,7 +8,8 @@
 //! neither does a maximized window that does not cover the whole screen, even when Windows
 //! announced it (`bevel_core::maximized::fullscreen`, which holds the rule). And in the moment after
 //! the bar's own place changed (`bevel_core::bar_place::Settle`) no maximized window counts at all
-//! (`fullscreen_settling`; the person's report of 2026-12-15).
+//! (`fullscreen_settling`; the person's report of 2026-12-15), except one the bar is already behind
+//! (`behind_after`: the moment changes only new detections).
 
 use std::collections::HashSet;
 use std::ptr::null_mut;
@@ -59,21 +60,18 @@ impl Fullscreen {
     /// Works out which app, if any, the bar should be behind now (`screen` is the main
     /// screen's rectangle; `settling`: the moment after the bar's own place changed, when no
     /// maximized window counts, `bevel_core::maximized::fullscreen_settling`); true if that changed.
+    /// The moment changes only NEW detections: a window the bar is already behind is judged as
+    /// always (`behind_after`).
     pub fn update(&mut self, screen: &RECT, settling: bool) -> bool {
         // SAFETY: read-only queries; all accept any window handle, even one that has gone.
         let now = unsafe {
             self.reported.retain(|&w| IsWindow(w as HWND) != 0);
             let front = GetForegroundWindow();
-            if self.counts(front, screen, settling) {
-                Some(front as usize)
-            } else {
-                // A fullscreen app stays so while the window in front is on another screen, or
-                // stays above every window (a volume pop-up, an overlay).
-                let elsewhere = front.is_null()
-                    || !on_main_screen(front)
-                    || GetWindowLongPtrW(front, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
-                self.behind.filter(|&w| elsewhere && self.counts(w as HWND, screen, settling))
-            }
+            // A fullscreen app stays so while the window in front is on another screen, or
+            // stays above every window (a volume pop-up, an overlay).
+            let elsewhere =
+                front.is_null() || !on_main_screen(front) || GetWindowLongPtrW(front, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
+            behind_after(self.behind, front as usize, elsewhere, settling, |w, settling| self.counts(w as HWND, screen, settling))
         };
         let changed = now != self.behind;
         self.behind = now;
@@ -95,6 +93,22 @@ impl Fullscreen {
                     settling,
                 )
         }
+    }
+}
+
+/// The window the bar is behind after a look: `behind` before, `front` the window in front (`elsewhere`:
+/// on another screen, or above every window), `counts(window, settling)` the rule. The moment after the
+/// bar's own place changed (`settling`) applies only to a window the bar is NOT behind yet: one it
+/// already stepped behind (a video or a game in a maximized window without a title bar) stays
+/// honoured, so a settle begun by a display change, a change of DPI, Explorer's restart or an owed
+/// reservation never brings the bar over it, and `fit_maximized` (told something is fullscreen) never
+/// shrinks it (a review of 2026-12-15, item 1).
+fn behind_after(behind: Option<usize>, front: usize, elsewhere: bool, settling: bool, counts: impl Fn(usize, bool) -> bool) -> Option<usize> {
+    let settling_for = |w: usize| settling && Some(w) != behind;
+    if counts(front, settling_for(front)) {
+        Some(front)
+    } else {
+        behind.filter(|&w| elsewhere && counts(w, settling_for(w)))
     }
 }
 
@@ -173,5 +187,53 @@ unsafe fn seen(window: HWND, reported: bool) -> bevel_core::maximized::Seen {
             inside: edges(inside),
             reported,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevel_core::bar_place::{SETTLE_MOST, Settle, refit_maximized};
+    use bevel_core::maximized::{Seen, fullscreen_settling};
+    use bevel_core::start_failure::Edges;
+
+    /// A review of 2026-12-15, item 1: a video in a maximized window without a title bar covers the
+    /// 2560x1440 screen, and the bar (the classic bar at size 2, its work area to 1384) has stepped
+    /// behind it. Then a display change (or a DPI change, Explorer's restart, an owed reservation)
+    /// begins the moment after the bar's own place changed: for the whole moment the bar stays
+    /// behind that window, and the fitting of maximized windows, told something is fullscreen, leaves
+    /// it untouched. A NEW maximized window that only looks fullscreen in that moment is still not
+    /// taken for one.
+    #[test]
+    fn behind_a_fullscreen_window_a_display_change_leaves_the_bar_behind_and_the_window_untouched() {
+        let screen = Edges { left: 0, top: 0, right: 2560, bottom: 1440 };
+        let work = Edges { bottom: 1384, ..screen };
+        let video = Seen { zoomed: true, caption: false, outline: screen, inside: screen, reported: true };
+        let (v, other) = (0x1000usize, 0x2000usize);
+        let seen = |w: usize| if w == v || w == other { video } else { Seen::default() };
+        let counts = |w: usize, settling: bool| fullscreen_settling(seen(w), screen, settling);
+
+        // Not settling: the bar steps behind the video.
+        let mut settle = Settle::default();
+        let mut behind = behind_after(None, v, false, settle.active(), counts);
+        assert_eq!(behind, Some(v));
+
+        // The display change: the moment begins; every tick of it the bar stays behind.
+        settle.begin();
+        for _ in 0..SETTLE_MOST {
+            assert!(settle.active());
+            behind = behind_after(behind, v, false, settle.active(), counts);
+            assert_eq!(behind, Some(v), "still behind the video while the place settles");
+            assert_eq!(refit_maximized(screen, work, screen, behind.is_some(), settle.active()), None, "the video is never shrunk");
+            settle.tick();
+        }
+
+        // Before the fix the moment dropped the window: so does the rule alone, for a window the bar
+        // is not behind yet (a new detection), which is what the moment is for.
+        assert_eq!(behind_after(None, other, false, true, counts), None, "a new maximized window in the moment is not fullscreen");
+        // And once behind, another window in front that does not count brings the bar back as always.
+        assert_eq!(behind_after(Some(v), 0x3000, false, true, counts), None);
+        // Behind, with an overlay in front (above every window): still behind, in the moment too.
+        assert_eq!(behind_after(Some(v), 0x3000, true, true, counts), Some(v));
     }
 }
