@@ -3825,7 +3825,8 @@ fn reposition_anew(bar: HWND) {
         // Windows works the work area out again: maximized windows follow it (`bar_place::Settle`).
         app.place_settle.begin();
     });
-    reposition(bar);
+    // The reservation asked for afresh even when the strip is the one last taken (`appbar::reserve`).
+    reposition_with(bar, true);
 }
 
 /// The reservation asked for afresh with the notification area's stand-in down, so that it goes to
@@ -3857,8 +3858,16 @@ fn reserve_afresh(bar: HWND) -> bool {
 /// Windows display scale changes). It reserves its strip of the screen like the real taskbar,
 /// except when it hides itself (Auto hide): then it reserves nothing and sits mostly below
 /// the screen's edge until the pointer comes. Always on top decides whether other windows can
-/// cover it.
+/// cover it. The reservation goes to Windows only when the strip differs from the one last taken
+/// (`appbar::reserve`; a review of 2026-12-15, item 2): this runs at every WM_SETTINGCHANGE,
+/// ABN_POSCHANGED and change of colours, and each pair sends the notification area's stand-in aside.
 fn reposition(bar: HWND) {
+    reposition_with(bar, false);
+}
+
+/// `reposition`; `afresh`: the reservation is asked for again even when unchanged (a new situation:
+/// `reposition_anew`; the look's Reassert).
+fn reposition_with(bar: HWND, afresh: bool) {
     // Switched to Windows' taskbar (Bevel95 Settings, opened from Bevel95's notification icon,
     // may apply a new size or look meanwhile): no space is reserved and nothing is placed until
     // the bar comes back (`show_ours` places it then).
@@ -3925,7 +3934,7 @@ fn reposition(bar: HWND) {
     } else {
         // One step on the registration Windows has: a new height is ABM_QUERYPOS and ABM_SETPOS
         // alone, to Explorer itself (`appbar::reserve`; 2026-12-15).
-        appbar::reserve(bar, WM_APPBAR.id(), monitor, height)
+        appbar::reserve(bar, WM_APPBAR.id(), monitor, height, afresh)
     };
     // Changing the auto-hide setting makes Windows send several "settings changed"
     // messages, each of which re-fits the bar; only log real moves. Whatever moved, the work area
@@ -4791,7 +4800,8 @@ fn check_place(bar: HWND, fullscreen: bool, options: TaskbarOptions) {
                 appbar::register(bar, WM_APPBAR.id());
                 with_app(|app| app.place_settle.begin());
             }
-            reposition(bar);
+            // Asked for again though the strip is the one last taken: Windows did not work it in.
+            reposition_with(bar, true);
         }
         Action::Nothing | Action::Agree | Action::Wait | Action::Leave | Action::GiveUp => {}
     }

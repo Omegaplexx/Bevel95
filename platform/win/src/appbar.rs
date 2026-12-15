@@ -25,6 +25,15 @@
 //! the work area gave the strip back and asked for it again, and for that moment the work area was
 //! the whole screen and maximized windows grew over the bar (the person's report of 2026-12-15). A
 //! change of height is now the pair alone on the registration Windows has (`reserve`).
+//!
+//! The stand-in steps aside only for the calls themselves, and only when they are needed (a review
+//! of 2026-12-15, item 2): Explorer's own taskbar window is proven to answer BEFORE it steps aside
+//! (`explorer::own_taskbar_answers`, up to 5 s), and `reserve` sends the pair only when the strip
+//! asked for differs from the one last sent and taken, something is owed, or the caller asks afresh
+//! (`reposition_anew`, the look's Reassert). Every moment aside lets programs' icon messages go to
+//! Explorer's hidden taskbar and the bar wait on Explorer: `reposition` runs at every
+//! WM_SETTINGCHANGE, ABN_POSCHANGED, change of colours and of the look's details, and those with
+//! nothing changed send nothing now (as 0.2.0's never took).
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
@@ -77,24 +86,56 @@ pub fn owed() -> bool {
     owed_now() != Owed::Nothing
 }
 
-/// The tests start from nothing owed and nothing registered.
+/// What a reservation asked for: the screen, the edge and the strip (screen pixels).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Asked {
+    monitor: [i32; 4],
+    edge: u32,
+    strip: [i32; 4],
+}
+
+fn corners(r: RECT) -> [i32; 4] {
+    [r.left, r.top, r.right, r.bottom]
+}
+
+fn rect_of(c: [i32; 4]) -> RECT {
+    RECT { left: c[0], top: c[1], right: c[2], bottom: c[3] }
+}
+
+thread_local! {
+    /// The strip last sent AND taken (both calls of the pair answered, the bar registered), and where
+    /// Windows put the window (`reserve` sends nothing while it is asked for again unchanged).
+    static TAKEN: std::cell::Cell<Option<(Asked, [i32; 4])>> = const { std::cell::Cell::new(None) };
+    /// The strip whose pair is on its way now: the work area's WM_SETTINGCHANGE arrives during the
+    /// pair's ABM_SETPOS, and the bar places itself again inside it.
+    static IN_FLIGHT: std::cell::Cell<Option<Asked>> = const { std::cell::Cell::new(None) };
+}
+
+/// The tests start from nothing owed, nothing registered and nothing taken.
 #[cfg(test)]
 fn clear_owed() {
     REGISTERED.store(false, Ordering::SeqCst);
     set_owed(Owed::Nothing);
+    TAKEN.with(|t| t.set(None));
+    IN_FLIGHT.with(|t| t.set(None));
 }
 
-/// The strip went back (ABM_REMOVE sent): nothing is owed, no registration is known.
+/// The strip went back (ABM_REMOVE sent): nothing is owed, no registration is known, no strip taken.
 fn given_back() {
     REGISTERED.store(false, Ordering::SeqCst);
     set_owed(Owed::Nothing);
+    TAKEN.with(|t| t.set(None));
 }
 
-/// What this module asks of Windows: the probe, the call, and the notification area's stand-in
+/// What this module asks of Windows: the probes, the call, and the notification area's stand-in
 /// stepping behind Explorer's taskbar window and back (the tests put their own in place).
 #[derive(Clone, Copy)]
 struct Shell {
+    /// The first taskbar window (as SHAppBarMessage finds it) answers within the waits.
     answers: fn(Waits) -> bool,
+    /// Explorer's own taskbar window answers within the waits; None when there is none
+    /// (`explorer::own_taskbar_answers`).
+    explorer: fn(Waits) -> Option<bool>,
     send: fn(u32, &mut APPBARDATA) -> usize,
     /// True when the first taskbar window is not Bevel95's stand-in now (`tray::step_aside`).
     aside: fn() -> bool,
@@ -110,7 +151,13 @@ fn windows_send(message: u32, abd: &mut APPBARDATA) -> usize {
     unsafe { SHAppBarMessage(message, abd) }
 }
 
-const WINDOWS: Shell = Shell { answers: windows_answers, send: windows_send, aside: crate::tray::step_aside, back: crate::tray::step_back };
+const WINDOWS: Shell = Shell {
+    answers: windows_answers,
+    explorer: crate::explorer::own_taskbar_answers,
+    send: windows_send,
+    aside: crate::tray::step_aside,
+    back: crate::tray::step_back,
+};
 
 thread_local! {
     static SHELL: std::cell::Cell<Shell> = const { std::cell::Cell::new(WINDOWS) };
@@ -119,12 +166,30 @@ thread_local! {
 /// The stand-in could not step aside was logged in this run.
 static ASIDE_SAID: AtomicBool = AtomicBool::new(false);
 
+/// The skip of a call for want of an answer, logged once a run.
+fn say_skipped(what: &str, owes: bool) {
+    // True on every path that comes here: an owed call is asked again by the bar's tick while it
+    // runs (`bar::settle_owed`); the give-back paths at the end never come here (`remove_proven`).
+    if !SKIP_SAID.swap(true, Ordering::SeqCst) {
+        let again = if owes { "it is asked again once it answers" } else { "the next move tells it" };
+        crate::log::log(&format!("appbar: Windows' taskbar did not answer in time; {what} is not asked of it now ({again})"));
+    }
+}
+
 /// `calls` made with the notification area's stand-in behind Explorer's taskbar window, so that the
 /// bar's reservation reaches Explorer itself (`tray::step_aside`: passed on by the stand-in, a
 /// reservation made in Bevel95's own process never took, 2026-12-15); the stand-in first again
-/// afterwards whatever happened. When it could not step aside, nothing is sent and the reservation
-/// is owed (the tick asks it again with the stand-in down: `bar::settle_owed`).
-fn to_explorer<R>(shell: Shell, calls: impl FnOnce() -> Option<R>) -> Option<R> {
+/// afterwards whatever happened. Explorer's own taskbar window is proven to answer FIRST, with the
+/// stand-in still in front (the restore's waits: up to 5 s), so the stand-in is aside only for the
+/// calls (a review of 2026-12-15, item 2). Not proven, or the stand-in could not step aside: nothing
+/// is sent and the reservation is owed (the tick asks it again with the stand-in down:
+/// `bar::settle_owed`).
+fn to_explorer<R>(shell: Shell, calls: impl FnOnce() -> R) -> Option<R> {
+    if (shell.explorer)(RESTORE_WAITS) != Some(true) {
+        set_owed(Owed::Reservation);
+        say_skipped("the bar's reservation", true);
+        return None;
+    }
     if !(shell.aside)() {
         (shell.back)();
         set_owed(Owed::Reservation);
@@ -135,7 +200,7 @@ fn to_explorer<R>(shell: Shell, calls: impl FnOnce() -> Option<R>) -> Option<R> 
     }
     let answer = calls();
     (shell.back)();
-    answer
+    Some(answer)
 }
 
 /// `message` sent only right after the first taskbar window answered; None (and `owes` owed, when
@@ -147,34 +212,32 @@ fn send(message: u32, abd: &mut APPBARDATA, what: &str, owes: Option<Owed>) -> O
         if let Some(owed) = owes {
             set_owed(owed);
         }
-        let owes = owes.is_some();
-        // True on every path that comes here: an owed call is asked again by the bar's tick while it
-        // runs (`bar::settle_owed`); the give-back paths at the end never come here (`remove_proven`).
-        if !SKIP_SAID.swap(true, Ordering::SeqCst) {
-            let again = if owes { "it is asked again once it answers" } else { "the next move tells it" };
-            crate::log::log(&format!("appbar: Windows' taskbar did not answer in time; {what} is not asked of it now ({again})"));
-        }
+        say_skipped(what, owes.is_some());
         return None;
     }
     Some((shell.send)(message, abd))
 }
 
 /// Registers `hwnd` as an appbar; the shell will send it `callback` messages. False if it
-/// was already registered, or when the first taskbar window did not answer (then owed).
+/// was already registered, or when Explorer's taskbar window did not answer (then owed).
 pub fn register(hwnd: HWND, callback: u32) -> bool {
     let mut abd = data(hwnd);
     abd.uCallbackMessage = callback;
     let shell = SHELL.with(std::cell::Cell::get);
-    let sent = to_explorer(shell, || send(ABM_NEW, &mut abd, "the bar's reservation", Some(Owed::Reservation)));
+    let sent = to_explorer(shell, || (shell.send)(ABM_NEW, &mut abd));
     let Some(answer) = sent else {
         REGISTERED.store(false, Ordering::SeqCst);
         return false;
     };
     // Registered (FALSE: it already was). A strip owed back is not wanted any more; an owed
-    // reservation stays owed until the placing goes out.
+    // reservation stays owed until the placing goes out. Newly registered: Windows holds no strip of
+    // the bar's, whatever was taken before.
     REGISTERED.store(true, Ordering::SeqCst);
     if owed_now() == Owed::GiveBack {
         set_owed(Owed::Nothing);
+    }
+    if answer != 0 {
+        TAKEN.with(|t| t.set(None));
     }
     answer != 0
 }
@@ -209,11 +272,34 @@ pub fn remove_proven(hwnd: HWND) {
 /// has, never the strip given back and asked for again (2026-12-15: giving it back made the work area
 /// the whole screen for a moment, and maximized windows grew over the bar). Returns where the window
 /// goes.
-pub fn reserve(hwnd: HWND, callback: u32, monitor: RECT, height: i32) -> RECT {
-    if !REGISTERED.load(Ordering::SeqCst) {
+///
+/// Sent only when needed (a review of 2026-12-15, item 2): the strip asked for (screen, edge,
+/// rectangle) differs from the one last sent and taken, or something is owed, or the bar is not
+/// registered, or the caller asks `afresh` (`bar::reposition_anew`, the look's Reassert). Otherwise
+/// nothing is sent and the window goes where Windows put it then; while the same strip's pair is on
+/// its way (the work area's WM_SETTINGCHANGE inside its ABM_SETPOS), to the strip asked for.
+pub fn reserve(hwnd: HWND, callback: u32, monitor: RECT, height: i32, afresh: bool) -> RECT {
+    let registered = REGISTERED.load(Ordering::SeqCst);
+    if !afresh && registered && !owed() {
+        let asked = asked_for(monitor, height);
+        if let Some((_, got)) = TAKEN.with(std::cell::Cell::get).filter(|(taken, _)| *taken == asked) {
+            return rect_of(got);
+        }
+        if IN_FLIGHT.with(std::cell::Cell::get) == Some(asked) {
+            return rect_of(asked.strip);
+        }
+    }
+    if !registered {
         register(hwnd, callback);
     }
     place(hwnd, monitor, height)
+}
+
+/// The strip `height` pixels tall at the bottom of `monitor`, as asked of Windows.
+fn asked_for(monitor: RECT, height: i32) -> Asked {
+    let edges = bevel_core::start_failure::Edges { left: monitor.left, top: monitor.top, right: monitor.right, bottom: monitor.bottom };
+    let s = bevel_core::bar_place::strip(edges, height);
+    Asked { monitor: corners(monitor), edge: ABE_BOTTOM, strip: [s.left, s.top, s.right, s.bottom] }
 }
 
 /// Reserves a strip `height` pixels tall along the bottom of `monitor` and returns where the
@@ -221,30 +307,35 @@ pub fn reserve(hwnd: HWND, callback: u32, monitor: RECT, height: i32) -> RECT {
 /// fixes its bottom edge, so the top is recomputed from it, as ManagedShell does. The strip is
 /// `bevel_core::bar_place::strip`'s, the one computation for the request and the window; whether
 /// Windows really took it is looked at afterwards (`bar::check_place`). ABM_QUERYPOS and ABM_SETPOS
-/// go as a pair, to Explorer itself (`to_explorer`), after ONE proof: never a query without its
-/// setting. When the stand-in cannot step aside or the first taskbar window does not answer, neither
-/// goes out (Windows keeps the strip it has), the pair is owed, and the strip asked for is returned.
+/// go as a pair, to Explorer itself (`to_explorer`), after ONE proof made before the stand-in steps
+/// aside: never a query without its setting. When Explorer's taskbar window does not answer or the
+/// stand-in cannot step aside, neither goes out (Windows keeps the strip it has), the pair is owed,
+/// and the strip asked for is returned.
 pub fn place(hwnd: HWND, monitor: RECT, height: i32) -> RECT {
     let mut abd = data(hwnd);
     abd.uEdge = ABE_BOTTOM;
-    let edges = bevel_core::start_failure::Edges { left: monitor.left, top: monitor.top, right: monitor.right, bottom: monitor.bottom };
-    let s = bevel_core::bar_place::strip(edges, height);
-    abd.rc = RECT { left: s.left, top: s.top, right: s.right, bottom: s.bottom };
+    let asked = asked_for(monitor, height);
+    abd.rc = rect_of(asked.strip);
     let shell = SHELL.with(std::cell::Cell::get);
+    // Until the pair is back, this strip is on its way (an inner placing asks it again).
+    let outer = IN_FLIGHT.with(|f| f.replace(Some(asked)));
     let pair = to_explorer(shell, || {
-        // The proof for the pair; the setting follows its query without another.
-        let queried = send(ABM_QUERYPOS, &mut abd, "the bar's reservation", Some(Owed::Reservation))?;
+        let queried = (shell.send)(ABM_QUERYPOS, &mut abd);
         abd.rc.top = abd.rc.bottom - height;
         let set = (shell.send)(ABM_SETPOS, &mut abd);
-        Some((queried, set))
+        (queried, set)
     });
+    IN_FLIGHT.with(|f| f.set(outer));
     let Some((queried, set)) = pair else {
+        TAKEN.with(|t| t.set(None));
         abd.rc.top = abd.rc.bottom - height;
         return abd.rc;
     };
     // Both went out: the reservation is whole when the bar is registered; else (its ABM_NEW skipped)
-    // it is still owed.
-    set_owed(if REGISTERED.load(Ordering::SeqCst) { Owed::Nothing } else { Owed::Reservation });
+    // it is still owed. Taken when Windows answered both on a registration it has.
+    let registered = REGISTERED.load(Ordering::SeqCst);
+    set_owed(if registered { Owed::Nothing } else { Owed::Reservation });
+    TAKEN.with(|t| t.set((registered && queried != 0 && set != 0).then_some((asked, corners(abd.rc)))));
     // Windows always answers TRUE to both; 0 comes back only when the call never reached Explorer
     // (Bevel95's stand-in passes it on with a time limit). Said once per run: the look at the work
     // area puts it right.
@@ -338,15 +429,37 @@ mod tests {
             ABM_WINDOWPOSCHANGED => "WINDOWPOSCHANGED",
             _ => "other",
         });
+        // The work area's WM_SETTINGCHANGE arriving inside ABM_SETPOS: the bar places itself again.
+        if message == ABM_SETPOS
+            && let Some((monitor, height)) = NESTED.with(|n| n.take())
+        {
+            let rc = reserve(abd.hWnd, 0x8000, monitor, height, false);
+            NESTED_GOT.with(|g| g.set(Some(rc)));
+        }
         fake_send(message, abd)
     }
 
-    const FAKE: Shell = Shell { answers: fake_answers, send: fake_send, aside: fake_aside, back: fake_back };
-    const NOTING: Shell = Shell { answers: noting_answers, send: noting_send, aside: fake_aside, back: fake_back };
+    thread_local! {
+        /// A placing to make inside the next ABM_SETPOS (`noting_send`), and where it put the window.
+        static NESTED: std::cell::Cell<Option<(RECT, i32)>> = const { std::cell::Cell::new(None) };
+        static NESTED_GOT: std::cell::Cell<Option<RECT>> = const { std::cell::Cell::new(None) };
+        /// Whether Explorer's own taskbar window is there at all (`fake_explorer`).
+        static EXPLORER_THERE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    }
+
+    /// Explorer's own taskbar window asked (as `fake_answers`, noted as "proof").
+    fn fake_explorer(waits: Waits) -> Option<bool> {
+        event("proof");
+        WAITS.with(|w| w.borrow_mut().push(waits));
+        EXPLORER_THERE.with(std::cell::Cell::get).then(|| ANSWERS.with(std::cell::Cell::get))
+    }
+
+    const FAKE: Shell = Shell { answers: fake_answers, explorer: fake_explorer, send: fake_send, aside: fake_aside, back: fake_back };
+    const NOTING: Shell = Shell { answers: noting_answers, explorer: fake_explorer, send: noting_send, aside: fake_aside, back: fake_back };
 
     /// The person's report of 2026-12-15 ("Something is wrong with 7"): a change of the bar's height
     /// (the classic bar 56 rows at size 2, 7's 72, size 3's 84 on a 2560x1440 screen) is ONE step:
-    /// the stand-in steps behind Explorer's window, one proof, ABM_QUERYPOS and ABM_SETPOS, the
+    /// Explorer's window proven, the stand-in steps behind it, ABM_QUERYPOS and ABM_SETPOS, the
     /// stand-in first again. The strip is never given back nor registered again (ABM_REMOVE, ABM_NEW),
     /// which made the work area the whole screen for a moment. Only the first reservation registers.
     #[test]
@@ -358,15 +471,79 @@ mod tests {
         clear_owed();
         let bar = std::ptr::dangling_mut::<std::ffi::c_void>();
         let monitor = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
-        let rc = reserve(bar, 0x8000, monitor, 56);
+        let rc = reserve(bar, 0x8000, monitor, 56, false);
         assert_eq!((rc.top, rc.bottom), (1384, 1440));
-        assert_eq!(events(), ["aside", "probe", "NEW", "back", "aside", "probe", "QUERYPOS", "SETPOS", "back"], "the first: registered, then placed");
+        assert_eq!(events(), ["proof", "aside", "NEW", "back", "proof", "aside", "QUERYPOS", "SETPOS", "back"], "the first: registered, then placed");
         for (height, top) in [(72, 1368), (56, 1384), (72, 1368), (84, 1356)] {
-            let rc = reserve(bar, 0x8000, monitor, height);
+            let rc = reserve(bar, 0x8000, monitor, height, false);
             assert_eq!((rc.top, rc.bottom), (top, 1440));
-            assert_eq!(events(), ["aside", "probe", "QUERYPOS", "SETPOS", "back"], "to {height}: one pair, nothing else");
+            assert_eq!(events(), ["proof", "aside", "QUERYPOS", "SETPOS", "back"], "to {height}: one pair, nothing else");
             assert!(!owed());
         }
+        let _ = sent();
+        let _ = WAITS.with(|w| std::mem::take(&mut *w.borrow_mut()));
+        SHELL.with(|s| s.set(WINDOWS));
+    }
+
+    /// A review of 2026-12-15, item 2: `reposition` runs at every WM_SETTINGCHANGE, ABN_POSCHANGED,
+    /// change of colours and of the look's details, and each pair sends the notification area's
+    /// stand-in aside. Ten placings of the same strip send ONE pair (the first); a changed height
+    /// sends one more; asked afresh (a new situation, the look's Reassert) or with something owed, the
+    /// pair goes again. Explorer's window is proven BEFORE the stand-in steps aside, and the same
+    /// strip placed again inside the pair's own ABM_SETPOS (the work area's WM_SETTINGCHANGE) sends
+    /// nothing more and puts the window at the strip asked for.
+    #[test]
+    fn ten_identical_placings_send_one_pair_and_a_new_height_one_more() {
+        let _turn = turn();
+        SHELL.with(|s| s.set(NOTING));
+        ANSWERS.with(|a| a.set(true));
+        ASIDE_OK.with(|a| a.set(true));
+        clear_owed();
+        let bar = std::ptr::dangling_mut::<std::ffi::c_void>();
+        let monitor = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
+        let count = |e: &[String]| e.iter().filter(|x| *x == "SETPOS").count();
+        let mut pairs = 0;
+        for _ in 0..10 {
+            let rc = reserve(bar, 0x8000, monitor, 56, false);
+            assert_eq!((rc.top, rc.bottom), (1384, 1440));
+            pairs += count(&events());
+        }
+        assert_eq!(pairs, 1, "ten identical placings: one pair");
+        let rc = reserve(bar, 0x8000, monitor, 72, false);
+        assert_eq!((rc.top, rc.bottom), (1368, 1440));
+        let e = events();
+        assert_eq!(e, ["proof", "aside", "QUERYPOS", "SETPOS", "back"], "a changed height: the proof before the aside, then the pair");
+        pairs += count(&e);
+        assert_eq!(pairs, 2, "a changed height: one more");
+        let _ = reserve(bar, 0x8000, monitor, 72, false);
+        assert!(events().is_empty(), "the same again: nothing");
+
+        // Asked afresh: the pair again, unchanged as the strip is.
+        let _ = reserve(bar, 0x8000, monitor, 72, true);
+        assert_eq!(events(), ["proof", "aside", "QUERYPOS", "SETPOS", "back"]);
+        // Owed (a skipped call): the pair again.
+        set_owed(Owed::Reservation);
+        let _ = reserve(bar, 0x8000, monitor, 72, false);
+        assert_eq!(events(), ["proof", "aside", "QUERYPOS", "SETPOS", "back"]);
+        assert!(!owed());
+        // Another screen size: the pair again.
+        let wider = RECT { right: 3840, bottom: 2160, ..monitor };
+        let _ = reserve(bar, 0x8000, wider, 72, false);
+        assert_eq!(events(), ["proof", "aside", "QUERYPOS", "SETPOS", "back"]);
+        let _ = reserve(bar, 0x8000, wider, 72, false);
+        assert!(events().is_empty());
+
+        // The same strip asked inside its own pair's ABM_SETPOS: nothing more, the strip asked for.
+        NESTED.with(|n| n.set(Some((wider, 56))));
+        let _ = reserve(bar, 0x8000, wider, 56, false);
+        assert_eq!(events(), ["proof", "aside", "QUERYPOS", "SETPOS", "back"], "one pair, the inner placing sends nothing");
+        let inner = NESTED_GOT.with(|g| g.take()).expect("the inner placing ran");
+        assert_eq!((inner.top, inner.bottom), (2104, 2160));
+        // The strip given back: the next placing sends again (registered anew).
+        assert!(remove(bar));
+        let _ = events();
+        let _ = reserve(bar, 0x8000, wider, 56, false);
+        assert_eq!(events(), ["proof", "aside", "NEW", "back", "proof", "aside", "QUERYPOS", "SETPOS", "back"]);
         let _ = sent();
         let _ = WAITS.with(|w| std::mem::take(&mut *w.borrow_mut()));
         SHELL.with(|s| s.set(WINDOWS));
@@ -385,24 +562,24 @@ mod tests {
         clear_owed();
         let bar = std::ptr::dangling_mut::<std::ffi::c_void>();
         let monitor = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
-        let _ = reserve(bar, 0x8000, monitor, 56);
+        let _ = reserve(bar, 0x8000, monitor, 56, false);
         let _ = events();
 
         ANSWERS.with(|a| a.set(false));
-        let rc = reserve(bar, 0x8000, monitor, 72);
+        let rc = reserve(bar, 0x8000, monitor, 72, false);
         assert_eq!((rc.top, rc.bottom), (1368, 1440), "the strip asked for, for the window");
-        assert_eq!(events(), ["aside", "probe", "back"], "neither call of the pair went out");
+        assert_eq!(events(), ["proof"], "neither call of the pair went out, and the stand-in never stepped aside");
         assert_eq!(owed_now(), Owed::Reservation, "the pair owed");
 
         ANSWERS.with(|a| a.set(true));
         ASIDE_OK.with(|a| a.set(false));
-        let _ = reserve(bar, 0x8000, monitor, 72);
-        assert_eq!(events(), ["aside", "back"], "the stand-in could not step aside: nothing sent");
+        let _ = reserve(bar, 0x8000, monitor, 72, false);
+        assert_eq!(events(), ["proof", "aside", "back"], "the stand-in could not step aside: nothing sent");
         assert_eq!(owed_now(), Owed::Reservation);
 
         ASIDE_OK.with(|a| a.set(true));
-        let _ = reserve(bar, 0x8000, monitor, 72);
-        assert_eq!(events(), ["aside", "probe", "QUERYPOS", "SETPOS", "back"]);
+        let _ = reserve(bar, 0x8000, monitor, 72, false);
+        assert_eq!(events(), ["proof", "aside", "QUERYPOS", "SETPOS", "back"]);
         assert_eq!(owed_now(), Owed::Nothing, "settled by the pair");
         let _ = sent();
         let _ = WAITS.with(|w| std::mem::take(&mut *w.borrow_mut()));
@@ -544,6 +721,11 @@ mod tests {
         CLASS.with(|c| crate::explorer::first_of_class_answers(&c.borrow(), waits))
     }
 
+    /// The same real probe standing for Explorer's own window (the made-up class's window is there).
+    fn real_explorer_probe(waits: Waits) -> Option<bool> {
+        Some(real_probe(waits))
+    }
+
     /// A window procedure that takes 300 ms over each WM_NULL (a busy taskbar that still answers).
     unsafe extern "system" fn slow_window(hwnd: HWND, msg: u32, wparam: usize, lparam: isize) -> isize {
         use windows_sys::Win32::UI::WindowsAndMessaging::{DefWindowProcW, WM_NULL};
@@ -606,7 +788,7 @@ mod tests {
         let pid = std::process::id();
         let bar = std::ptr::dangling_mut::<std::ffi::c_void>();
         let monitor = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
-        SHELL.with(|s| s.set(Shell { answers: real_probe, send: fake_send, aside: fake_aside, back: fake_back }));
+        SHELL.with(|s| s.set(Shell { answers: real_probe, explorer: real_explorer_probe, send: fake_send, aside: fake_aside, back: fake_back }));
         clear_owed();
 
         // Busy: answers each WM_NULL after 300 ms.
