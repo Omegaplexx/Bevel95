@@ -892,6 +892,43 @@ impl Font {
         self.draw_smooth(fb, x, y, text, color, clip)
     }
 
+    /// What `draw` lays for `text` with the pen at (0, 0), as coverage: each pixel's ClearType
+    /// levels (red, green, blue; 0..=6), where two letters' boxes meet the larger level of each
+    /// channel; letters without levels give 6 where they have ink. For drawing the letters at another
+    /// size (the 7 style drawn from its masters, `seven4::bar`).
+    pub fn coverage(&self, text: &str) -> Vec<((i32, i32), [u8; 3])> {
+        let mut pen = 0;
+        let mut cover: std::collections::BTreeMap<(i32, i32), [u8; 3]> = std::collections::BTreeMap::new();
+        for (ch, _) in extra::groups(text) {
+            let pick = self.pick(ch);
+            let (g, l) = match &pick {
+                Pick::Own(i) => (&self.glyphs[*i], self.levels.get(*i).map(Vec::as_slice)),
+                Pick::Extra(e) => (&e.glyph, Some(e.levels.as_slice())),
+                Pick::Nothing => continue,
+            };
+            for row in 0..self.height {
+                for col in 0..g.ink_w {
+                    let k = match l.filter(|l| !l.is_empty()) {
+                        Some(l) => {
+                            let p = ((row * g.ink_w + col) * 3) as usize;
+                            [l[p], l[p + 1], l[p + 2]]
+                        }
+                        None if g.ink.get((row * g.ink_w + col) as usize) == Some(&true) => [6, 6, 6],
+                        None => [0, 0, 0],
+                    };
+                    if k != [0, 0, 0] {
+                        let e = cover.entry((pen + g.ink_x + col, row)).or_default();
+                        for c in 0..3 {
+                            e[c] = e[c].max(k[c]);
+                        }
+                    }
+                }
+            }
+            pen += g.advance;
+        }
+        cover.into_iter().collect()
+    }
+
     fn draw_smooth(&self, fb: &mut Framebuffer, x: i32, y: i32, text: &str, color: u32, clip: i32) -> i32 {
         let mut pen = x;
         let mut cover: std::collections::BTreeMap<(i32, i32), [u8; 3]> = std::collections::BTreeMap::new();

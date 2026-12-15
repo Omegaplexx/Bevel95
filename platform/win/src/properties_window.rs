@@ -256,6 +256,8 @@ fn current_values() -> Option<(Values, bevel_core::theme::Era)> {
             seven_color: app.seven_color,
             seven_transparency: app.seven_transparency,
             xp_upscaled: app.xp_upscaled,
+            seven_upscaled: app.seven_upscaled,
+            seven_smooth_letters: app.seven_smooth_letters,
             portable: portable.is_some(),
             desktop_shortcuts,
             // Windows' pointer settings read now (only read), for the box and its line.

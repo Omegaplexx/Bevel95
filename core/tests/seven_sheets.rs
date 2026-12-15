@@ -51,6 +51,8 @@ fn values() -> Values {
         seven_transparency: true,
         pointers: Default::default(),
         xp_upscaled: true,
+        seven_upscaled: true,
+        seven_smooth_letters: true,
         portable: false,
         desktop_shortcuts: false,
         monitor_lines: bevel_core::monitor_lines::Strength::Off,

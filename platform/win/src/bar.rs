@@ -567,6 +567,10 @@ pub struct App {
     /// Aero's glass behind the bar, as last made.
     /// Windows XP above size 1 drawn from Bevel95's own 4x masters (`xp_drawn`; brief 121).
     pub xp_upscaled: bool,
+    /// The 7 style above size 1 drawn sharp from Bevel95's own masters (`seven_drawn`), and its
+    /// letters there Windows 7's own at the size (`seven_letters`; 2026-12-15).
+    pub seven_upscaled: bool,
+    pub seven_smooth_letters: bool,
     /// Quick Launch: whether it shows, its icons, the one under the pointer and the one held down.
     pub ql: quick_launch::State,
     /// Auto hide: how many pixels of the bar are on the screen now, how many it is sliding
@@ -1277,6 +1281,8 @@ pub fn run() -> u32 {
             seven_color: settings.seven_color,
             seven_transparency: settings.seven_transparency,
             xp_upscaled: settings.xp_upscaled,
+            seven_upscaled: settings.seven_upscaled,
+            seven_smooth_letters: settings.seven_smooth_letters,
             ql: quick_launch::State::new(settings.quick_launch),
             shown_px: 0,
             target_px: 0,
@@ -4244,6 +4250,23 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
         // review of 2026-12-12, finding 38: they kept the old way until they were started again).
         bevel_core::luna::set_upscaled(up);
         kit::tell_programs_look_changed();
+        // SAFETY: our own window.
+        unsafe { InvalidateRect(bar, null(), 0) };
+    }
+    // The 7 style above size 1 (2026-12-15): drawn exactly as it was or sharp from the masters, and
+    // its letters there; written only when changed, the bar painted anew.
+    let (up, smooth) = (values.seven_upscaled, values.seven_smooth_letters);
+    let was = with_app(|app| (std::mem::replace(&mut app.seven_upscaled, up), std::mem::replace(&mut app.seven_smooth_letters, smooth)));
+    if let Some((was_up, was_smooth)) = was
+        && (was_up, was_smooth) != (up, smooth)
+    {
+        if was_up != up {
+            save_setting("seven_drawn", if up { "upscaled" } else { "exact" });
+        }
+        if was_smooth != smooth {
+            save_setting("seven_letters", if smooth { "smooth" } else { "original" });
+        }
+        log(&format!("7 above size 1: {}, {} letters", if up { "upscaled" } else { "exact" }, if smooth { "smooth" } else { "original" }));
         // SAFETY: our own window.
         unsafe { InvalidateRect(bar, null(), 0) };
     }

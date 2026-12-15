@@ -102,6 +102,14 @@ pub struct Config {
     /// smoothly to the size (`upscaled`, the default since 2026-11-27: the owner, "Make upscaled
     /// default"). Written only when changed.
     pub xp_upscaled: bool,
+    /// `seven_drawn = upscaled | exact` (2026-12-15, the person's decision): how the 7 style is
+    /// drawn above size 1: sharp from Bevel95's own masters (`upscaled`, the default), or its 100%
+    /// picture enlarged as it was (`exact`). Written only when changed.
+    pub seven_upscaled: bool,
+    /// `seven_letters = smooth | original` (2026-12-15): the 7 style's letters where it is drawn
+    /// sharp: Windows 7's own font at the final pixel size (`smooth`, the default), or the 100%
+    /// letters enlarged (`original`). Written only when changed.
+    pub seven_smooth_letters: bool,
     /// `xp_folders = own | windows` (written by nobody; default own): under XP's bar style the
     /// desktop's and the XP Start menu's folders open Bevel95's own XP folder window, or Windows' own.
     pub xp_folders_own: bool,
@@ -346,6 +354,8 @@ impl Default for Config {
             seven_transparency: true,
             seven_peek: true,
             xp_upscaled: true,
+            seven_upscaled: true,
+            seven_smooth_letters: true,
             xp_folders_own: true,
             icon_style: crate::icon_style::IconStyle::Classic,
         }
@@ -387,7 +397,9 @@ era = win95
 # seven_aero = yes draws Windows 7's Aero glass (no, the default: Windows 7 Basic), in
 # seven_color = sky (twilight, sea, leaf, lime, sun, pumpkin, ruby, fuchsia, blush, violet,
 # lavender, taupe, chocolate, slate or frost), seven_transparency = no makes it opaque;
-# seven_peek = no: resting on Show desktop no longer peeks at the desktop.
+# seven_peek = no: resting on Show desktop no longer peeks at the desktop. Above size 1:
+# seven_drawn = upscaled (sharp from Bevel95's larger pictures, the default) or exact (the 100%
+# picture enlarged); seven_letters = smooth (Windows 7's font at the size, the default) or original.
 
 # Colors: true (True Color), 256 (256 Colors: each look as its Windows looked on a 256-color
 # screen) or 16 (16 Colors: as on a 16-color screen, a PC without its display driver).
@@ -630,6 +642,17 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 "upscaled" => config.xp_upscaled = true,
                 "exact" => config.xp_upscaled = false,
                 _ => warn("xp_drawn must be exact or upscaled"),
+            },
+            // Bevel95 Settings' Theme page writes these two by themselves, only when changed.
+            "seven_drawn" => match value.as_str() {
+                "upscaled" => config.seven_upscaled = true,
+                "exact" => config.seven_upscaled = false,
+                _ => warn("seven_drawn must be exact or upscaled"),
+            },
+            "seven_letters" => match value.as_str() {
+                "smooth" => config.seven_smooth_letters = true,
+                "original" => config.seven_smooth_letters = false,
+                _ => warn("seven_letters must be smooth or original"),
             },
             // Windows XP's "Hide inactive icons" (Taskbar Properties under the XP style): not among
             // the flags `flag_settings` writes; written only when it is changed.
@@ -1146,6 +1169,13 @@ mod tests {
         let (c, w) = parse("xp_drawn = exact\n");
         assert!(!c.xp_upscaled && w.is_empty());
         assert!(parse("xp_drawn = blurry\n").0.xp_upscaled, "a wrong word: the default");
+        // The 7 style's two (2026-12-15): upscaled and smooth unless the file says otherwise.
+        let c = parse("").0;
+        assert!(c.seven_upscaled && c.seven_smooth_letters);
+        let (c, w) = parse("seven_drawn = exact\nseven_letters = original\n");
+        assert!(!c.seven_upscaled && !c.seven_smooth_letters && w.is_empty());
+        let (c, w) = parse("seven_drawn = sharp\nseven_letters = big\n");
+        assert!(c.seven_upscaled && c.seven_smooth_letters && w.len() == 2, "wrong words: the defaults, said");
         assert!(parse("").0.xp_folders_own && !parse("xp_folders = windows\n").0.xp_folders_own);
         assert!(parse("xp_folders = own\n").0.xp_folders_own && parse("xp_folders = maybe\n").0.xp_folders_own);
     }

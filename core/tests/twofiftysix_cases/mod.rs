@@ -359,6 +359,8 @@ fn dialog_cases(out: &mut Vec<Case>, f95: &Fonts, f2k: &Fonts) {
             seven_color: bevel_core::seven::glass::Colorization::default(),
             seven_transparency: true,
             xp_upscaled: false,
+            seven_upscaled: true,
+            seven_smooth_letters: true,
             portable: false,
             desktop_shortcuts: false,
             pointers: Default::default(),
