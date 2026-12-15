@@ -548,10 +548,14 @@ pub fn own_broadcast() -> bool {
 
 /// Keeps our window the first "Shell_TrayWnd" (Explorer brings its own back to the front now
 /// and then; RetroBar's library checks every 100 ms too), and asks programs for their icons
-/// once more when it is time (see `ASK_AGAIN_AFTER`).
+/// once more when it is time (see `ASK_AGAIN_AFTER`). Nothing while the stand-in stands aside for
+/// the bar's reservation (`step_aside`): Explorer's TaskbarCreated arriving inside the pair must not
+/// put it first again before the pair is done (a review of 2026-12-15, item 3); `step_back` puts it
+/// first then.
 pub fn keep_first() {
-    let tray = TRAY.load(Ordering::SeqCst) as HWND;
-    if tray.is_null() {
+    let stand = STAND.with(std::cell::Cell::get);
+    let tray = (stand.window)();
+    if tray.is_null() || ASIDE_DEPTH.with(std::cell::Cell::get) > 0 {
         return;
     }
     let due = ASK_AGAIN.with(|a| a.get().is_some_and(|t| t.elapsed() >= ASK_AGAIN_AFTER));
@@ -561,15 +565,11 @@ pub fn keep_first() {
         let n = ICONS.with(|icons| icons.borrow().len());
         log(&format!("notification area: asked programs for their icons once more ({n} icons so far)"));
     }
-    let class = wide(TRAY_CLASS);
-    // SAFETY: plain Win32 calls on our own window.
-    unsafe {
-        if FindWindowW(class.as_ptr(), null()) != tray {
-            SetWindowPos(tray, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            let n = RAISES.fetch_add(1, Ordering::SeqCst) + 1;
-            if n <= 3 || n.is_multiple_of(100) {
-                log(&format!("notification area: Windows' taskbar window came first; ours is in front again (time {n})"));
-            }
+    if (stand.first)() != tray {
+        (stand.raise)(tray);
+        let n = RAISES.fetch_add(1, Ordering::SeqCst) + 1;
+        if n <= 3 || n.is_multiple_of(100) {
+            log(&format!("notification area: Windows' taskbar window came first; ours is in front again (time {n})"));
         }
     }
 }
@@ -1305,6 +1305,30 @@ mod tests {
         step_back();
         assert_eq!(asked() - before, 0);
         assert!(DONE.with(|d| std::mem::take(&mut *d.borrow_mut())).is_empty());
+        STAND.with(|s| s.set(Stand { window: stand_in_now, lower, raise, first: first_tray }));
+    }
+
+    /// A review of 2026-12-15, item 3 (b): Explorer's TaskbarCreated arriving inside the pair (the bar
+    /// calls `keep_first` for it) does not put the stand-in first again while it stands aside; the
+    /// end of the moment does. Outside a moment the same look does put it first (Explorer's window
+    /// first here).
+    #[test]
+    fn the_stand_in_is_not_put_first_while_it_stands_aside() {
+        STAND.with(|s| s.set(Stand { window: fake_window, lower: fake_lower, raise: fake_raise, first: fake_first }));
+        FAKE_TRAY.with(|t| t.set(0x1000));
+        ASK_AGAIN.with(|a| a.set(None));
+        let _ = DONE.with(|d| std::mem::take(&mut *d.borrow_mut()));
+
+        assert!(step_aside());
+        keep_first();
+        assert_eq!(DONE.with(|d| d.borrow().clone()), ["lower"], "not put first inside the pair");
+        step_back();
+        assert_eq!(DONE.with(|d| std::mem::take(&mut *d.borrow_mut())), ["lower", "raise"], "first again at the moment's end");
+
+        // Not aside: Explorer's window first is answered by putting the stand-in first.
+        keep_first();
+        assert_eq!(DONE.with(|d| std::mem::take(&mut *d.borrow_mut())), ["raise"]);
+        FAKE_TRAY.with(|t| t.set(0));
         STAND.with(|s| s.set(Stand { window: stand_in_now, lower, raise, first: first_tray }));
     }
 }

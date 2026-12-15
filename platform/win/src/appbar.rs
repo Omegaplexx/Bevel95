@@ -165,6 +165,8 @@ thread_local! {
 
 /// The stand-in could not step aside was logged in this run.
 static ASIDE_SAID: AtomicBool = AtomicBool::new(false);
+/// No Explorer taskbar window to reach was logged in this run.
+static ABSENT_SAID: AtomicBool = AtomicBool::new(false);
 
 /// The skip of a call for want of an answer, logged once a run.
 fn say_skipped(what: &str, owes: bool) {
@@ -183,12 +185,27 @@ fn say_skipped(what: &str, owes: bool) {
 /// stand-in still in front (the restore's waits: up to 5 s), so the stand-in is aside only for the
 /// calls (a review of 2026-12-15, item 2). Not proven, or the stand-in could not step aside: nothing
 /// is sent and the reservation is owed (the tick asks it again with the stand-in down:
-/// `bar::settle_owed`).
+/// `bar::settle_owed`). No Explorer taskbar window at all (Explorer ended or restarting): nothing to
+/// reach, so nothing is sent, nothing stands aside and no reservation is owed (owed, the tick would
+/// stop and restart the stand-in for it, clearing the icons, at every placing meanwhile); Explorer's
+/// TaskbarCreated makes the reservation once it is back (item 3).
 fn to_explorer<R>(shell: Shell, calls: impl FnOnce() -> R) -> Option<R> {
-    if (shell.explorer)(RESTORE_WAITS) != Some(true) {
-        set_owed(Owed::Reservation);
-        say_skipped("the bar's reservation", true);
-        return None;
+    match (shell.explorer)(RESTORE_WAITS) {
+        Some(true) => {}
+        Some(false) => {
+            set_owed(Owed::Reservation);
+            say_skipped("the bar's reservation", true);
+            return None;
+        }
+        None => {
+            if owed_now() == Owed::Reservation {
+                set_owed(Owed::Nothing);
+            }
+            if !ABSENT_SAID.swap(true, Ordering::SeqCst) {
+                crate::log::log("appbar: Windows' taskbar window is not there; the bar's reservation waits for it to come back");
+            }
+            return None;
+        }
     }
     if !(shell.aside)() {
         (shell.back)();
@@ -544,6 +561,46 @@ mod tests {
         let _ = events();
         let _ = reserve(bar, 0x8000, wider, 56, false);
         assert_eq!(events(), ["proof", "aside", "NEW", "back", "proof", "aside", "QUERYPOS", "SETPOS", "back"]);
+        let _ = sent();
+        let _ = WAITS.with(|w| std::mem::take(&mut *w.borrow_mut()));
+        SHELL.with(|s| s.set(WINDOWS));
+    }
+
+    /// A review of 2026-12-15, item 3 (c): with no Explorer taskbar window at all (Explorer ended or
+    /// restarting) there is nothing to reach: no call, no moment aside for the stand-in, and nothing
+    /// owed (an owed reservation is dropped), so the tick never stops and restarts the stand-in for it.
+    /// Once Explorer is back, its TaskbarCreated registers and places afresh, and every call goes out.
+    #[test]
+    fn with_no_explorer_window_nothing_is_sent_nor_owed() {
+        let _turn = turn();
+        SHELL.with(|s| s.set(NOTING));
+        ANSWERS.with(|a| a.set(true));
+        ASIDE_OK.with(|a| a.set(true));
+        clear_owed();
+        let bar = std::ptr::dangling_mut::<std::ffi::c_void>();
+        let monitor = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
+        let _ = reserve(bar, 0x8000, monitor, 56, false);
+        let _ = events();
+
+        EXPLORER_THERE.with(|e| e.set(false));
+        set_owed(Owed::Reservation);
+        let rc = reserve(bar, 0x8000, monitor, 72, false);
+        assert_eq!((rc.top, rc.bottom), (1368, 1440), "the strip asked for, for the window");
+        assert_eq!(events(), ["proof"], "nothing sent, the stand-in never aside");
+        assert_eq!(owed_now(), Owed::Nothing, "nothing owed");
+        let _ = reserve(bar, 0x8000, monitor, 72, true);
+        assert_eq!(events(), ["proof"]);
+        assert!(!owed());
+        assert!(!register(bar, 0x8000));
+        assert_eq!(events(), ["proof"]);
+        assert!(!owed(), "a registration with nothing to reach is not owed either");
+
+        // Explorer back (its TaskbarCreated): registered and placed afresh.
+        EXPLORER_THERE.with(|e| e.set(true));
+        assert!(register(bar, 0x8000));
+        let _ = reserve(bar, 0x8000, monitor, 72, true);
+        assert_eq!(events(), ["proof", "aside", "NEW", "back", "proof", "aside", "QUERYPOS", "SETPOS", "back"]);
+        assert!(!owed());
         let _ = sent();
         let _ = WAITS.with(|w| std::mem::take(&mut *w.borrow_mut()));
         SHELL.with(|s| s.set(WINDOWS));

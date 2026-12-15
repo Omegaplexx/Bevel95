@@ -219,7 +219,7 @@ mod tests {
         assert_eq!(behind, Some(v));
 
         // The display change: the moment begins; every tick of it the bar stays behind.
-        settle.begin();
+        settle.begin(bevel_core::bar_place::Stand::Reserves);
         for _ in 0..SETTLE_MOST {
             assert!(settle.active());
             behind = behind_after(behind, v, false, settle.active(), counts);

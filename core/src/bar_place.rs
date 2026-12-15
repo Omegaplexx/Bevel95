@@ -503,9 +503,14 @@ pub struct Settle {
 }
 
 impl Settle {
-    /// The bar's place changed just now.
-    pub fn begin(&mut self) {
-        self.left = SETTLE_MOST;
+    /// The bar's place changed just now, the bar standing as `stand` (`stand`). Only a bar that
+    /// reserves its strip begins the moment: under its own Auto hide and under 3.1 it reserves
+    /// nothing, nothing is worked out again for it, and the moment would only hold the fullscreen
+    /// rule off for its full 6 s (a review of 2026-12-15, item 3).
+    pub fn begin(&mut self, stand: Stand) {
+        if stand == Stand::Reserves {
+            self.left = SETTLE_MOST;
+        }
     }
 
     /// One tick passed.
@@ -623,7 +628,7 @@ mod tests {
     fn the_moment_after_a_change_of_place_is_bounded() {
         let mut s = Settle::default();
         assert!(!s.active());
-        s.begin();
+        s.begin(Stand::Reserves);
         assert!(s.active());
         s.looked(false, 0);
         assert!(s.active(), "the work area not at the bar yet");
@@ -631,13 +636,28 @@ mod tests {
         assert!(s.active(), "a window was fitted just now: one more look");
         s.looked(true, 0);
         assert!(!s.active(), "settled");
-        s.begin();
+        s.begin(Stand::Reserves);
         for _ in 0..SETTLE_MOST - 1 {
             s.tick();
         }
         assert!(s.active());
         s.tick();
         assert!(!s.active(), "never longer than the bound");
+    }
+
+    /// A review of 2026-12-15, item 3 (a): under Bevel95's own Auto hide and under 3.1 the bar
+    /// reserves nothing, so no moment begins (it ran its full 6 s there, holding the fullscreen rule
+    /// off for maximized windows); the stand is the one `bar::reposition` goes by.
+    #[test]
+    fn the_moment_begins_only_for_a_bar_that_reserves() {
+        let classic = BarStyle::Classic;
+        for (stand, begins) in [(stand(classic, false), true), (stand(classic, true), false), (stand(BarStyle::Win31, false), false)] {
+            let mut s = Settle::default();
+            s.begin(stand);
+            assert_eq!(s.active(), begins, "{stand:?}");
+        }
+        assert_eq!(stand(classic, true), Stand::Slides);
+        assert_eq!(stand(BarStyle::Win31, false), Stand::Hidden);
     }
     use crate::scale::Scale;
     use crate::theme::{self, BarStyle, Depth, Era};

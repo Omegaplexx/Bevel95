@@ -3822,8 +3822,9 @@ fn in_charge_now() -> bool {
 fn reposition_anew(bar: HWND) {
     with_app(|app| {
         app.place_watch.fresh();
-        // Windows works the work area out again: maximized windows follow it (`bar_place::Settle`).
-        app.place_settle.begin();
+        // Windows works the work area out again: maximized windows follow it (`bar_place::Settle`;
+        // only when the bar reserves its strip).
+        app.place_settle.begin(bevel_core::bar_place::stand(app.bar_style, app.options.auto_hide));
     });
     // The reservation asked for afresh even when the strip is the one last taken (`appbar::reserve`).
     reposition_with(bar, true);
@@ -3944,7 +3945,7 @@ fn reposition_with(bar: HWND, afresh: bool) {
         app.place_watch.soon();
         let moved = !same_rect(&std::mem::replace(&mut app.placed, rc), &rc);
         if moved {
-            app.place_settle.begin();
+            app.place_settle.begin(bevel_core::bar_place::stand(app.bar_style, app.options.auto_hide));
         }
         moved
     })
@@ -4798,7 +4799,7 @@ fn check_place(bar: HWND, fullscreen: bool, options: TaskbarOptions) {
                 // work area the whole screen for a moment, and maximized windows grew over the bar):
                 // the registration renewed (a no-op while Windows has it), then the pair again.
                 appbar::register(bar, WM_APPBAR.id());
-                with_app(|app| app.place_settle.begin());
+                with_app(|app| app.place_settle.begin(bevel_core::bar_place::stand(app.bar_style, app.options.auto_hide)));
             }
             // Asked for again though the strip is the one last taken: Windows did not work it in.
             reposition_with(bar, true);
