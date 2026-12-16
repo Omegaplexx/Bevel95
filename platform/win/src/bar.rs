@@ -5480,8 +5480,8 @@ fn paint_bar(bar: HWND) {
                 bar_scale.enlarge(&fb)
             };
             drop(upscale_time);
-            // XP's and 7's live pictures at their final size over the enlarged bar (the owner,
-            // 2026-11-25: a deliberate exception to "paint at 1x and enlarge").
+            // XP's and 7's live pictures at their final size over the enlarged bar (2026-11-25: a
+            // deliberate exception to "paint at 1x and enlarge").
             if final_scale == bar_scale {
                 for (r, icon) in &finals {
                     paint::draw_final_icon(&mut screen, bar_scale, *r, icon);
