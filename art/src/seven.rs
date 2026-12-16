@@ -197,6 +197,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
     seven("seven/menu-search-band-784-pm", include_bytes!("../assets/seven/menu-search-band-784-pm.rgba")),
     seven("seven/menu-search-band-814-pm", include_bytes!("../assets/seven/menu-search-band-814-pm.rgba")),
     seven("seven/menu-search-selected-601-pm", include_bytes!("../assets/seven/menu-search-selected-601-pm.rgba")),
+    // Shut down's arrow glyph while the menu searches, at 96 DPI (StartPanelPriv part 24: 792 6x27,
+    // dark 404040, 3 states; part 24's arrow 791 is 767 byte for byte; `cut_seven_search_shut_down_glyph`).
+    seven("seven/menu-search-shutdown-glyph-96-pm", include_bytes!("../assets/seven/menu-search-shutdown-glyph-96-pm.rgba")),
     // Cuts from the VM's captures at 96 DPI: 15x15 opaque, the search box's clear button (its X on
     // the box's white) where the magnifier stands; 16x18 premultiplied, "See more results"'
     // magnifier (its alpha solved from the capture over white and over 601: 95% of the pixels

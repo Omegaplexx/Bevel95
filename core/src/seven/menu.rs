@@ -52,6 +52,9 @@ pub const ALL_TEXT: u32 = 0xFF00_0000;
 pub const RIGHT_TEXT: u32 = 0xFFFF_FFFF;
 pub const HINT_TEXT: u32 = 0xFF6D_6D6D;
 pub const SHUT_TEXT: u32 = 0xFFFF_FFFF;
+/// Shut down's letters while the menu searches, over the light search band (StartPanelPriv part 38's
+/// text colour; part 37's is `SHUT_TEXT`): black, as the Windows 7 Basic capture shows them.
+pub const SHUT_SEARCH_TEXT: u32 = 0xFF00_0000;
 /// How much wider DWM's window for the menu is than its picture (491 for 411): its reflection
 /// follows that window's middle.
 pub const DWM_WIDER: i32 = 80;
@@ -575,6 +578,8 @@ const RIGHT_HOT: Pic = Pic::new(73, 30, crate::art::pic_exactly::<{ 73 * 30 * 4 
 pub(super) const SHUT: Pic = Pic::new(24, 24, crate::art::pic_exactly::<{ 24 * 72 * 4 }>("seven/menu-shutdown-787-pm", Look::Win7));
 const SHUT_ARROW: Pic = Pic::new(23, 24, crate::art::pic_exactly::<{ 23 * 72 * 4 }>("seven/menu-shutdown-arrow-767-pm", Look::Win7));
 const GLYPH: Pic = Pic::new(6, 9, crate::art::pic_exactly::<{ 6 * 27 * 4 }>("seven/menu-shutdown-glyph-96-pm", Look::Win7));
+/// Shut down's glyph while the menu searches (part 24's 792: dark, over the light search band).
+const SEARCH_GLYPH: Pic = Pic::new(6, 9, crate::art::pic_exactly::<{ 6 * 27 * 4 }>("seven/menu-search-shutdown-glyph-96-pm", Look::Win7));
 const ALL_ARROW: Pic = Pic::new(18, 18, crate::art::pic_exactly::<{ 18 * 18 * 4 }>("seven/menu-all-programs-arrow-96-pm", Look::Win7));
 const SUBMENU_ARROW: Pic = Pic::new(4, 7, crate::art::pic_exactly::<{ 4 * 7 * 4 }>("seven/menu-submenu-arrow-96-pm", Look::Win7));
 const TILE: Pic = Pic::new(64, 64, crate::art::pic_exactly::<{ 64 * 64 * 4 }>("seven/menu-tile-64-pm", Look::Win7));
@@ -1012,12 +1017,28 @@ fn paint_shut_down(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout) {
     };
     nine(fb, SHUT, button, l.shut_down, (4, 3, 4, 4));
     nine(fb, SHUT_ARROW, arrow_state, l.shut_down_arrow, (1, 4, 4, 4));
-    let glyph = GLYPH;
     let a = l.shut_down_arrow;
-    at_size(fb, glyph, 0, a.x + (a.w - 3 - glyph.w) / 2, a.y + (a.h - glyph.h) / 2);
-    // Its name: in the face below the ring and the button's own top line (the row measured).
     let face = l.shut_down.inset(1, 2, 1, 1);
+    if dark_shut_down(menu) {
+        // Searching: the light band under it, so the theme's other Shut down (parts 38 and 24, the
+        // same button and arrow pictures): the dark glyph a column further right and black letters,
+        // drawn as on any opaque face (the Windows 7 Basic capture `sm-search-c`, every pixel).
+        at_size(fb, SEARCH_GLYPH, 0, a.x + (a.w - 3 - GLYPH.w) / 2 + 1, a.y + (a.h - GLYPH.h) / 2);
+        line_in(fb, font, Line::ShutDown, l.shut_down.x + 8, face, &menu.shut_down, SHUT_SEARCH_TEXT);
+        return;
+    }
+    at_size(fb, GLYPH, 0, a.x + (a.w - 3 - GLYPH.w) / 2, a.y + (a.h - GLYPH.h) / 2);
+    // Its name: in the face below the ring and the button's own top line (the row measured).
     on_right(fb, font, Line::ShutDown, l.shut_down.x + 8, face, &menu.shut_down, SHUT_TEXT);
+}
+
+/// Whether Shut down is drawn dark (the theme's parts 38 and 24) rather than white (37 and 23): while
+/// the menu searches, its light band standing under the button in place of the right column. Under
+/// Windows 7 Basic and Aero alike (2026-12-16): Basic as its capture shows; Aero from the theme's
+/// data, not seen (no Reference PC shows glass): StartPanelComposited, Aero's class, overrides none of
+/// the four parts, and its search band 814 is as opaque and light as Basic's 784 where Shut down stands.
+pub fn dark_shut_down(menu: &SevenMenu) -> bool {
+    menu.search.is_some()
 }
 
 #[cfg(test)]

@@ -2946,6 +2946,16 @@ Dialog templates of each Windows' own SHELL32.DLL: 1041 a file, 1042 several ite
   the chosen one as a menu entry opens (Ctrl+Shift: as administrator); the pointer on the list takes the choice.
 - Bevel95's own Quick Search commands are found among the programs, by their words too, and carried out as Quick
   Search does. Vista's Start menu keeps Quick Search on a click in its box, as before.
+- Shut down while searching (measured 2026-12-16 on the Windows 7 Basic Reference PC's capture, "c" typed): the theme's
+  other Shut down, StartPanelPriv part 38 (its button 788 is 787 byte for byte; text colour #000000, where part 37 has
+  #FFFFFF) and part 24 (its arrow 791 is 767 byte for byte; its glyph 792, core #404040 with a white quarter-alpha edge,
+  where part 23 has the white 768). The letters black (their fully covered pixels #000000; the band under them about
+  #E4E8ED), the glyph #404040 one column further right than the white one, on the same rows; the button and arrow
+  otherwise as at rest. Aero: the same parts (Aero's class StartPanelComposited::StartPanelPriv overrides none of 23, 24,
+  37, 38) over its search band 814, opaque and as light as Basic's 784 (#F1F5FB) where Shut down stands; not captured
+  (the Reference PC cannot show glass). At rest both stay white (#FFFFFF letters, the glyph 768). PROVISIONAL: the black
+  letters' smoothed pixels (Windows blends them lighter there than the stored ClearType table: 280 of the label box's
+  pixels a few steps off).
 - The box: text at x + 6, a 1 px caret from 3 to 17 into the box, the X (7 x 7, blue-grey, cut 4) where the magnifier
   stood (a click empties the box). A text wider than the box shows its end; at most 259 characters.
 - PROVISIONAL: the header letters (Segoe UI's 16 px is not among the stored sizes: 15 px stands in); other DPIs (the

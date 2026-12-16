@@ -2122,6 +2122,68 @@ fn cut_seven_menu_art() {
     }
 }
 
+/// Shut down's arrow glyph while the menu searches (2026-12-16): the theme's StartPanelPriv part 24
+/// (the arrow 791, equal to 767 byte for byte) has its own glyph 792 at 96 DPI, dark (404040),
+/// premultiplied as stored, where part 23 has the white 768; part 38 (the button 788, equal to 787)
+/// has the text colour 000000 where part 37 has FFFFFF. The owner's Windows 7 Basic capture
+/// `sm-search-c` shows exactly 792 and black letters (`seven_search_shut_down_matches_the_owners_pc`).
+#[test]
+#[ignore = "writes art/assets/seven from the owner's Windows 7; run on request"]
+fn cut_seven_search_shut_down_glyph() {
+    write_rgba("menu-search-shutdown-glyph-96-pm", &theme_image(792));
+}
+
+/// Shut down while the menu searches, against the owner's Windows 7 Basic capture (`sm-search-c`,
+/// "c" typed, the results showing; 2026-12-16): the button and its arrow part with the glyph,
+/// every pixel counted but the letters' box (`compare_menu`'s rule), which is counted apart: its
+/// fully covered pixels must be the capture's (black), its smoothed ones are reported (Windows blends
+/// them lighter over this band than the stored blend table does: PROVISIONAL). Before the change of
+/// 2026-12-16 Bevel95 drew the white glyph and white letters there (350 of 2304 pixels differed).
+#[test]
+#[ignore = "reads the owner's private Windows 7 captures (BEVEL95_PRIVATE or private/)"]
+fn seven_search_shut_down_matches_the_owners_pc() {
+    use bevel_core::seven::search::Search;
+    let shot = capture("sm-search-c");
+    let top = 252;
+    let menu = SevenMenu { search: Some(Search { text: "c".into(), ..Search::default() }), ..owners_menu_at(Dpi::P100, None, false) };
+    let l = sm::layout(&menu, top + menu.height);
+    let mut fb = Framebuffer::new(l.geo.width, menu.height, 0xFF00_0000);
+    sm::paint(&mut fb, &menu, &l);
+    let font = menu.dpi.letters(false);
+    let face = l.shut_down.inset(1, 2, 1, 1);
+    let (x0, rows, mid) = (l.shut_down.x + 8, menu.dpi.segoe_px() * 3 / 4 + 2, face.y + face.h / 2);
+    let letters = |x: i32, y: i32| (x0 - 2..x0 + font.measure(&menu.shut_down) * 8 / 5 + 6).contains(&x) && (mid - rows..mid + rows).contains(&y);
+    let (mut equal, mut differ, mut ink, mut ink_wrong, mut smoothed) = (0, 0, 0, 0, 0);
+    for r in [l.shut_down, l.shut_down_arrow] {
+        for y in r.y..r.bottom() {
+            for x in r.x..r.right() {
+                let (mine, theirs) = (rgb(fb.get(x, y)), rgb(shot.get(x, top + y)));
+                if letters(x, y) && r == l.shut_down {
+                    if theirs == 0 || mine == 0 {
+                        ink += 1;
+                        ink_wrong += usize::from(mine != theirs);
+                    } else if mine != theirs {
+                        smoothed += 1;
+                    }
+                    continue;
+                }
+                if mine == theirs {
+                    equal += 1;
+                } else {
+                    differ += 1;
+                    if std::env::var_os("DIFFS").is_some() {
+                        println!("    differ at {x},{y}: mine {mine:06X} shot {theirs:06X}");
+                    }
+                }
+            }
+        }
+    }
+    println!("Shut down while searching (Basic), outside the letters: {equal} equal, {differ} differ");
+    println!("  the letters' black (fully covered) pixels: {ink}, {ink_wrong} not black in both; smoothed pixels differing (reported): {smoothed}");
+    assert_eq!((differ, ink_wrong), (0, 0));
+    assert!(ink > 0);
+}
+
 /// What the Start menu opens and the bar's other menus at every size (brief 120, step 3): the
 /// theme's own pictures, premultiplied as stored.
 #[test]

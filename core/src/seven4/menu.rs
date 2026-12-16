@@ -132,10 +132,9 @@ const SUBMENU: Master = master!("seven4/menu-submenu-arrow-96", 16, 28, 1);
 const SHUT_GLYPH: Master = master!("seven4/menu-shutdown-glyph-96", 24, 36, 3);
 const GLASS: Master = master!("seven4/menu-search-glass-4", 60, 60, 1);
 const CLEAR: Master = master!("seven4/menu-search-clear-4", 60, 60, 1);
-/// Shut down's arrow glyph over the light search band (the Basic delivery's `search`; one frame).
+/// Shut down's arrow glyph over the light search band (the Basic delivery's `search`; one frame): the
+/// theme's 792 (part 24), which Basic and Aero share.
 const DARK_GLYPH: Master = master!("seven4/basic/menu-search-shutdown-glyph", 24, 36, 1);
-/// Shut down's name over the light search band.
-const DARK_TEXT: u32 = 0xFF00_0000;
 // The user tile's frame.
 const TILE: Master = master!("seven4/menu-tile-64", 256, 256, 1);
 // All Programs' scroll bar (`scroll`).
@@ -721,10 +720,10 @@ fn shut_down(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scal
     // (the arrow half's left margin 2, the hand-off's: its innermost highlight kept)
     put(fb, SHUT_ARROW, arrow_state, (2, 4, 4, 4), l.shut_down_arrow, scale, clip);
     let a = l.shut_down_arrow;
-    // Searching, the masters' band is light under Shut down (its return of the white pane): the
-    // dark glyph and a black name, as the hand-off's search proof and Windows 7 Basic's capture
-    // show them (PROVISIONAL for Aero: no Aero capture of it); else the white glyph and name.
-    let searching = menu.search.is_some();
+    // Searching, the band is light under Shut down: the theme's other Shut down (parts 38 and 24),
+    // the dark glyph and a black name, under Basic and Aero alike, as at size 1
+    // (`sm::dark_shut_down`); else the white glyph and name.
+    let searching = sm::dark_shut_down(menu);
     if searching {
         put(fb, DARK_GLYPH, 0, (0, 0, 0, 0), Rect::new(a.x + 8, a.y + 7, 6, 9), scale, clip);
     } else {
@@ -733,7 +732,7 @@ fn shut_down(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scal
     let font = menu.dpi.letters(false);
     let face = l.shut_down.inset(1, 2, 1, 1);
     let cell = line_cell(font, Line::ShutDown, l.shut_down.x + 8, face);
-    let (color, on_glass) = if searching { (DARK_TEXT, false) } else { (sm::SHUT_TEXT, g.aero) };
+    let (color, on_glass) = if searching { (sm::SHUT_SEARCH_TEXT, false) } else { (sm::SHUT_TEXT, g.aero) };
     letters(fb, scale, how, font, menu.dpi.segoe_px(), false, cell, &menu.shut_down, color, on_glass, clip);
 }
 
