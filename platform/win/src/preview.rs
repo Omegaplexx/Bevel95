@@ -423,7 +423,7 @@ fn prepare(hwnd: HWND, task: usize, windows: Vec<HWND>) -> Option<Open> {
     LAST_GLASS.set(Some((glass_at, glass.clone())));
     // (drawn sharp: each window's small picture asked at its final size)
     let side = layout.entries.first().map_or(layout.geo.icon, |e| e.icon.w);
-    let hd = hd.filter(|_| factor.quarters() > 4);
+    let hd = drawn_sharp_at(hd, &layout);
     let icons = windows
         .iter()
         .map(|&w| with_app(|app| app.classic_window_picture(w as u64, side)).flatten().or_else(|| window_list::small_icon_at(w, side)))
@@ -453,6 +453,14 @@ fn prepare(hwnd: HWND, task: usize, windows: Vec<HWND>) -> Option<Open> {
         alpha: 255,
         hd,
     })
+}
+
+/// How previews laid as `layout` are drawn: from the masters (`hd`, the letters' way) only when the
+/// layout itself is above size 1; a row laid at 1x because no larger size fits the screen
+/// (`preview::layout_at`'s fallback) is drawn by the exact 1x painter (`preview::paint`), never from
+/// the masters shrunk to 1x (checked again by the review of 2026-12-16).
+fn drawn_sharp_at(hd: Option<bevel_core::seven4::bar::Letters>, layout: &preview::Layout) -> Option<bevel_core::seven4::bar::Letters> {
+    hd.filter(|_| layout.scale.quarters() > 4)
 }
 
 /// Takes the previews away at once (a press on the bar, a window brought forward from them), and
@@ -878,4 +886,37 @@ pub unsafe extern "system" fn preview_proc(hwnd: HWND, msg: u32, wparam: WPARAM,
     }
     // SAFETY: default handling.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevel_core::seven4::bar::Letters;
+
+    /// Previews asked at size 4 on a screen too small for any size above 1 are laid at 1x
+    /// (`layout_at`'s fallback) and drawn by the exact 1x painter, not from the masters; on a screen
+    /// with room they are laid above 1 and drawn from the masters.
+    #[test]
+    fn previews_laid_at_1x_are_drawn_by_the_1x_painter() {
+        let four = Scale::from_quarters(16);
+        let sizes = [(1280, 720), (1280, 720)];
+        let laid = |w: i32| {
+            let screen = Rect::new(0, 0, w, 1440);
+            preview::layout_at(four, &sizes, Rect::new(w / 2 - 30, 1400, 60, 40), 1400, screen)
+        };
+        let (mut fell_back, mut sharp) = (0, 0);
+        for w in (200..=4000).step_by(20) {
+            let Some(l) = laid(w) else { continue };
+            let drawn = drawn_sharp_at(Some(Letters::Smooth), &l);
+            if l.scale.quarters() <= 4 {
+                fell_back += 1;
+                assert_eq!(drawn, None, "{w} wide: laid at 1x, drawn exactly");
+            } else {
+                sharp += 1;
+                assert_eq!(drawn, Some(Letters::Smooth), "{w} wide: laid at {}, drawn from the masters", l.scale);
+            }
+        }
+        assert!(fell_back > 0 && sharp > 0, "both kinds of screen tried ({fell_back}, {sharp})");
+        assert_eq!(drawn_sharp_at(None, &laid(4000).unwrap()), None, "drawn exactly stays exact");
+    }
 }
