@@ -132,6 +132,66 @@ fn counts(fb: &Framebuffer, shot: &Framebuffer, r: Rect) -> (usize, usize) {
     (same, differ)
 }
 
+/// Bevel95's Windows 7 Run at size 1 against Windows 7's (`win7-truecolor-dlg-run-clean`, Basic; the
+/// Aero PC's `win7-aero-dlg-run` where named): the box holding "desk.cpl", all of it selected, the box
+/// with the keyboard; every part counted apart.
+#[test]
+#[ignore = "reads the owner's private Windows 7 captures"]
+fn seven_run_matches_the_owners_pc() {
+    use bevel_core::dialog::{Dialog, DialogWindow, Part};
+    use bevel_core::seven::framed::SevenFramed;
+    let at = (8, 512);
+    for (look, shot) in [("basic", Some(basic_capture("dlg-run-clean"))), ("aero", aero_capture("dlg-run"))] {
+        let Some(shot) = shot else { continue };
+        let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF00_0000), at: (0, 0), screen: (1024, 768), basic: look == "basic", active: true };
+        let mut d = Dialog::new_seven_run();
+        d.text = "desk.cpl".into();
+        d.caret = 8;
+        d.anchor = Some(0);
+        d.focus = Part::Command;
+        let mut w = SevenFramed::new(DialogWindow::new(d, Vec::new()), Some(glass));
+        let fonts = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
+        w.layout(&fonts);
+        let (width, height) = w.size();
+        let mut fb = Framebuffer::new(width, height, 0);
+        w.paint(&mut fb, &bevel_core::theme::WIN7_DIALOGS, &fonts);
+        assert_eq!((width, height), (413, 212), "the window's size");
+        if let Some(dir) = std::env::var_os("BEVEL95_OUT") {
+            let mut both = Framebuffer::new(width * 2, height, 0xFF00_0000);
+            for y in 0..height {
+                for x in 0..width {
+                    both.set(x, y, shot.get(at.0 + x, at.1 + y));
+                    both.set(width + x, y, fb.get(x, y));
+                }
+            }
+            write_png(&PathBuf::from(dir).join(format!("run-{look}.png")), &both);
+        }
+        let parts = [
+            ("client", bevel_core::aero_controls::client(width, height)),
+            ("picture", Rect::new(20, 52, 32, 32)),
+            ("words", Rect::new(70, 50, 330, 34)),
+            ("open", Rect::new(18, 102, 40, 18)),
+            ("box", Rect::new(71, 99, 320, 23)),
+            ("ok", Rect::new(118, 162, 86, 24)),
+            ("cancel", Rect::new(212, 162, 86, 24)),
+            ("browse", Rect::new(307, 162, 86, 24)),
+        ];
+        for (name, r) in parts {
+            let (mut same, mut differ) = (0, 0);
+            for y in r.y..r.bottom() {
+                for x in r.x..r.right() {
+                    if fb.get(x, y) & 0xFF_FFFF == shot.get(at.0 + x, at.1 + y) & 0xFF_FFFF {
+                        same += 1;
+                    } else {
+                        differ += 1;
+                    }
+                }
+            }
+            println!("run {look} {name}: {differ} of {} pixels differ", same + differ);
+        }
+    }
+}
+
 /// Bevel95's Shut Down Windows at size 1 against Windows 7's (the keys' underlines shown, as in the
 /// captures: the dialog opened by Alt+F4): every part counted apart.
 #[test]

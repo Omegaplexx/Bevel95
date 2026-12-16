@@ -17,15 +17,15 @@ fn bar_look() -> Option<Look> {
     })
 }
 
-/// What the property sheets paint with: the bar's look; under the 7 style's Aero look Windows 7's
-/// dialog colours and controls (`WIN7_DIALOGS`; the sheets put Windows 7's frame round
-/// themselves). Windows 7 Basic keeps the sheets as they were before Aero came (the bar's look);
-/// Aero is on as the bar has it (`bar::aero_now`: at every size since 2026-12-12). Above size 1 with
-/// `seven_drawn = upscaled` the host lays the 7 skin's parts again from their masters (stage 8,
-/// `aero_controls::upscaled`, winkit's `kit/paint.rs`).
+/// What the property sheets paint with: the bar's look; under the 7 style Windows 7's dialog colours
+/// and controls (`WIN7_DIALOGS`; the sheets put Windows 7's frame round themselves, Aero's or, since
+/// 2026-12-16, Basic's: the person lifted the earlier rule that Windows 7 Basic keeps the sheets'
+/// classic look once Basic's frame art came). Above size 1 with `seven_drawn = upscaled` the host lays
+/// the 7 skin's parts again from their masters (stage 8, `aero_controls::upscaled`, winkit's
+/// `kit/paint.rs`).
 fn sheet_look() -> Option<Look> {
     let look = bar_look()?;
-    if !crate::bar::aero_now() {
+    if !with_app(|app| app.seven_style()).unwrap_or(false) {
         return Some(look);
     }
     Some(seven_dialog_look(look))
@@ -35,6 +35,37 @@ fn sheet_look() -> Option<Look> {
 fn seven_dialog_look(look: Look) -> Look {
     let (regular, bold) = (bevel_core::text::tahoma_cleartype(false).clone(), bevel_core::text::tahoma_cleartype(true).clone());
     Look { theme: &bevel_core::theme::WIN7_DIALOGS, regular, bold, ..look }
+}
+
+/// Under the 7 style (2026-12-16, the person's decision): the glass of Windows 7's frame round one of
+/// Bevel95's classic kit windows (`bevel_core::seven::framed::SevenFramed`), Aero's or Basic's as the
+/// bar has it, one colour (the screen behind is never read for it, as Connect to a Network); `None`
+/// under every other style (the window as it ever was).
+pub fn seven_glass() -> Option<bevel_core::aero_controls::Glass> {
+    with_app(|app| {
+        app.seven_style().then(|| bevel_core::aero_controls::Glass {
+            glass: bevel_core::fb::Framebuffer::new(1, 1, app.seven_color.opaque()),
+            at: (0, 0),
+            screen: (1, 1),
+            basic: !app.aero_glass(),
+            active: true,
+        })
+    })
+    .flatten()
+}
+
+/// `open` for a classic kit window wrapped in `SevenFramed`: in Windows 7's dialog look (its colours,
+/// controls and letters) when it has the 7 frame (`seven`), else as `open`.
+pub fn open_framed<H: Hosted>(hosted: H, seven: bool, place: impl FnOnce(i32, i32) -> (i32, i32)) -> Option<HWND> {
+    if seven { open_as(Kind::Tool, hosted, seven_dialog_look(bar_look()?), place) } else { open(hosted, place) }
+}
+
+/// `retheme` for a window wrapped in `SevenFramed`: Windows 7's dialog look while it has the frame.
+pub fn retheme_framed<H: Hosted>(seven: bool, place: impl FnOnce(i32, i32) -> (i32, i32)) {
+    if let Some(look) = bar_look() {
+        let look = if seven { seven_dialog_look(look) } else { look };
+        retheme_with::<H>(look, |w, h, _| place(w, h));
+    }
 }
 
 /// `open` for a property sheet (`sheet_look`).

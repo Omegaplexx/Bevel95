@@ -462,6 +462,12 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // same pixels there: `cut_seven_shut_down_pictures`).
     seven("seven/shutdown-banner", include_bytes!("../assets/seven/shutdown-banner.rgba")),
     seven("seven/shutdown-icon", include_bytes!("../assets/seven/shutdown-icon.rgba")),
+    // Windows 7's Run (`core::dialog`, `seven_run_layout`): its picture, 32 x 32 opaque over the
+    // panel's white, cut from the capture `win7-truecolor-dlg-run-clean` (the Aero PC's holds the same
+    // pixels there); and aero.msstyles' Combobox part 4 (picture 526: the editable box's border, 4
+    // states of 5 x 5, premultiplied as the theme stores it).
+    seven("seven/run-icon", include_bytes!("../assets/seven/run-icon.rgba")),
+    seven("seven/combo-border-526-pm", include_bytes!("../assets/seven/combo-border-526-pm.rgba")),
     // The same caption under Windows 7 Basic: aero.msstyles' Window parts 1 (IMAGE 934, the
     // caption, 2 states), 7, 8 and 9 (941, 942, 940: the frame's left, right and bottom), 18 and 23
     // (936, 943: the close button, 8 states) and its 96-DPI glyph (937).

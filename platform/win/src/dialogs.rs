@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use bevel_core::dialog::{self, Dialog, DialogKind, DialogWindow, Part, ShutDownChoice};
 use bevel_core::fb::{Framebuffer, Rect};
+use bevel_core::seven::framed::SevenFramed;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, LUID, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
@@ -43,9 +44,10 @@ pub const DIM_CLASS: &str = "Bevel95Dim";
 /// How many Run commands are remembered (Up and Down in the Run box go through them).
 const HISTORY_LEN: usize = 26;
 
-/// The open dialog (one at a time).
+/// The open dialog (one at a time); Run under the 7 style in Windows 7's frame and dialog look
+/// (`kit::seven_glass`).
 pub struct DialogHost {
-    form: DialogWindow,
+    form: SevenFramed<DialogWindow>,
 }
 
 /// Shut Down's dimming: the window over the screen, the picture it shows and, under XP's style,
@@ -65,11 +67,11 @@ const FADE_STEPS: u32 = 16;
 const FADE_TIMER: usize = 1;
 
 impl Hosted for DialogHost {
-    type F = DialogWindow;
-    fn form(&self) -> &DialogWindow {
+    type F = SevenFramed<DialogWindow>;
+    fn form(&self) -> &SevenFramed<DialogWindow> {
         &self.form
     }
-    fn form_mut(&mut self) -> &mut DialogWindow {
+    fn form_mut(&mut self) -> &mut SevenFramed<DialogWindow> {
         &mut self.form
     }
     fn activate(part: Part) {
@@ -120,7 +122,15 @@ fn open_choosing(kind: DialogKind, choice: Option<ShutDownChoice>) {
         DIM.with(|d| *d.borrow_mut() = Some(dim));
     }
     let history = if kind == DialogKind::Run { history() } else { Vec::new() };
-    let mut dialog = if xp { Dialog::new_xp(kind) } else { Dialog::new(kind, era) };
+    let seven_run = style == bevel_core::theme::BarStyle::Seven && kind == DialogKind::Run;
+    let mut dialog = if xp {
+        Dialog::new_xp(kind)
+    } else if seven_run {
+        // Windows 7's own Run (its layout, picture and letters) in Windows 7's frame.
+        Dialog::new_seven_run()
+    } else {
+        Dialog::new(kind, era)
+    };
     if let Some(choice) = choice {
         dialog.preselect(choice);
     }
@@ -128,7 +138,13 @@ fn open_choosing(kind: DialogKind, choice: Option<ShutDownChoice>) {
     // Run's list opens above the field where it would reach past the screen's bottom edge
     // (Windows' rule, measured on the reference PCs: the screen's edge, not the taskbar's top).
     form.screen_bottom = scale.old(monitor.bottom);
-    let opened = kit::open(DialogHost { form }, |w, h| match kind {
+    // Under the 7 style (only Run comes here then): Windows 7's frame and dialog look.
+    let seven = kit::seven_glass();
+    let framed = seven.is_some();
+    let opened = kit::open_framed(DialogHost { form: SevenFramed::new(form, seven) }, framed, |w, h| match kind {
+        // Windows 7's Run: 8 from the screen's left, 4 above the bar (the Reference PC: 8, 512 over
+        // the bar's top at 728).
+        DialogKind::Run if seven_run => (screen.x + scale.len(8), bar_top - h - scale.len(4)),
         // PROVISIONAL: Run opens in the lower left, above the Start button.
         DialogKind::Run => (screen.x + scale.len(12), bar_top - h - scale.len(12)),
         // Shut Down and Log Off: in the middle of the screen (Toasty Tech's screenshot).

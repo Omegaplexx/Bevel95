@@ -173,6 +173,19 @@ impl Row {
     }
 }
 
+/// A theme picture stored premultiplied as the straight colours whose premultiplying by
+/// `xp::paint_part` gives back the stored ones exactly (as `Row::picture` does for the table's rows).
+pub fn straight(mut icon: Icon) -> Icon {
+    for p in &mut icon.pixels {
+        let a = *p >> 24;
+        if a > 0 && a < 255 {
+            let up = |s: u32| ((((*p >> s) & 255) * 255).div_ceil(a)).min(255) << s;
+            *p = a << 24 | up(16) | up(8) | up(0);
+        }
+    }
+    icon
+}
+
 macro_rules! pic {
     ($name:literal, $w:literal, $h:literal) => {
         crate::art::pic_exactly::<{ $w * $h * 4 }>($name, Look::Win7)
@@ -473,6 +486,12 @@ pub fn frame(fb: &mut Framebuffer, glass: &Glass, title: &str, close: (Rect, boo
 /// the window's left under Aero, 12 under Basic (each 21 and 18 left of the titles after an icon).
 pub fn frame_plain(fb: &mut Framebuffer, glass: &Glass, title: &str) {
     frame_with(fb, glass, title, PLAIN_TITLE_X, None);
+}
+
+/// Windows 7's frame with its X but no icon (Bevel95's own windows and Run under the 7 style:
+/// `seven::framed`): the title where `frame_plain` puts it.
+pub fn frame_no_icon(fb: &mut Framebuffer, glass: &Glass, title: &str, close: (Rect, bool)) {
+    frame_with(fb, glass, title, PLAIN_TITLE_X, Some(close));
 }
 
 /// The title's place in a frame without an icon (Aero's; Basic's is one further right, as after an

@@ -7,6 +7,7 @@
 //! changed, so no administrator prompt and nothing else on the PC notices.
 
 use bevel_core::datetime::{self, DateTime, DateTimeWindow, Moment, Part};
+use bevel_core::seven::framed::SevenFramed;
 use bevel_core::timezone;
 
 use crate::bar::{self, with_app};
@@ -19,17 +20,18 @@ use crate::zones;
 /// The timer that lets the page's clock run (a few times a second, so it turns over on time).
 const TICK: usize = 2;
 
-/// The window, while it is open (one at a time).
+/// The window, while it is open (one at a time); under the 7 style in Windows 7's frame and dialog
+/// look (`kit::seven_glass`).
 pub struct DateTimeHost {
-    form: DateTimeWindow,
+    form: SevenFramed<DateTimeWindow>,
 }
 
 impl Hosted for DateTimeHost {
-    type F = DateTimeWindow;
-    fn form(&self) -> &DateTimeWindow {
+    type F = SevenFramed<DateTimeWindow>;
+    fn form(&self) -> &SevenFramed<DateTimeWindow> {
         &self.form
     }
-    fn form_mut(&mut self) -> &mut DateTimeWindow {
+    fn form_mut(&mut self) -> &mut SevenFramed<DateTimeWindow> {
         &mut self.form
     }
     fn activate(part: Part) {
@@ -82,7 +84,9 @@ pub fn open() {
         })
         .unwrap_or((0, 0))
     };
-    if kit::open(DateTimeHost { form }, place).is_some() {
+    let seven = kit::seven_glass();
+    let framed = seven.is_some();
+    if kit::open_framed(DateTimeHost { form: SevenFramed::new(form, seven) }, framed, place).is_some() {
         log("opened Date/Time Properties");
     }
 }

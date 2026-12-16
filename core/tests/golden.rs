@@ -3906,6 +3906,21 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
             });
         }
     }
+    // 2026-12-16: Bevel95's own windows and Run in Windows 7's frame and dialog look (`seven::framed`),
+    // Aero and Basic, at 1 and at 2 the upscaled way.
+    for (basic, look) in [(false, "aero"), (true, "basic")] {
+        for (q, label) in [(4, "1"), (8, "2")] {
+            for (window, caption) in [
+                ("run", "Windows 7's own Run under the 7 style (measured on the Reference PC: its picture, words, editable box and buttons) in Windows 7's frame (Aero's or Basic's)"),
+                ("about", "About Bevel95 under the 7 style: Windows 7's frame (Aero's or Basic's), colours and controls"),
+                ("welcome", "The welcome under the 7 style: Windows 7's frame (Aero's or Basic's), colours and controls"),
+                ("quick-search", "Quick Search with \"p\" typed under the 7 style: Windows 7's frame (Aero's or Basic's), colours and controls"),
+                ("datetime", "Date/Time Properties under the 7 style: 2000's pages in Windows 7's frame (Aero's or Basic's), colours and controls"),
+            ] {
+                scenes.push(Scene { section, name: format!("win7-{window}-{look}-{label}"), caption, image: seven_framed_scene(window, q, basic) });
+            }
+        }
+    }
     scenes.push(Scene {
         section,
         name: "win7-shutdown-open-1".into(),
@@ -3913,6 +3928,51 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         image: seven_shut_down_scene(4, false, true),
     });
     scenes
+}
+
+/// One of Bevel95's classic kit windows (`which`) in Windows 7's frame and dialog look
+/// (`seven::framed::SevenFramed`, theme `WIN7_DIALOGS`, the 7 look's letters) at Bevel95's size
+/// `quarters` (the upscaled way above 1), Aero's or Basic's frame over one glass colour.
+fn seven_framed_scene(which: &str, quarters: i32, basic: bool) -> Framebuffer {
+    use bevel_core::aero_controls::Glass;
+    use bevel_core::kit::Form;
+    use bevel_core::seven::framed::SevenFramed;
+    let f = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
+    let theme = &bevel_core::theme::WIN7_DIALOGS;
+    let glass = || Some(Glass { glass: Framebuffer::new(1, 1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic, active: true });
+    fn drawn<F: Form>(mut w: SevenFramed<F>, quarters: i32, f: &Fonts, theme: &Theme) -> Framebuffer {
+        w.layout(f);
+        let (width, height) = w.size();
+        let mut one = Framebuffer::new(width, height, 0xFF00_0000);
+        bevel_core::aero_controls::set_upscaled(true);
+        let ((), ops) = bevel_core::luna::parts(true, || w.paint(&mut one, theme, f));
+        if quarters == 4 {
+            return one;
+        }
+        let scale = Scale::from_quarters(quarters);
+        let mut big = scale.enlarge(&one);
+        bevel_core::luna::lay_masters_of(&mut big, &one, &ops, scale, false);
+        big
+    }
+    match which {
+        "run" => drawn(SevenFramed::new(bevel_core::dialog::DialogWindow::new(Dialog::new_seven_run(), vec!["notepad".into()]), glass()), quarters, &f, theme),
+        "about" => drawn(SevenFramed::new(bevel_core::about::AboutWindow::new(Era::Win2000, "1a2b3c4"), glass()), quarters, &f, theme),
+        "welcome" => {
+            let welcome = bevel_core::welcome::Welcome::new(bevel_core::welcome::Answers::default(), Scale::whole(1));
+            drawn(SevenFramed::new(bevel_core::welcome::WelcomeWindow::new(welcome, f.regular), glass()), quarters, &f, theme)
+        }
+        "quick-search" => {
+            use bevel_core::find::{self, FindWindow};
+            let mut window = FindWindow::new(Era::Win2000, find::programs(&sample_programs()), true);
+            window.typed('p');
+            drawn(SevenFramed::new(window, glass()), quarters, &f, theme)
+        }
+        _ => {
+            let shown = bevel_core::datetime::Moment { year: 2026, month: 12, day: 16, hour: 10, minute: 9, second: 30 };
+            let d = bevel_core::datetime::DateTime::new(Era::Win2000, shown, "Pacific Standard Time".to_string());
+            drawn(SevenFramed::new(bevel_core::datetime::DateTimeWindow::new(d, &f), glass()), quarters, &f, theme)
+        }
+    }
 }
 
 /// Windows 7's Shut Down Windows at Bevel95's size `quarters` (the upscaled way above 1), Aero or

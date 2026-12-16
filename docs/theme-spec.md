@@ -3569,3 +3569,27 @@ Letters (`seven_letters = smooth`): Segoe UI 9 pt at 3 px a quarter (15, 18, 21,
 above 2 the 24 px letters' ClearType levels enlarged bilinearly by 3 x quarters / 24 (PROVISIONAL until those
 sizes are captured); the clock's digits' tops on the 1x rows (8, 25) times the size, each line centred in the
 clock's space on the screen.
+## Windows 7's Shut Down Windows and Run, Vista's Start menu search (measured 2026-12-16 on the Windows 7 Reference PCs, Basic and Aero, 1024 x 768, and the Vista Reference PC, 800 x 600; `core::seven::shut_down`, `core::dialog` `seven_run_layout`, `core::vista_start` `search_layout`)
+
+**Shut Down Windows (Windows 7, Alt+F4 on the desktop)**: the window 474 x 261 at 275, 169 (across the screen's middle,
+a third of the way down), the same under Aero and Basic; the frame 8 wide and 30 above the client, no icon, no X; the
+title 8 in under Aero, 12 under Basic. Client F0F0F0. The banner 362 x 36 at 56, 48 (window pixels); the computer 32 x 32
+at 28, 113; the question's pen at 74, 112 (Tahoma 8 ClearType); the read-only list 317 x 21 at 74, 135 (its focus dots
+invert what is under them, 3 in, ending 20 left of its right edge; its arrow from 19 left of the right edge); the
+description at 74, 167, wrapped at 318, two lines at most; OK, Cancel, Help 73 x 21 at 218, 299, 380, 217 (the theme's
+button picture laid one pixel wider each side: its clear ring). The open list: rows of 13 under the box.
+
+**Run (Windows 7)**: the window 413 x 212 at 8, 512 (8 from the screen's left, 4 above the bar's top at 728); client
+397 x 174; a white panel 395 x 112 from the client's second row and column; a F0F0F0 band of 61 rows; the Run picture
+32 x 32 at 20, 52; the words in Segoe UI 9 pt with ClearType, capitals from 71, 54 (window pixels), 15 rows apart;
+"Open:" capitals at 20, 106; the editable box 320 x 23 at 71, 99 (aero.msstyles Combobox part 4, picture 526, margins
+2; text pen 4 in; its arrow 7 x 4 from 12 left of the right edge, 10 down); OK, Cancel, Browse... 86 x 24 at 118, 212,
+307, 162.
+
+**Vista's Start menu while it searches** (the menu's own pixels, 406 x 569): the results in the left pane only. A group's
+name (no count) at pen 23, capitals 9 below its block's top (the first block at 9), its line D8E0EF on the block's row
+13 from 6 after the name to x 246; rows from 25 below the block's top, 20 apart, each box 242 x 19 from x 15, its
+picture 5 in and 1 down, its name at 37, capitals 5 down; the row chosen by the keys: Vista's theme picture 565 (margins
+3), under the pointer 567; "See all results" and "Search the Internet" 47 and 25 above the search band (22 apart), boxes
+from x 15, the magnifier 0 in and 2 down, the words at 35, capitals 5 down, in 021571; the typed text's pen 7 in from
+the box's ring, its cell 5 below the box's top; Vista's blue cross 15 x 15 at 241, 542.
