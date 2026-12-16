@@ -143,8 +143,9 @@ pub(crate) mod at100 {
     pub const MORE_CAPS: i32 = 5;
 }
 
-fn s(g: &Geo, v: i32) -> i32 {
-    v * g.dpi.quarters() / 4
+/// A measured length (96 DPI: every size is the 100% layout times the size).
+fn s(_g: &Geo, v: i32) -> i32 {
+    v
 }
 
 /// The letters' colours: a row's (black), a header's and "See more results"' (the darkest pixels
@@ -213,17 +214,16 @@ pub fn layout(g: &Geo, h: i32, search: &Search) -> Layout {
         y += header;
         for i in 0..n {
             let r = Rect::new(s(g, ROW_X), y, g.width - s(g, ROW_X) - s(g, ROW_RIGHT), s(g, ROW_BOX));
-            out.icons.push(Rect::new(r.x + s(g, ROW_ICON.0), r.y + s(g, ROW_ICON.1), g.dpi.quarters() * 4, g.dpi.quarters() * 4));
+            out.icons.push(Rect::new(r.x + s(g, ROW_ICON.0), r.y + s(g, ROW_ICON.1), 16, 16));
             out.spots.push((Spot::Row(k, i), r));
             y += row;
         }
     }
     out.spots.push((Spot::More, more));
-    // Where the magnifier stood (`menu::paint_search_box`: 20, 24, 29 in from the ring's right,
-    // 5, 9, 14, 20, 27 below its top); PROVISIONAL past 100%: the 100% picture.
+    // Where the magnifier stood (`menu::paint_search_box`: 20 in from the ring's right, 5 below its
+    // top).
     let b = search_box(g, h);
-    let at = |t: [i32; 5]| t[(g.dpi.quarters() - 4).clamp(0, 4) as usize];
-    out.clear = Rect::new(b.x + b.w - at([20, 24, 29, 29, 29]), b.y - 1 + at([5, 9, 14, 20, 27]), CLEAR.w, CLEAR.h);
+    out.clear = Rect::new(b.x + b.w - 20, b.y - 1 + 5, CLEAR.w, CLEAR.h);
     out
 }
 
@@ -296,12 +296,12 @@ pub fn part_at(g: &Geo, x: i32, y: i32, h: i32) -> u32 {
     let frame = 9;
     let p = if y < band_top || (x >= g.width - frame && y < h - frame) {
         let m = if a { (13, 13, 13, 0) } else { (13, 13, 11, 0) };
-        let sy = if y < band_top { sm::row_t(y - g.top, band_top - g.top, pane.h, m.2, m.3, g.thick) } else { pane.h - 1 };
-        pane.px(sm::col_t(x, g.width, pane.w, m.0, m.1, g.thick), sy)
+        let sy = if y < band_top { sm::row_of(y - g.top, band_top - g.top, pane.h, m.2, m.3) } else { pane.h - 1 };
+        pane.px(sm::col_of(x, g.width, pane.w, m.0, m.1), sy)
     } else {
         let m = if a { (24, 21, 23, 29) } else { (23, 21, 23, 29) };
-        let sx = if x < g.left_w { sm::col_t(x, g.left_w, band.w, m.0, m.1, g.thick) } else { band.w - 1 };
-        band.px(sx, sm::row_t(y - band_top, g.band_h, band.h, m.2, m.3, g.thick))
+        let sx = if x < g.left_w { sm::col_of(x, g.left_w, band.w, m.0, m.1) } else { band.w - 1 };
+        band.px(sx, sm::row_of(y - band_top, g.band_h, band.h, m.2, m.3))
     };
     if !a && p >> 24 < 255 { 0 } else { p }
 }
@@ -325,8 +325,8 @@ fn caps_at(fb: &mut Framebuffer, font: &Font, x: i32, caps: i32, text: &str, col
 }
 
 /// The header's letters (Segoe UI 12 pt; PROVISIONAL: the stored size not above it).
-pub fn header_font(g: &Geo) -> &'static Font {
-    crate::text::segoe(4 * g.dpi.quarters(), false)
+pub fn header_font(_g: &Geo) -> &'static Font {
+    crate::text::segoe(16, false)
 }
 
 /// Paints the results over the pane (`part_at` already laid): the chosen spot `hot` (a row or "See
@@ -345,7 +345,7 @@ pub fn paint(fb: &mut Framebuffer, g: &Geo, search: &Search, l: &Layout, hot: Op
             _ => Some(sm::LIST_HOT),
         };
         if let Some(pic) = pic {
-            sm::nine(fb, pic, 0, *r, (3, 3, 3, 3), g.thick);
+            sm::nine(fb, pic, 0, *r, (3, 3, 3, 3));
         }
     }
     let mut icons = l.icons.iter();
@@ -386,7 +386,7 @@ pub fn paint(fb: &mut Framebuffer, g: &Geo, search: &Search, l: &Layout, hot: Op
 /// A text longer than the box shows its end, as an edit box keeps its caret in sight.
 pub fn paint_box(fb: &mut Framebuffer, g: &Geo, b: Rect, base_y: i32, text: &str, l: &Layout) {
     let font = g.dpi.letters(false);
-    let x = b.x + 6 * g.dpi.quarters() / 4;
+    let x = b.x + 6;
     let room = l.clear.x - x - 2;
     let mut shown = text;
     while font.measure(shown) > room && !shown.is_empty() {
@@ -394,7 +394,7 @@ pub fn paint_box(fb: &mut Framebuffer, g: &Geo, b: Rect, base_y: i32, text: &str
         shown = &shown[next..];
     }
     let end = x + font.draw(fb, x, base_y, shown, BOX_TEXT);
-    fb.vline(end, b.y + 3 * g.dpi.quarters() / 4, b.h - 7 * g.dpi.quarters() / 4, BOX_TEXT);
+    fb.vline(end, b.y + 3, b.h - 7, BOX_TEXT);
     let c = l.clear;
     for y in 0..CLEAR.h {
         for x in 0..CLEAR.w {

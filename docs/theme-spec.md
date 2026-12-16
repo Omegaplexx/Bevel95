@@ -3451,7 +3451,11 @@ Not measured on Windows: Bevel95's own rule. Every size keeps Windows 7's 100% (
 
 Until 2026-12-15 sizes 1.25 to 2 were Windows 7's own layouts (bar 48, 56, 64, 72) and larger sizes a measured
 size enlarged (bar 96 to 144). Live on a 2560x1440 screen: the bar 50, 60, 80, 120, 160 rows at 1.25, 1.5, 2, 3, 4,
-the work area ending at its top.
+the work area ending at its top. Since stage 9 (2026-12-15) those per-size tables and formulas (`seven::Dpi`'s five
+scales, the measured 125..200% numbers, the orbs at 125, 150 and 200%, the arrows, glyphs, boxes and Wi-Fi pictures
+at 120 to 192 DPI, Bevel95's own "thicker lines") are gone from the code and the art; the measurements stay in this
+file's earlier sections as the record of what Windows 7 did. Only the 96 DPI values remain, pinned by the tests
+`seven::tests::the_96_dpi_values_stay` and `seven::menu::tests::the_96_dpi_values_stay`.
 
 Drawn from the masters (`seven_drawn = upscaled`): each part's rectangle is the 1x one times the size, every
 slice edge rounded to the screen's pixel first (`Scale::at`), each slice sampled from its 4x master straight
@@ -3514,6 +3518,23 @@ refresh symbol (16) a quarter in and its boxes (24) whole; the list's highlights
 (15), the check (13), the Connect button (69 x 23, 3 each side), the signal (24). Not in the art, from their native
 sizes: the device (32..64), the networks' kinds (32, 48). The bar's own notification pictures from their 64-pixel
 masters (the battery's 43 cells side by side, the warning's cell over the level's).
+
+The previews of a button's windows under Aero (stage 7, `core/src/seven4/preview.rs`): the 100% layout times the
+size, the largest quarter size from the size down to 1.25 whose row fits the screen (its width within the screen's,
+its top on it), else the 100% one (none when even that is too wide); every rectangle the 1x one through
+`Scale::rect`, the live thumbnail rectangle included. Inside the frame each pixel is RGB = F + G (M - A), alpha =
+M + S (F, A the frame 1032 premultiplied and its alpha, M the frame's coverage mask, S the shadow 1033's share, G
+the glass at the 1x pixels enlarged bilinearly, DWM's reflection laid at the screen's own pixels). Slices: the frame
+(6, 6, 39, 6), the shadow (20, 24, 20, 24), a picture's border 1035 (2, 3, 2, 3), the close button 966 (2, 2, 5, 7,
+8 states), its cross (8 x 8 at 1x, 8 states), the entry 1034 (3, 3, 3, 6, 5 states). With `seven_drawn = exact`
+the previews stay Windows 7's 100% size (unchanged).
+
+Bevel95's own windows (stage 8, `core::aero_controls::HD`, `luna_masters::lay_seven`): under Aero above size 1 the
+property sheets' push buttons, check boxes, option buttons, group boxes, combo boxes, tabs, scroll bars, the caption's
+close button (its glyph and red glow) and the sheet's icon from their masters, each part's 1x rectangle times the size,
+its fade between states blended (the default button's pulse included); under Windows 7 Basic the caption, frame and
+close button of Connect to a Network from Basic's masters (the property sheets keep the classic look under Basic, as
+before). A window that holds a secret (the Wi-Fi key box) keeps no picture and wipes its buffers.
 
 Letters (`seven_letters = smooth`): Segoe UI 9 pt at 3 px a quarter (15, 18, 21, 24 px stored for 1.25 to 2);
 above 2 the 24 px letters' ClearType levels enlarged bilinearly by 3 x quarters / 24 (PROVISIONAL until those

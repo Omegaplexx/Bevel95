@@ -104,16 +104,13 @@ pub enum Item {
 /// The mark of the search box chosen by the keys (PROVISIONAL: no picture exists).
 pub const HOT_FRAME: u32 = 0xFF7D_A2CE;
 
-/// A 7 Start menu's shape (`Menu::seven`): the scale in quarters, its height, how many of the
-/// right column's lines it keeps, and whether the user tile shows.
+/// A 7 Start menu's shape (`Menu::seven`): its height (96 DPI), how many of the right column's
+/// lines it keeps, and whether the user tile shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shape {
-    pub quarters: i32,
     pub height: i32,
     pub right: usize,
     pub tile: bool,
-    /// Bevel95's own "Thicker lines at larger sizes" (brief 120, step 4).
-    pub thick: bool,
     /// Windows Vista's menu (`vista_menu`), with or without Games.
     pub vista: bool,
     pub games: bool,
@@ -123,7 +120,7 @@ pub struct Shape {
 
 impl Shape {
     fn dpi(self) -> Dpi {
-        Dpi::from_quarters(self.quarters).unwrap_or_default()
+        Dpi::P100
     }
 }
 
@@ -137,14 +134,14 @@ fn right_list() -> Vec<RightEntry> {
 /// its bottom (`seven::menu::fit`); All Programs, the search box and Shut down always stay.
 pub fn fit(dpi: Dpi, programs: usize, max_h: i32) -> (Shape, usize) {
     let (height, p, right, tile) = sm::fit(dpi, programs, &right_list(), max_h);
-    (Shape { quarters: dpi.quarters(), height, right, tile, thick: false, vista: false, games: false, aero: false }, p)
+    (Shape { height, right, tile, vista: false, games: false, aero: false }, p)
 }
 
 /// Windows Vista's menu's shape and how many programs it keeps in a room `max_h` rows high (at
 /// 100%: the Vista style enlarges it whole), with or without Games (`vista_start::fit`).
 pub fn vista_fit(programs: usize, max_h: i32, games: bool) -> (Shape, usize) {
     let (height, p, right, tile) = crate::vista_start::fit(programs, &as_entries(&vista_right(games)), max_h);
-    (Shape { quarters: 4, height, right, tile, thick: false, vista: true, games, aero: false }, p)
+    (Shape { height, right, tile, vista: true, games, aero: false }, p)
 }
 
 /// Windows Vista's Start menu (2026-12-09) for the Windows user `user` and the programs started
@@ -232,7 +229,7 @@ pub fn menu(user: &str, programs: &[(String, Option<Icon>)], max_h: i32, dpi: Dp
 }
 
 fn shape(menu: &Menu) -> Shape {
-    menu.seven.unwrap_or(Shape { quarters: 4, height: sm::MEASURED_H, right: RIGHT.len(), tile: true, thick: false, vista: false, games: false, aero: false })
+    menu.seven.unwrap_or(Shape { height: sm::MEASURED_H, right: RIGHT.len(), tile: true, vista: false, games: false, aero: false })
 }
 
 fn programs_of(menu: &Menu) -> usize {
@@ -306,7 +303,6 @@ fn seven_of(menu: &Menu) -> SevenMenu {
         hot,
         dpi: s.dpi(),
         tile: s.tile,
-        thick: s.thick,
         aero: s.aero,
         list,
         vista,
@@ -619,13 +615,13 @@ mod tests {
         }
     }
 
-    /// Every entry by its place, with and without programs, at every measured scale; the layout
-    /// gives each a place inside the menu, found again by the pointer; separators are none.
+    /// Every entry by its place, with and without programs; the layout gives each a place inside the
+    /// menu, found again by the pointer; separators are none.
     #[test]
     fn every_entry_is_known_and_found() {
         use crate::paint::MenuStyle;
-        for q in 4..=8 {
-            let dpi = Dpi::from_quarters(q).unwrap();
+        {
+            let (q, dpi) = (4, Dpi::P100);
             for n in [0, 3, 9] {
                 let m = menu("User", &names(n), 2000, dpi);
                 let l = layout(&m);
@@ -768,7 +764,8 @@ mod tests {
         // The owner's PC: 476 rows at 100% (room for Windows' ten programs; brief 116).
         let (s, p) = fit(Dpi::P100, 10, 900);
         assert_eq!((s.height, p, s.right, s.tile), (476, 10, 10, true));
-        for dpi in [Dpi::P100, Dpi::P150, Dpi::P200, Dpi::from_quarters(12).unwrap()] {
+        {
+            let dpi = Dpi::P100;
             let mut last = (usize::MAX, usize::MAX);
             for room in [1400, 900, 700, 476, 420, 354, 300, 250] {
                 let (s, p) = fit(dpi, 9, room);

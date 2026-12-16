@@ -182,7 +182,6 @@ fn sheet_page(sheet: bevel_core::properties::Sheet, page: usize) -> Framebuffer 
         battery_percent: false,
         update_check: true,
         windows_display: false,
-        seven_thick: false,
         seven_aero: false,
         seven_color: bevel_core::seven::glass::Colorization::default(),
         seven_transparency: true,

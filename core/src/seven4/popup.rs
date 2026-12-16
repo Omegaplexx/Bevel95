@@ -101,7 +101,6 @@ fn label(fb: &mut Framebuffer, scale: Scale, how: Letters, dpi: Dpi, (x, y): (i3
 /// large as the 1x one enlarged (`Scale::len` of its width and height), opaque.
 pub fn upscale_popup(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: Letters) -> Framebuffer {
     let g = Geo::of(dpi);
-    let q = dpi.quarters();
     let font = dpi.letters(false);
     let (w, h) = (l.width, l.height);
     let mut fb = Framebuffer::new(scale.len(w), scale.len(h), 0);
@@ -143,7 +142,7 @@ pub fn upscale_popup(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: L
         }
         let color = if e.disabled { sp::DISABLED } else { sp::TEXT };
         let (text, shortcut) = e.parts();
-        let y = sp::text_top(font, r.y, r.h, sp::text_dy(q));
+        let y = sp::text_top(font, r.y, r.h, sp::TEXT_DY);
         label(&mut fb, scale, how, dpi, (g.text_x, y), text, color, menu.show_keys, clip);
         if let Some(s) = shortcut {
             let right = g.border + 22;
@@ -203,7 +202,7 @@ pub fn tip(text: &str, size: (i32, i32), dpi: Dpi, scale: Scale, how: Letters) -
     let mut fb = Framebuffer::new(scale.len(w), scale.len(h), 0);
     let clip = Rect::new(0, 0, fb.width, fb.height);
     put(&mut fb, TIP, 0, (4, 4, 4, 4), Rect::new(0, 0, w, h), scale, clip);
-    let x = 6 * dpi.quarters() / 4;
+    let x = 6;
     // (the box hugs its text: Windows 7's own letters kept within the 1x line times the size)
     letters_fit(&mut fb, scale, how, font, dpi.segoe_px(), false, (x, sp::text_top(font, 0, h, 0)), text, sp::TIP_TEXT, false, clip, true);
     let shares = fb.pixels.iter().map(|p| (p >> 24) as u8).collect();

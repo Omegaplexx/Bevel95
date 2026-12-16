@@ -355,7 +355,7 @@ fn compose(fb: &mut Framebuffer, cover: &[u8], l: &MenuLayout, scale: Scale, o: 
         return;
     }
     let s = f64::from(scale.quarters()) / 4.0;
-    let centre = o.at.0 as f32 + (w as f32 + (scale.len(20 * g.dpi.quarters())) as f32) / 2.0;
+    let centre = o.at.0 as f32 + (w as f32 + (scale.len(sm::DWM_WIDER)) as f32) / 2.0;
     let reflection = crate::seven::glass::window_reflection(centre, 0.75, o.screen.0, o.screen.1);
     let xt = bilinear_taps(w, gw, scale);
     // (rows from the menu's top: the glass's row 0 is the 1x row `geo.top`)
@@ -446,8 +446,8 @@ fn letters_in(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px
 }
 
 /// Where `sm::line_in` puts a line's cell for `line` in the rows of `r` from column `x`.
-fn line_cell(font1: &Font, line: Line, q: i32, x: i32, r: Rect) -> (i32, i32) {
-    let (dx, dy) = sm::shift(line, q);
+fn line_cell(font1: &Font, line: Line, x: i32, r: Rect) -> (i32, i32) {
+    let (dx, dy) = sm::shift(line);
     let (top, cap) = sm::capitals(font1);
     (x + dx, r.y + dy + (r.h - cap - 1) / 2 - top)
 }
@@ -476,7 +476,6 @@ pub fn upscale(rec: &Recorded, scale: Scale, how: Letters, size: (i32, i32), fin
 
 fn normal(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scale, how: Letters, finals: &[(Rect, Icon)], full: Rect) {
     let g = &l.geo;
-    let q = g.dpi.quarters();
     let (font, italic) = (menu.dpi.letters(false), menu.dpi.letters(true));
     let px1 = menu.dpi.segoe_px();
     if let Some(list) = &menu.list {
@@ -529,9 +528,9 @@ fn normal(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scale, 
             let (ix, iy) = (r.x + sm::ROW_ICON_IN + (g.icon - icon.width) / 2, r.y + sm::ROW_ICON_IN + (g.icon - icon.height) / 2);
             picture(fb, icon, scale.rect(Rect::new(ix, iy, icon.width, icon.height)), full);
         }
-        letters(fb, scale, how, font, px1, false, line_cell(font, Line::Program, q, name_x, *r), &row.name, sm::PANE_TEXT, false, full);
+        letters(fb, scale, how, font, px1, false, line_cell(font, Line::Program, name_x, *r), &row.name, sm::PANE_TEXT, false, full);
         if row.submenu {
-            put(fb, SUBMENU, 0, zero, Rect::new(g.pane_last() - (16 + (7 * (q - 4) + 1) / 2), r.y + (r.h - 7) / 2, 4, 7), scale, full);
+            put(fb, SUBMENU, 0, zero, Rect::new(g.pane_last() - 16, r.y + (r.h - 7) / 2, 4, 7), scale, full);
         }
     }
     for (r, icon) in finals {
@@ -547,15 +546,15 @@ fn normal(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scale, 
         None => (ALL_ARROW, Line::AllPrograms, &menu.all_programs),
     };
     put(fb, arrow, 0, zero, Rect::new(13, l.all_rows.y + (g.all_h - 18 - 1) / 2, 18, 18), scale, full);
-    letters(fb, scale, how, font, px1, false, line_cell(font, line, q, name_x - 2, Rect::new(0, l.all_rows.y, 0, g.all_h - 1)), label, sm::ALL_TEXT, false, full);
+    letters(fb, scale, how, font, px1, false, line_cell(font, line, name_x - 2, Rect::new(0, l.all_rows.y, 0, g.all_h - 1)), label, sm::ALL_TEXT, false, full);
     search_box(fb, menu, l, scale, true, full);
-    letters(fb, scale, how, italic, px1, true, line_cell(italic, Line::Hint, q, l.search_box.x + 9, l.search_box), &menu.search_hint, sm::HINT_TEXT, false, full);
+    letters(fb, scale, how, italic, px1, true, line_cell(italic, Line::Hint, l.search_box.x + 9, l.search_box), &menu.search_hint, sm::HINT_TEXT, false, full);
     let names = std::iter::once(menu.user.as_str()).chain(menu.right.iter().filter_map(|e| match e {
         RightEntry::Item(s) => Some(s.as_str()),
         RightEntry::Separator => None,
     }));
     for (name, r) in names.zip(&l.entry_rows) {
-        letters(fb, scale, how, font, px1, false, line_cell(font, Line::Entry, q, g.left_w + 15, *r), name, sm::RIGHT_TEXT, g.aero, full);
+        letters(fb, scale, how, font, px1, false, line_cell(font, Line::Entry, g.left_w + 15, *r), name, sm::RIGHT_TEXT, g.aero, full);
     }
 }
 
@@ -618,7 +617,7 @@ fn shut_down(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scal
     }
     let font = menu.dpi.letters(false);
     let face = l.shut_down.inset(1, 2, 1, 1);
-    let cell = line_cell(font, Line::ShutDown, g.dpi.quarters(), l.shut_down.x + 8, face);
+    let cell = line_cell(font, Line::ShutDown, l.shut_down.x + 8, face);
     let (color, on_glass) = if searching { (DARK_TEXT, false) } else { (sm::SHUT_TEXT, g.aero) };
     letters(fb, scale, how, font, menu.dpi.segoe_px(), false, cell, &menu.shut_down, color, on_glass, clip);
 }
@@ -636,7 +635,6 @@ fn paint_list(fb: &mut Framebuffer, menu: &SevenMenu, list: &sm::List, l: &MenuL
     let clip = Rect::new(xs[0], ys[0], xs[3] - xs[0], ys[3] - ys[0]);
     fill(fb, a, scale, 0xFFFF_FFFF, clip);
     let font = menu.dpi.letters(false);
-    let q = g.dpi.quarters();
     for ((i, r), icon_box) in l.list_rows.iter().zip(&l.list_icons) {
         let row = &list.rows[*i];
         if menu.hot == Some(Hot::ListRow(*i)) {
@@ -646,7 +644,7 @@ fn paint_list(fb: &mut Framebuffer, menu: &SevenMenu, list: &sm::List, l: &MenuL
         if let Some(icon) = &row.icon {
             picture(fb, icon, scale.rect(Rect::new(b.x + (b.w - icon.width) / 2, b.y + (b.h - icon.height) / 2, icon.width, icon.height)), clip);
         }
-        let cell = line_cell(font, Line::List, q, b.right() + 5, Rect::new(r.x, r.y, r.w, g.list_pitch));
+        let cell = line_cell(font, Line::List, b.right() + 5, Rect::new(r.x, r.y, r.w, g.list_pitch));
         letters(fb, scale, how, font, menu.dpi.segoe_px(), false, cell, &row.name, sm::LIST_TEXT, false, clip);
     }
     if let Some(s) = l.scroll {
@@ -727,11 +725,11 @@ fn searching(fb: &mut Framebuffer, menu: &SevenMenu, search: &ss::Search, l: &Me
     search_box(fb, menu, l, scale, false, clip);
     // The typed text on the hint's row, its end in sight; the caret after it; the clear button.
     let italic = g.dpi.letters(true);
-    let (_, dy) = sm::shift(Line::Hint, g.dpi.quarters());
+    let (_, dy) = sm::shift(Line::Hint);
     let ((it_top, it_cap), (top, _)) = (sm::capitals(italic), sm::capitals(font));
     let b = l.search_box;
     let base_y = b.y + dy + (b.h - it_cap - 1) / 2 - it_top + it_top - top;
-    let x = b.x + 6 * g.dpi.quarters() / 4;
+    let x = b.x + 6;
     let room = results.clear.x - x - 2;
     let mut shown = search.text.as_str();
     while font.measure(shown) > room && !shown.is_empty() {
@@ -740,7 +738,7 @@ fn searching(fb: &mut Framebuffer, menu: &SevenMenu, search: &ss::Search, l: &Me
     }
     letters(fb, scale, how, font, px1, false, (x, base_y), shown, ss::BOX_TEXT, false, clip);
     let end = x + font.measure(shown);
-    fill(fb, Rect::new(end, b.y + 3 * g.dpi.quarters() / 4, 1, b.h - 7 * g.dpi.quarters() / 4), scale, ss::BOX_TEXT, clip);
+    fill(fb, Rect::new(end, b.y + 3, 1, b.h - 7), scale, ss::BOX_TEXT, clip);
     put(fb, CLEAR, 0, (0, 0, 0, 0), results.clear, scale, clip);
 }
 

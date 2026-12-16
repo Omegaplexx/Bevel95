@@ -404,7 +404,7 @@ pub fn open_window_list(bar: HWND, index: usize) {
             .map(|w| MenuEntry::item(&escape_access_keys(&w.title), app.window_icon(w.id)))
             .collect();
         // Under the 7 style the list stands on the bar, centred over the slot (brief 120).
-        let at = match app.seven_menu_dpi().and(app.button_rect(index)) {
+        let at = match app.button_rect(index).filter(|_| app.seven_style()) {
             Some(slot) => At::SevenSlot(slot),
             None => {
                 let (x, y) = app.button_position(index)?;
@@ -604,11 +604,11 @@ pub fn open_start(bar: HWND, by_keyboard: bool) {
         open_root_from(bar, kind, menu, MenuStyle::SevenStart, At::StartButton(button), input);
         return;
     }
-    if let Some(dpi) = with_app(|app| app.seven_menu_dpi()).flatten() {
-        // Windows 7's menu is laid out and drawn at the scale, in the screen's own pixels (brief
-        // 119): its room is the screen's rows above the button.
-        // Above 2 (2026-12-08) in the measured size's rows: the menu is enlarged by the factor.
-        let room = with_app(|app| app.seven_factor().old_fit(button.y - app.monitor.top)).unwrap_or(room);
+    if with_app(|app| app.seven_style()).unwrap_or(false) {
+        let dpi = bevel_core::seven::Dpi::P100;
+        // Windows 7's 100% menu, enlarged by the size: its room is the screen's rows above the
+        // button over the size.
+        let room = with_app(|app| app.scale.old_fit(button.y - app.monitor.top)).unwrap_or(room);
         let (kind, mut menu) = seven_start_menu(room, dpi);
         menu.show_keys = by_keyboard;
         open_root_from(bar, kind, menu, MenuStyle::SevenStart, At::StartButton(button), input);
@@ -678,10 +678,8 @@ fn seven_start_menu(room: i32, dpi: bevel_core::seven::Dpi) -> (Kind, Menu) {
         .collect();
     let mut menu = seven_start::menu(&start_menu::user_name(), &rows, room, dpi);
     menu.user_picture = crate::account_picture::get();
-    // Bevel95's own "Thicker lines at larger sizes" (brief 120, step 4).
-    let (thick, aero) = with_app(|app| (app.seven_thick_lines, app.aero_glass())).unwrap_or_default();
+    let aero = with_app(|app| app.aero_glass()).unwrap_or_default();
     if let Some(shape) = &mut menu.seven {
-        shape.thick = thick;
         // Under Aero the tile stands above the menu, in its window: it goes when the room has no
         // rows for it.
         shape.aero = aero;
@@ -735,11 +733,10 @@ fn start_menu_shown(era: Era, opts: bevel_core::config::StartOptions, small: boo
 /// The scale a menu's window is enlarged by: none for Windows 7's Start menu (brief 119: laid out
 /// and drawn at the scale in the screen's own pixels), the size in force for every other menu (its
 /// cascades, the bar's menus: their look is enlarged as before).
-/// Under 7 above 2 (2026-12-08) Windows 7's menus are laid out at the measured size and enlarged by
-/// its factor (`App::seven_factor`; 1 up to 2).
-fn popup_scale(app: &crate::bar::App, style: MenuStyle) -> Scale {
+/// Under 7 Windows 7's menus are its 100% ones times the size (2026-12-15).
+fn popup_scale(app: &crate::bar::App, _style: MenuStyle) -> Scale {
     // (Vista's, 2026-12-09: their 100% picture enlarged whole, as its bar)
-    if is_seven(style) && !app.vista() { app.seven_factor() } else { app.scale }
+    app.scale
 }
 
 fn is_seven(style: MenuStyle) -> bool {
@@ -769,9 +766,10 @@ fn seven_sharp(app: &crate::bar::App, style: MenuStyle) -> bool {
 fn seven_look(kind: &Kind, style: MenuStyle, menu: &mut Menu) -> MenuStyle {
     // Under the Vista style (2026-12-09) the same menus at 100% in Vista's pictures.
     let vista = with_app(|app| app.vista()).unwrap_or(false);
-    let Some(dpi) = with_app(|app| app.seven_menu_dpi()).flatten().or(vista.then_some(bevel_core::seven::Dpi::P100)) else {
+    if !(vista || with_app(|app| app.seven_style()).unwrap_or(false)) {
         return style;
-    };
+    }
+    let dpi = bevel_core::seven::Dpi::P100;
     menu.vista = vista;
     let seven = match (kind, style) {
         (Kind::Windows(_), _) => MenuStyle::SevenList,
@@ -1163,9 +1161,8 @@ fn seven_change(level: usize, change: impl FnOnce(&mut Menu)) {
 fn seven_open_all(level: usize, highlight_first: bool) {
     close_from(level + 1);
     let Some((tree, era, side)) = with_app(|app| {
-        let popup = app.menus.get(level)?;
-        let q = popup.menu.seven.map_or(4, |s| s.quarters);
-        Some((app.start_programs.clone(), app.era, 4 * q))
+        app.menus.get(level)?;
+        Some((app.start_programs.clone(), app.era, 16))
     })
     .flatten() else {
         return;
@@ -1231,10 +1228,11 @@ pub fn pictures_arrived() {
 /// `seven_start_menu` take them.
 pub fn ask_start_pictures(pinned: &[String], often: &[String]) {
     use crate::seven_store::{self, Asker};
-    let Some((xp, scale, dpi)) = with_app(|app| (app.xp(), popup_scale(app, MenuStyle::XpStart), app.seven_menu_dpi())) else {
+    let Some((xp, scale, seven)) = with_app(|app| (app.xp(), popup_scale(app, MenuStyle::XpStart), app.seven_style())) else {
         return;
     };
-    let wanted: Vec<(String, i32)> = if let Some(dpi) = dpi {
+    let wanted: Vec<(String, i32)> = if seven {
+        let dpi = bevel_core::seven::Dpi::P100;
         // 7: the program rows' pictures at the menu's scale, and the default program's.
         let side = dpi.icon();
         std::iter::once(seven_store::DEFAULT_PROGRAM.to_string()).chain(often.iter().take(12).cloned()).map(|t| (t, side)).collect()
@@ -1254,8 +1252,7 @@ fn seven_toggle(level: usize, row: usize, open: Option<bool>) {
     let Some((tree, era, side, list, page)) = with_app(|app| {
         let popup = app.menus.get(level)?;
         let (list, page, _) = bevel_core::seven_start::list_scroll(&popup.menu)?;
-        let q = popup.menu.seven.map_or(4, |s| s.quarters);
-        Some((app.start_programs.clone(), app.era, 4 * q, list, page))
+        Some((app.start_programs.clone(), app.era, 16, list, page))
     })
     .flatten() else {
         return;
@@ -2463,8 +2460,7 @@ fn seven_search_set(level: usize, text: String) {
         let Kind::SevenStart(often) = &popup.kind else {
             return None;
         };
-        let q = popup.menu.seven.map_or(4, |s| s.quarters);
-        Some((app.start_programs.clone(), often.clone(), app.era, 4 * q, popup.hwnd))
+        Some((app.start_programs.clone(), often.clone(), app.era, 16, popup.hwnd))
     })
     .flatten() else {
         return;

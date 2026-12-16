@@ -286,7 +286,8 @@ pub static WM_TEST_ICON_CHOICE: Private = Private::new("Bevel95.Bar.TestIconChoi
 /// its click or right-click would, without the real pointer (wparam: 1 the box of hidden icons, 2
 /// the volume flyout, 3 the network flyout, 4 the bar's right-click menu at the bar's middle, 5 the
 /// clock's tooltip, 6 the Jump List of the slot holding the window `lparam`, 7 the previews of that
-/// slot's windows (Aero only); 0 closes them all). Registered by name; it can only open or close
+/// slot's windows (Aero only), 8 Bevel95 Settings on its Theme page, 9 Taskbar Properties; 0 closes
+/// the bar's surfaces, not the two windows). Registered by name; it can only open or close
 /// Bevel95's own surfaces, as a click would: nothing it opens acts on anything of the person's
 /// until the person clicks in it (checked 2026-12-15, stage 9's small item).
 pub static WM_TEST_OPEN: Private = Private::new("Bevel95.Bar.TestOpen");
@@ -365,6 +366,8 @@ fn test_open(bar: HWND, what: usize, lparam: LPARAM) {
                 crate::preview::show(index);
             }
         }
+        8 => properties_window::open_settings_on(bevel_core::properties::Page::Theme),
+        9 => properties_window::open_on(bevel_core::properties::Page::TaskbarOptions),
         1 => crate::tray_box::open(bar),
         2 => {
             let _ = crate::seven_volume::open(bar);
@@ -613,8 +616,6 @@ pub struct App {
     /// Properties on the desktop's menu opens Windows' own display settings (Bevel95 Settings,
     /// Desktop page), not Display Properties.
     pub windows_display_settings: bool,
-    /// Bevel95's own "Thicker lines at larger sizes" under the 7 style (`seven_thick_lines`).
-    pub seven_thick_lines: bool,
     /// The 7 style's Aero look (`seven_aero`), its colour (`seven_color`) and Enable transparency
     /// (`seven_transparency`).
     pub seven_aero: bool,
@@ -761,20 +762,12 @@ impl App {
         Fonts { regular: &self.regular, bold: &self.bold }
     }
 
-    /// The scale Windows 7's Start menu and the 7 style's other windows are laid out and drawn for
-    /// (brief 119): under the 7 style its 100% layout at every size since 2026-12-15
-    /// (`seven::enlarged`: Windows 7's own per-size layouts are gone), enlarged by `seven_factor`;
-    /// none under the other styles.
-    pub fn seven_menu_dpi(&self) -> Option<bevel_core::seven::Dpi> {
-        (self.bar_style == bevel_core::theme::BarStyle::Seven).then(|| bevel_core::seven::enlarged(self.scale.quarters()).0)
-    }
-
-    /// Under the 7 style: how much its 100% pictures are enlarged, the size itself (2026-12-15), drawn
-    /// the way chosen for sizes between whole numbers; 1 everywhere else. Windows 7's Start menu, its
-    /// popups, tooltips, flyouts and box of hidden icons are enlarged by it; the bar by `bar_scale`
-    /// (the same), drawn from the masters where `seven_drawn = upscaled`.
-    pub fn seven_factor(&self) -> Scale {
-        if self.bar_style == bevel_core::theme::BarStyle::Seven { self.scale } else { Scale::ONE }
+    /// The 7 style is in force: its Start menu, popups, tooltips, flyouts, box of hidden icons and
+    /// previews are Windows 7's 100% (96 DPI) layout times the size (`bar_scale`), drawn from the
+    /// masters where `seven_drawn = upscaled`, else the 100% picture enlarged (2026-12-15: Windows 7's
+    /// per-size layouts, `seven_menu_dpi` and `seven_factor` went).
+    pub fn seven_style(&self) -> bool {
+        self.bar_style == bevel_core::theme::BarStyle::Seven
     }
 
     /// The 7 bar is drawn sharp from its masters (`seven4::bar`): the 7 style above size 1 with
@@ -1335,7 +1328,6 @@ pub fn run() -> u32 {
             battery_percent: settings.battery_percent,
             seven_peek: settings.seven_peek,
             windows_display_settings: settings.windows_display_settings,
-            seven_thick_lines: settings.seven_thick_lines,
             seven_aero: settings.seven_aero,
             seven_color: settings.seven_color,
             seven_transparency: settings.seven_transparency,
@@ -2879,7 +2871,7 @@ fn show_tip(bar: HWND) {
             Hover::Quick(i) => layout.quick.as_ref()?.visible_button(i)?,
             // Windows 7's Start button stands 7 rows above the bar (at 100%): its tooltip ends above it.
             Hover::Start => {
-                let up = 7 * app.seven_menu_dpi().map_or(4, |d| d.quarters()) / 4;
+                let up = 7;
                 Rect::new(layout.start.x, layout.start.y - up, layout.start.w, layout.start.h + up)
             }
             Hover::Pinned(k) => *layout.pinned.get(k)?,
@@ -4297,8 +4289,6 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
         save_setting("windows_display_settings", if windows_display { "yes" } else { "no" });
         log(&format!("the desktop's Properties now opens {}", if windows_display { "Windows' display settings" } else { "Display Properties" }));
     }
-    // Bevel95's own "Thicker lines at larger sizes" under 7 (brief 120, step 4): the bar is
-    // painted anew.
     // XP above size 1: exactly as it was, or upscaled from the masters (brief 121).
     let up = values.xp_upscaled;
     if with_app(|app| std::mem::replace(&mut app.xp_upscaled, up) != up).unwrap_or(false) {
@@ -4347,13 +4337,6 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
         crate::pointers::retry();
     }
     sync_pointers();
-    let thick = values.seven_thick;
-    if with_app(|app| std::mem::replace(&mut app.seven_thick_lines, thick) != thick).unwrap_or(false) {
-        save_setting("seven_thick_lines", if thick { "yes" } else { "no" });
-        log(&format!("thicker lines at larger sizes: {}", if thick { "on" } else { "off" }));
-        // SAFETY: our own window.
-        unsafe { InvalidateRect(bar, null(), 0) };
-    }
     // The 7 style's Aero look, its colour and transparency (2026-12-08): the bar is painted anew.
     let (aero, color, clear) = (values.seven_aero, values.seven_color, values.seven_transparency);
     let was = with_app(|app| {
@@ -5219,7 +5202,6 @@ fn paint_bar(bar: HWND) {
             }
             // The 100% layout at every size (2026-12-15).
             state.seven_dpi = bevel_core::seven::Dpi::P100;
-            state.seven_thick = app.seven_thick_lines;
             // Windows 7's language button, while Windows has several input languages (under Aero
             // only: Windows 7 Basic's bar stays as before Aero came).
             state.language = if app.aero_glass() { crate::language::label() } else { None };
@@ -5442,7 +5424,6 @@ pub fn ask_start_pictures_now() {
 /// screen), the bar's top row and the screen.
 pub fn tray_box_anchor() -> Option<(bevel_core::seven::Dpi, Scale, Vec<tray::Key>, i32, i32, Rect)> {
     with_app(|app| {
-        let dpi = app.seven_menu_dpi()?;
         if app.bar_style != theme::BarStyle::Seven || app.tray_hidden.is_empty() {
             return None;
         }
@@ -5450,7 +5431,7 @@ pub fn tray_box_anchor() -> Option<(bevel_core::seven::Dpi, Scale, Vec<tray::Key
         let s = app.bar_scale();
         let centre = app.placed.left + s.at(bevel_core::seven::overflow_centre(bevel_core::seven::Dpi::P100, arrow.x));
         let m = app.monitor;
-        Some((dpi, app.seven_factor(), app.tray_hidden.clone(), centre, app.bar_top_on_screen(), Rect::new(m.left, m.top, rect_w(&m), rect_h(&m))))
+        Some((bevel_core::seven::Dpi::P100, s, app.tray_hidden.clone(), centre, app.bar_top_on_screen(), Rect::new(m.left, m.top, rect_w(&m), rect_h(&m))))
     })
     .flatten()
 }
@@ -5460,7 +5441,6 @@ pub fn tray_box_anchor() -> Option<(bevel_core::seven::Dpi, Scale, Vec<tray::Key
 /// the bar's top and the monitor.
 pub fn seven_flyout_anchor(volume: bool) -> Option<(bevel_core::seven::Dpi, Scale, i32, i32, Rect)> {
     with_app(|app| {
-        let dpi = app.seven_menu_dpi()?;
         if app.bar_style != theme::BarStyle::Seven {
             return None;
         }
@@ -5468,7 +5448,7 @@ pub fn seven_flyout_anchor(volume: bool) -> Option<(bevel_core::seven::Dpi, Scal
         let r = *app.layout.as_ref()?.tray.get(i)?;
         let centre = app.placed.left + app.bar_scale().at(r.x + (r.w - 1) / 2);
         let m = app.monitor;
-        Some((dpi, app.seven_factor(), centre, app.bar_top_on_screen(), Rect::new(m.left, m.top, rect_w(&m), rect_h(&m))))
+        Some((bevel_core::seven::Dpi::P100, app.bar_scale(), centre, app.bar_top_on_screen(), Rect::new(m.left, m.top, rect_w(&m), rect_h(&m))))
     })
     .flatten()
 }

@@ -4,10 +4,10 @@
 //! platform lays over the place `Layout` gives) in a border (1035); the entry of the window in front
 //! lit (1034 state 0), the one under the pointer lit more (state 3) and pressed (state 2), and on
 //! it a close button (966 and its cross). Measured on the Windows 7 VM (Windows 7 Ultimate SP1,
-//! Aero) at 100, 125, 150, 175 and 200% (2026-12-09); the platform shows it (`preview.rs`).
+//! Aero) at 100% (2026-12-09; its 125 to 200% layouts went on 2026-12-15: every size is the 100%
+//! layout times the size, `layout_at`); the platform shows it (`preview.rs`).
 //!
-//! PROVISIONAL: past 200% every measured length goes on by its last step; pictures of different
-//! heights in one row centred on the tallest; a row too wide for the screen at 100% is not shown
+//! PROVISIONAL: pictures of different heights in one row centred on the tallest; a row too wide for the screen at 100% is not shown
 //! (Windows 7 shrank its pictures, then showed a list; above size 1 a row is first laid at a smaller
 //! size that fits: `layout_at`); the title's right end while the close button shows (5 before it,
 //! within the 5 pixels the captures leave open).
@@ -37,12 +37,7 @@ const SHADOW: Pic = Pic { w: 56, h: 65, bytes: crate::art::pic_exactly::<{ 56 * 
 const ENTRY: Pic = Pic { w: 7, h: 14, bytes: crate::art::pic_exactly::<{ 7 * 70 * 4 }>("seven/stack-list-hot-1034-pm", Look::Win7) };
 const BORDER: Pic = Pic { w: 6, h: 6, bytes: crate::art::pic_exactly::<{ 6 * 6 * 4 }>("seven/preview-border-1035-pm", Look::Win7) };
 const CLOSE: Pic = Pic { w: 13, h: 13, bytes: crate::art::pic_exactly::<{ 13 * 104 * 4 }>("seven/preview-close-966-pm", Look::Win7) };
-const CROSSES: [Pic; 4] = [
-    Pic { w: 8, h: 8, bytes: crate::art::pic_exactly::<{ 8 * 64 * 4 }>("seven/preview-close-glyph-96-pm", Look::Win7) },
-    Pic { w: 10, h: 10, bytes: crate::art::pic_exactly::<{ 10 * 80 * 4 }>("seven/preview-close-glyph-120-pm", Look::Win7) },
-    Pic { w: 12, h: 12, bytes: crate::art::pic_exactly::<{ 12 * 96 * 4 }>("seven/preview-close-glyph-144-pm", Look::Win7) },
-    Pic { w: 16, h: 16, bytes: crate::art::pic_exactly::<{ 16 * 128 * 4 }>("seven/preview-close-glyph-192-pm", Look::Win7) },
-];
+const CROSS: Pic = Pic { w: 8, h: 8, bytes: crate::art::pic_exactly::<{ 8 * 64 * 4 }>("seven/preview-close-glyph-96-pm", Look::Win7) };
 
 /// The window around the frame for its shadow: left, right, top, bottom (1033's content margins;
 /// the same at every scale).
@@ -59,7 +54,7 @@ const FRONT: i32 = 0;
 const HOT: i32 = 3;
 const PRESSED: i32 = 2;
 
-/// Every measured length of the previews at a scale.
+/// Every measured length of the previews at 96 DPI (the VM's captures).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Geo {
     pub dpi: Dpi,
@@ -83,29 +78,23 @@ pub struct Geo {
     pub letters_px: i32,
 }
 
-/// A value measured at 100..200% (`table[q - 4]`), carried on past 200% by its last step.
-const fn measured(q: i32, table: [i32; 5]) -> i32 {
-    if q <= 8 { table[(q - 4) as usize] } else { table[4] + (table[4] - table[3]) * (q - 8) }
-}
-
 impl Geo {
     pub const fn of(dpi: Dpi) -> Geo {
-        let q = dpi.quarters();
         Geo {
             dpi,
-            entry_w: measured(q, [215, 269, 324, 378, 432]),
-            inset: measured(q, [10, 12, 13, 15, 17]),
-            inset_end: measured(q, [10, 12, 14, 16, 18]),
-            max_w: measured(q, [200, 250, 299, 349, 400]),
-            max_h: measured(q, [110, 137, 163, 190, 216]),
-            above: measured(q, [39, 49, 58, 68, 77]),
-            below: measured(q, [19, 23, 27, 31, 35]),
-            icon: 4 * q,
-            icon_in: measured(q, [8, 10, 13, 15, 17]),
-            // 14 at 96 DPI scaled, halves up (the theme's 14 x 14); 2 a quarter from the right.
-            close: (14 * q + 2) / 4,
-            close_in: 2 * q,
-            letters_px: 3 * q,
+            entry_w: 215,
+            inset: 10,
+            inset_end: 10,
+            max_w: 200,
+            max_h: 110,
+            above: 39,
+            below: 19,
+            icon: 16,
+            icon_in: 8,
+            // (the theme's 14 x 14, 8 from the entry's right)
+            close: 14,
+            close_in: 8,
+            letters_px: 12,
         }
     }
 
@@ -301,12 +290,7 @@ pub fn paint(fb: &mut Framebuffer, l: &Layout, glass: &Framebuffer, windows: &[S
     nine(fb, SHADOW, 0, Rect::new(0, 0, l.window.w, l.window.h), (20, 24, 20, 24));
     nine(fb, FRAME, 0, f, (6, 6, 39, 6));
     let font = crate::text::segoe(g.letters_px, false);
-    let cross = CROSSES[match g.dpi.quarters() {
-        ..=4 => 0,
-        5 => 1,
-        6 | 7 => 2,
-        _ => 3,
-    }];
+    let cross = CROSS;
     for (i, (e, w)) in l.entries.iter().zip(windows).enumerate() {
         let hot = pointer.entry == Some(i);
         let m = (3, 3, 3, 6);
@@ -417,13 +401,13 @@ pub fn slid(ms: f32) -> f32 {
 /// fade in and sink as they fade out, 16 pixels at 100% from nothing to whole (the VM's films at
 /// 100%, 60 a second: 10 at .30, 6 at .69, 3 at .87, 1 at .97 in; 4 at .79, 9 at .57, 14 at .29,
 /// 16 at .02 out).
-pub fn sunk(dpi: Dpi, alpha: u8) -> i32 {
-    sunk_quarters(dpi.quarters(), alpha)
+pub fn sunk(_dpi: Dpi, alpha: u8) -> i32 {
+    sunk_quarters(4, alpha)
 }
 
-/// `sunk` for previews laid out by `l`: 16 pixels times its size (`Layout::scale`, the 100% layout's).
+/// `sunk` for previews laid out by `l`: 16 pixels times its size (`Layout::scale`).
 pub fn sunk_of(l: &Layout, alpha: u8) -> i32 {
-    sunk_quarters(l.geo.dpi.quarters() * l.scale.quarters() / 4, alpha)
+    sunk_quarters(l.scale.quarters(), alpha)
 }
 
 const fn sunk_quarters(q: i32, alpha: u8) -> i32 {
@@ -514,41 +498,23 @@ mod tests {
         Rect::new(0, 0, 3024, 1702)
     }
 
-    /// The VM at 175%: a 576 x 338 client shown 324 x 190, the frame 409 wide, 8 above the bar,
-    /// the picture 27 in from its entry (the VM's capture `d175-x600`).
-    #[test]
-    fn one_window_at_175_percent_is_the_vms() {
-        let l = layout(Dpi::P175, &[(576, 338)], Rect::new(369, 1638, 56, 64), 1638, screen()).unwrap();
-        let e = l.entries[0];
-        assert_eq!((l.frame.w, l.frame.h), (409, 289));
-        assert_eq!(l.window.y + l.frame.bottom(), 1638 - 8);
-        assert_eq!((e.picture.w, e.picture.h), (324, 190));
-        assert_eq!(e.picture.x - e.entry.x, 27);
-        assert_eq!(e.picture.y - l.frame.y, 68);
-        assert_eq!((e.icon.x - l.frame.x, e.icon.y - l.frame.y), (30, 30));
-        assert_eq!((e.close.right() - e.entry.right(), e.close.w), (-14, 25));
-        assert_eq!((e.title_x - e.icon.x, e.title_y - e.icon.y), (33, -1));
-    }
+    // (The VM's 175% proofs went with Windows 7's per-size layouts on 2026-12-15.)
 
     /// Wide windows are cut to the widest picture; small ones are shown as they are.
     #[test]
     fn pictures_shrink_to_fit_and_never_grow() {
-        let g = Geo::of(Dpi::P175);
-        assert_eq!(g.picture_size(976, 238), (349, 85));
-        assert_eq!(g.picture_size(172, 75), (172, 75));
-        assert_eq!(Geo::of(Dpi::P150).picture_size(576, 338), (278, 163));
         // 584 x 362 at 100%: 177.46 wide, 18 in from the entry (the VM's `b100`).
         let g = Geo::of(Dpi::P100);
         assert_eq!((g.picture_size(584, 362), g.picture_in(584, 362)), ((177, 110), 18));
-        assert_eq!(Geo::of(Dpi::P175).picture_in(576, 338), 27);
+        assert_eq!(g.picture_size(100, 60), (100, 60));
     }
 
-    /// Three windows at 175% stand from the screen's left edge, the shadow included (`d175-s3`).
+    /// A row near the screen's left edge stands on the screen; one too wide for it is not shown.
     #[test]
     fn a_row_stays_on_the_screen() {
-        let l = layout(Dpi::P175, &[(576, 338); 3], Rect::new(369, 1638, 56, 64), 1638, screen()).unwrap();
-        assert_eq!((l.window.x + l.frame.x, l.frame.w), (13, 1169));
-        assert!(layout(Dpi::P175, &[(576, 338); 9], Rect::new(369, 1638, 56, 64), 1638, screen()).is_none());
+        let l = layout(Dpi::P100, &[(584, 362); 3], Rect::new(20, 1040, 62, 40), 1040, screen()).unwrap();
+        assert!(l.window.x >= 0, "{:?}", l.window);
+        assert!(layout(Dpi::P100, &[(584, 362); 20], Rect::new(20, 1040, 62, 40), 1040, screen()).is_none());
     }
 
     /// From one button's previews to another's: the window between the two places, its bottom on
@@ -575,7 +541,6 @@ mod tests {
         assert_eq!((sunk(Dpi::P100, 0), sunk(Dpi::P100, 255)), (16, 0));
         // The films' pairs within a pixel or two: 10 at .30, 6 at .69, 3 at .87.
         assert_eq!([77, 176, 222].map(|a| sunk(Dpi::P100, a)), [11, 5, 2]);
-        assert_eq!(sunk(Dpi::P150, 0), 24);
     }
 
     /// The fifth round's item 6: the row A, B, C is on the screen; A closes, the previews take B and

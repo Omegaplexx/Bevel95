@@ -89,11 +89,8 @@ pub struct Bar {
     pub seven_launch: Option<(usize, u8)>,
     /// Windows 7's bar style: each task's flashing (by the index into `tasks`).
     pub task_flash: Vec<Option<crate::seven::Flash>>,
-    /// The scale Windows 7's bar is drawn for in the screen's own pixels (brief 116, step 5: at
-    /// Bevel95's sizes 1.25, 1.5 and 2 under the 7 style, not enlarged); 100% everywhere else.
+    /// The 7 bar's measures (96 DPI: every size is them times the size).
     pub seven_dpi: crate::seven::Dpi,
-    /// Bevel95's own "Thicker lines at larger sizes" under the 7 style (brief 120, step 4).
-    pub seven_thick: bool,
     /// Under the 7 style's Aero look: the glass behind the bar, the bar's size
     /// (`seven::glass::glass`). None: Windows 7 Basic.
     pub seven_glass: Option<crate::fb::Framebuffer>,

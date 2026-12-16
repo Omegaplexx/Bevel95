@@ -251,7 +251,6 @@ fn current_values() -> Option<(Values, bevel_core::theme::Era)> {
             battery_percent: app.battery_percent,
             update_check: crate::update_check::enabled(),
             windows_display: app.windows_display_settings,
-            seven_thick: app.seven_thick_lines,
             seven_aero: app.seven_aero,
             seven_color: app.seven_color,
             seven_transparency: app.seven_transparency,

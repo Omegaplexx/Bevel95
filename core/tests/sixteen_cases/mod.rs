@@ -338,7 +338,6 @@ pub(super) fn sixteen_cases(out: &mut Vec<Case>, f95: &Fonts, f2k: &Fonts) {
                 battery_percent: false,
                 update_check: true,
                 windows_display: false,
-                seven_thick: false,
                 seven_aero: false,
                 seven_color: bevel_core::seven::glass::Colorization::default(),
                 seven_transparency: true,

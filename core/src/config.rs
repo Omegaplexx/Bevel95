@@ -81,11 +81,6 @@ pub struct Config {
     pub scale_7: Option<Scale>,
     /// The Vista style's size (`scale_vista`, 2026-12-09): its 1x picture enlarged by whole sizes.
     pub scale_vista: Option<Scale>,
-    /// `seven_thick_lines = yes`: Bevel95's own "Thicker lines at larger sizes" under the 7 style
-    /// (brief 120, step 4; Bevel95 Settings, General page): from 1.5 the theme pictures' one-pixel
-    /// margin lines drawn 2 wide, from 3 three wide. Windows 7 never did this. Off unless switched on;
-    /// written only when changed.
-    pub seven_thick_lines: bool,
     /// `seven_aero = yes`: the 7 style's Aero look, its bar and Start menu of glass (2026-12-08);
     /// no, the default, Windows 7 Basic. `seven_color = sky` (Window Color and Appearance's sixteen
     /// by name) and `seven_transparency = no` (its Enable transparency box cleared) are Aero's.
@@ -348,7 +343,6 @@ impl Default for Config {
             scale_xp: None,
             scale_7: None,
             scale_vista: None,
-            seven_thick_lines: false,
             seven_aero: false,
             seven_color: crate::seven::glass::Colorization::default(),
             seven_transparency: true,
@@ -392,9 +386,7 @@ era = win95
 # Each style keeps its own size: scale (the classic looks), scale_xp and scale_7.
 # Under XP: xp_drawn = upscaled (above size 1 drawn from Bevel95's larger pictures, the default)
 # or exact (the 1x pictures enlarged); xp_folders = own (Bevel95's XP folder windows, the default)
-# or windows (Windows' own Explorer; by hand only). Under 7: seven_thick_lines = yes draws the thin
-# lines thicker at larger sizes (Bevel95's own choice; no, the default, as Windows 7 did);
-# seven_aero = yes draws Windows 7's Aero glass (no, the default: Windows 7 Basic), in
+# or windows (Windows' own Explorer; by hand only). Under 7: seven_aero = yes draws Windows 7's Aero glass (no, the default: Windows 7 Basic), in
 # seven_color = sky (twilight, sea, leaf, lime, sun, pumpkin, ruby, fuchsia, blush, violet,
 # lavender, taupe, chocolate, slate or frost), seven_transparency = no makes it opaque;
 # seven_peek = no: resting on Show desktop no longer peeks at the desktop. Above size 1:
@@ -666,11 +658,10 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 Some(style) => config.icon_style = style,
                 None => warn("icon_style must be classic or modern"),
             },
-            "seven_thick_lines" => match value.as_str() {
-                "yes" | "true" | "on" | "1" => config.seven_thick_lines = true,
-                "no" | "false" | "off" | "0" => config.seven_thick_lines = false,
-                _ => warn("seven_thick_lines must be yes or no"),
-            },
+            // "Thicker lines at larger sizes" went with Windows 7's per-size layouts (2026-12-15): every
+            // size is the 100% layout times the size, its lines a pixel times the size. An old line
+            // is read and silently ignored.
+            "seven_thick_lines" => {}
             "seven_peek" => match value.as_str() {
                 "yes" | "true" | "on" | "1" => config.seven_peek = true,
                 "no" | "false" | "off" | "0" => config.seven_peek = false,

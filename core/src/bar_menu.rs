@@ -597,10 +597,10 @@ pub enum SizeAnswer {
 
 /// Whether `scale` is faithful under bar style `style`, so chosen without the warning: the whole
 /// sizes under the classic looks and XP; under Windows 7 every size (brief 118: Windows 7 had
-/// custom scalings and Bevel95 draws each by its rule, `seven::Dpi`).
+/// custom scalings; since 2026-12-15 every size is its 100% layout times the size).
 pub fn faithful(style: crate::theme::BarStyle, scale: Scale) -> bool {
     match style {
-        crate::theme::BarStyle::Seven => crate::seven::Dpi::from_quarters(scale.quarters()).is_some(),
+        crate::theme::BarStyle::Seven => true,
         _ => scale.is_whole(),
     }
 }

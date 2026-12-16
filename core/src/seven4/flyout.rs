@@ -186,7 +186,7 @@ pub fn jump(l: &JumpLayout, scale: Scale, how: Letters, entries: &[(Option<Icon>
     let px1 = dpi.segoe_px();
     for (title, x, y) in &l.titles {
         letters(&mut fb, scale, how, font, px1, false, (*x, *y), title, sj::TITLE_INK, true, clip);
-        let (from, line_y) = (x + font.measure(title) + 6, y - dpi.measured(sj::TITLE_CELL) + 11 * dpi.quarters() / 4);
+        let (from, line_y) = (x + font.measure(title) + 6, y - sj::TITLE_CELL + 11);
         fill_over(&mut fb, Rect::new(from, line_y, face.right() - 5 - from, 1), scale, sj::LINE);
     }
     for r in l.rows[..l.places].iter().filter(|r| r.h == 0) {

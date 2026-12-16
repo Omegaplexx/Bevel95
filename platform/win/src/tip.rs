@@ -95,14 +95,15 @@ fn picture(app: &crate::bar::App, text: &str, bar_tip: bool) -> (Framebuffer, Ve
         }
         return (fb, shape);
     }
-    if let Some(dpi) = app.seven_menu_dpi() {
+    if app.seven_style() {
+        let dpi = bevel_core::seven::Dpi::P100;
         use bevel_core::seven::popup::{bar_tooltip_size, tooltip_size};
         let (w, h) = if bar_tip { bar_tooltip_size(dpi, text) } else { tooltip_size(dpi, text) };
         let paint = |fb: &mut Framebuffer| {
             let behind = fb.pixels.first().copied().unwrap_or(0xFF00_0000);
             bevel_core::seven::popup::tooltip_paint(fb, dpi, text, behind);
         };
-        let factor = app.seven_factor();
+        let factor = app.bar_scale();
         // Above size 1 drawn from its master (2026-12-15, stage 4): the 1x painting's record drawn
         // anew at the size, its rounded corners' fractional coverage as each pixel's share.
         if app.seven_upscaled_now() && factor.quarters() > 4 {

@@ -475,9 +475,10 @@ mod tests {
             MenuEntry::item("E&xit", None),
         ];
         let long = long_rule(Era::Win2000, LongKind::Other, false);
-        for dpi in [Dpi::P100, Dpi::P150, Dpi::P200] {
+        {
+            let dpi = Dpi::P100;
             let menu = Menu { seven_dpi: Some(dpi), ..Menu::new(entries.clone()) };
-            let screen = Rect::new(0, 0, 1024 * dpi.quarters() / 4, 768 * dpi.quarters() / 4);
+            let screen = Rect::new(0, 0, 1024, 768);
             let root = layout_root(&WIN2000, &f, Era::Win2000, &menu, MenuStyle::SevenPopup, long, 0, Scale::ONE, screen);
             let parent = Rect::new(100, 100, root.width, root.height);
             let entry = Rect::new(103, 130, root.width - 6, 20);
@@ -493,7 +494,7 @@ mod tests {
             }
             assert!(g.item_h > letters.height, "{dpi:?}: rows taller than the letters' cell");
             let widest = letters.measure("Switch to Windows desktop") + letters.measure("Ctrl+Win+W");
-            assert!(root.width < widest + g.extra_w + 4 * dpi.quarters() + 20, "{dpi:?}: no wider than its lines need");
+            assert!(root.width < widest + g.extra_w + 16 + 20, "{dpi:?}: no wider than its lines need");
         }
     }
 

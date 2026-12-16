@@ -79,9 +79,6 @@ pub struct Values {
     /// How the taskbar and the Start menu are drawn (brief 112; `bar_style`): Windows XP's is the
     /// Look group's fourth choice, with `era` 2000.
     pub bar_style: crate::theme::BarStyle,
-    /// Bevel95's own "Thicker lines at larger sizes" under the 7 style (General page, in the place
-    /// of the quarter sizes' box; `seven_thick_lines`; brief 120, step 4).
-    pub seven_thick: bool,
     /// The 7 style's Aero look, its colour and its Enable transparency (`seven_aero`,
     /// `seven_color`, `seven_transparency`; the Theme page's Aero list and Transparency box).
     pub seven_aero: bool,
@@ -192,8 +189,6 @@ pub enum Check {
     QuarterSizes,
     /// Bevel95 Settings, Desktop page: the desktop's Properties opens Windows' own display settings.
     WindowsDisplay,
-    /// Bevel95 Settings, General page, under the 7 style only: thicker lines from size 1.5.
-    ThickLines,
     /// Bevel95 Settings, Theme page, under the 7 style's Aero look: Windows 7's Enable
     /// transparency.
     Transparency,
@@ -509,9 +504,6 @@ fn check_label(check: Check) -> &'static str {
         Check::QuarterSizes => "Allow &quarter sizes (not as sharp)",
         // Ours (PROVISIONAL), under the group's title "Properties".
         Check::WindowsDisplay => "&Open Windows' own display settings",
-        // Ours (brief 120, step 4), in the quarter sizes' place under 7: its words say it is Bevel95's
-        // own (2026-12-12: "(not in Windows 7)" read as if it were unavailable in the 7 look).
-        Check::ThickLines => "T&hicker lines at larger sizes (Bevel95's own)",
         // Windows 7's Enable transparency (Window Color and Appearance), shortened to fit beside
         // the Aero list.
         Check::Transparency => "&Transparency",
@@ -1033,7 +1025,7 @@ impl Properties {
             Part::SevenDrawn(_) => self.seven(),
             Part::SevenLetters(_) => self.seven() && self.values.seven_upscaled,
             Part::Check(Check::QuarterSizes) if self.seven() => false,
-            Part::Check(Check::ThickLines | Check::Aero) => self.seven(),
+            Part::Check(Check::Aero) => self.seven(),
             // Only Aero has glass: its colour and transparency are grey under Basic (the person,
             // 2026-12-12: "Yes gray out"), and keep what they hold.
             Part::AeroList | Part::Check(Check::Transparency) => self.seven() && self.values.seven_aero,
@@ -1362,7 +1354,6 @@ fn check_value(v: &mut Values, c: Check) -> &mut bool {
         Check::UpdateCheck => &mut v.update_check,
         Check::QuickLaunch => &mut v.quick_launch,
         Check::WindowsDisplay => &mut v.windows_display,
-        Check::ThickLines => &mut v.seven_thick,
         Check::Transparency => &mut v.seven_transparency,
         Check::Aero => &mut v.seven_aero,
         Check::DesktopShortcuts => &mut v.desktop_shortcuts,
@@ -3209,7 +3200,6 @@ mod tests {
             battery_percent: false,
             update_check: true,
             windows_display: false,
-            seven_thick: false,
             seven_aero: false,
             seven_color: crate::seven::glass::Colorization::default(),
             seven_transparency: true,
@@ -3996,7 +3986,6 @@ mod tests {
                 assert!(g.style_y + XP_GROUP_H <= PAGE.bottom() - 8 && g.style_y + SEVEN_GROUP_H <= PAGE.bottom() - 8);
                 assert!(36 + font.measure(XP_UPSCALED_NOTE) <= 320 - 8, "the XP line fits its group");
                 assert!(l.rect(Part::XpDrawn(true)).is_some() == (style == BarStyle::Xp), "{style:?}");
-                assert!(l.rect(Part::Check(Check::ThickLines)).is_none(), "{style:?}: gone since 2026-12-15");
                 assert!(l.rect(Part::SevenDrawn(true)).is_some() == (style == BarStyle::Seven), "{style:?}");
                 if let (Some(a), Some(b)) = (l.rect(Part::XpDrawn(false)), l.rect(Part::XpDrawn(true))) {
                     assert!(a.right() <= b.x, "the two XP choices side by side");
@@ -4740,7 +4729,6 @@ mod tests {
             let mut w = PropertiesWindow::new(Properties::new(Sheet::Bevel95, era, v), &fonts);
             w.props.show_page(THEME);
             w.layout(&fonts);
-            assert!(w.rect(Part::Check(Check::ThickLines)).is_none());
             assert!(!w.props.enabled(Part::Check(Check::QuarterSizes)), "{era:?}: the quarter sizes' box grey");
             let group = Rect::new(24, theme_form(&w.props).style_y, 296, SEVEN_GROUP_H);
             for (part, ..) in seven_options() {

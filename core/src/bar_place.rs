@@ -735,11 +735,8 @@ mod tests {
                 heights.push(Scale::from_quarters(quarters).len(rows));
             }
         }
-        // Windows 7's own heights at 125%, 150% and 200% (drawn at the screen's pixels).
-        for quarters in [5, 6, 8] {
-            heights.push(crate::seven::Dpi::from_quarters(quarters).unwrap().height());
-        }
-        // The heights the brief names: 28 rows at 1.25 and 1.5, XP's 30 at 1.5, 7's 1.5.
+        // (Windows 7's own heights at 125 to 200% went with its per-size layouts on 2026-12-15.)
+        // The heights the brief names: 28 rows at 1.25, 1.5 and 2, XP's 30 at 1.5.
         for h in [35, 42, 45, 56] {
             assert!(heights.contains(&h), "{h}");
         }

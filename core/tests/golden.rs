@@ -561,7 +561,6 @@ fn properties_scene(theme: &Theme, era: Era, fonts: &Fonts, sheet: properties::S
         battery_percent: false,
         update_check: true,
         windows_display: false,
-        seven_thick: false,
         seven_aero: false,
         seven_color: bevel_core::seven::glass::Colorization::default(),
         seven_transparency: true,
@@ -614,7 +613,6 @@ fn settings_values(theme: &Theme, era: Era) -> properties::Values {
         battery_percent: false,
         update_check: true,
         windows_display: false,
-        seven_thick: false,
         seven_aero: false,
         seven_color: bevel_core::seven::glass::Colorization::default(),
         seven_transparency: true,
@@ -654,7 +652,6 @@ fn quarter_size_scene(theme: &Theme, era: Era, fonts: &Fonts, open: Option<prope
         battery_percent: false,
         update_check: true,
         windows_display: false,
-        seven_thick: false,
         seven_aero: false,
         seven_color: bevel_core::seven::glass::Colorization::default(),
         seven_transparency: true,
@@ -855,7 +852,6 @@ fn programs_scene(theme: &Theme, era: Era, fonts: &Fonts, shown: Shown) -> Frame
         battery_percent: false,
         update_check: true,
         windows_display: false,
-        seven_thick: false,
         seven_aero: false,
         seven_color: bevel_core::seven::glass::Colorization::default(),
         seven_transparency: true,
@@ -2400,7 +2396,7 @@ fn scenes() -> Vec<Scene> {
             );
             add(
                 "bevel95-settings-theme-7",
-                "Bevel95 Settings, Theme page under the 7 style: the quarter sizes' box grey; the Windows 7 group: Aero unticked (Basic), so the glass's colour and Transparency grey (the colour kept), the thicker lines",
+                "Bevel95 Settings, Theme page under the 7 style: the quarter sizes' box grey; the Windows 7 group: Aero unticked (Basic), so the glass's colour and Transparency grey (the colour kept), its two choices above size 1",
                 theme_style_scene(theme, era, &fonts, bevel_core::theme::BarStyle::Seven),
             );
         }
@@ -3348,11 +3344,12 @@ fn seven_corners(dpi: bevel_core::seven::Dpi) -> Framebuffer {
     screen
 }
 
-/// The 7 bar's right end at `dpi` with the box of hidden icons open above its arrow (brief 125):
-/// two icons on the bar, three made-up ones in the box, over a made-up blue desktop.
-fn seven_box_scene(dpi: bevel_core::seven::Dpi) -> Framebuffer {
+/// The 7 bar's right end with the box of hidden icons open above its arrow (brief 125): two icons
+/// on the bar, three made-up ones in the box, over a made-up blue desktop.
+fn seven_box_scene() -> Framebuffer {
     use bevel_core::seven::{self, overflow};
-    let width = 1024 * dpi.quarters() / 4;
+    let dpi = bevel_core::seven::Dpi::P100;
+    let width = 1024;
     let letters = dpi.letters(false);
     let space = seven::clock_space_for(letters, "3:45 PM", "11/25/2026");
     let l = seven::layout_with(dpi, width, 0, 2, space, true, 0);
@@ -3367,7 +3364,7 @@ fn seven_box_scene(dpi: bevel_core::seven::Dpi) -> Framebuffer {
         ..seven::SevenBar::default()
     };
     let b = overflow::layout(dpi, 3, false);
-    let gap = 20 * dpi.quarters() / 4;
+    let gap = 20;
     let mut screen = Framebuffer::new(width, gap + b.height + l.height, rgb(0x3A6EA5));
     let mut fb = Framebuffer::new(width, l.height, 0);
     seven::paint(&mut fb, &bar, &l, letters);
@@ -3378,21 +3375,6 @@ fn seven_box_scene(dpi: bevel_core::seven::Dpi) -> Framebuffer {
     overflow::paint(&mut boxed, &b, &[Some(pic(&MAIL)), Some(pic(&DOCUMENT)), Some(pic(&FOLDER))], &[]);
     screen.blit(&boxed, x, y);
     screen
-}
-
-/// The owner's pictures of the box of hidden icons (brief 125, written into `private`): the bar's
-/// right end at 2x with the box open, at most 560 wide for a phone, and the same at 1x and 2x whole.
-#[test]
-#[ignore = "writes the owner's pictures into private/"]
-fn write_owners_tray_box_pictures() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("private").join("probes").join("win7-pc").join("for-owner");
-    std::fs::create_dir_all(&dir).unwrap();
-    let two = seven_box_scene(bevel_core::seven::Dpi::P200);
-    let small = part_of(&two, Rect::new(two.width - 560, 0, 560, two.height));
-    write_png(&dir.join("00-tray-box-small-for-phone.png"), &small);
-    write_png(&dir.join("20-tray-box-2x.png"), &two);
-    write_png(&dir.join("21-tray-box-1x.png"), &seven_box_scene(bevel_core::seven::Dpi::P100));
-    write_png(&dir.join("22-tray-box-1.5x.png"), &seven_box_scene(bevel_core::seven::Dpi::P150));
 }
 
 /// A picture for the owner (not a golden picture: written into `private`): the XP bar's left part
@@ -3539,23 +3521,7 @@ fn write_owners_corner_pictures() {
     let mut xp_before = s2.enlarge(&two_colours(layout.width + 2 * m, layout.height + 2 * m, 3));
     xp_before.blit(&bevel_core::xp4::upscale_on(&fb, &under, &ops, s2), 2 * m, 2 * m);
     let xp_after = xp_corners(8, true);
-    let seven_before = {
-        let after = seven_corners(bevel_core::seven::Dpi::P200);
-        let mut before = after.clone();
-        // (the border colour under the corners, as until brief 125)
-        let menu_w = after.width - 16;
-        let theme7 = &bevel_core::theme::WIN7;
-        let (r7, b7) = (load_font(theme7, false), load_font(theme7, true));
-        let fonts7 = Fonts { regular: &r7, bold: &b7 };
-        let programs: Vec<(String, Option<Icon>)> = [("Notes", &DOCUMENT), ("Mail", &MAIL), ("Calculator", &COMPUTER)].iter().map(|(n, a)| (n.to_string(), Some(icon(a, 2)))).collect();
-        let menu = bevel_core::seven_start::menu("User", &programs, 2000, bevel_core::seven::Dpi::P200);
-        let layout = bevel_core::seven_start::layout(&menu);
-        let mut fb = Framebuffer::new(layout.width, layout.height, bevel_core::seven::menu::BORDER);
-        paint::paint_menu(&mut fb, theme7, &fonts7, &menu, MenuStyle::SevenStart, &layout);
-        assert_eq!(fb.width, menu_w);
-        before.blit(&fb, 8, 8);
-        before
-    };
+    // (the 7 Start menu's pair at 200% went with Windows 7's per-size layouts, 2026-12-15)
     // The top left corners, 136 wide and 96 high, each enlarged 2 more times so the pixels show.
     let corner = |pic: &Framebuffer| {
         let small = part_of(pic, Rect::new(0, 0, 68, 48));
@@ -3569,20 +3535,13 @@ fn write_owners_corner_pictures() {
         out
     };
     let xp_dir = private.join("probes").join("xp-assets").join("v1-built");
-    let seven_dir = private.join("probes").join("win7-pc").join("for-owner");
     std::fs::create_dir_all(&xp_dir).unwrap();
-    std::fs::create_dir_all(&seven_dir).unwrap();
     let small = pair(&xp_before, &xp_after);
     assert!(small.width <= 560);
     write_png(&xp_dir.join("00-corners-small-for-phone.png"), &small);
     write_png(&xp_dir.join("10-corners-before-2x.png"), &xp_before);
     write_png(&xp_dir.join("11-corners-after-upscaled-2x.png"), &xp_after);
     write_png(&xp_dir.join("12-corners-after-exact-2x.png"), &xp_corners(8, false));
-    let small = pair(&seven_before, &seven_corners(bevel_core::seven::Dpi::P200));
-    assert!(small.width <= 560);
-    write_png(&seven_dir.join("00-corners-small-for-phone.png"), &small);
-    write_png(&seven_dir.join("10-corners-before-2x.png"), &seven_before);
-    write_png(&seven_dir.join("11-corners-after-2x.png"), &seven_corners(bevel_core::seven::Dpi::P200));
 }
 
 fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
@@ -3649,10 +3608,8 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
             image: style_pictures_scene(true),
         },
         Scene { section: "Windows 7 (bar style)", name: "win7-start-menu".into(), caption: "7 bar style: the Start menu over the bar (made-up names; the user \"User\")", image: seven_start_scene() },
-        Scene { section: "Windows 7 (bar style)", name: "win7-tray-box".into(), caption: "7 bar style (GitHub issue 13): the box of hidden icons open over the arrow, with Windows 7's Customize... line under the icons (it opens Bevel95 Settings' Notification Icons)", image: seven_box_scene(bevel_core::seven::Dpi::P100) },
+        Scene { section: "Windows 7 (bar style)", name: "win7-tray-box".into(), caption: "7 bar style (GitHub issue 13): the box of hidden icons open over the arrow, with Windows 7's Customize... line under the icons (it opens Bevel95 Settings' Notification Icons)", image: seven_box_scene() },
         Scene { section: "Windows 7 (bar style)", name: "win7-start-menu-corners-100".into(), caption: "7 Start menu at 100% over a made-up two-coloured background (brief 125): its rounded top corners see-through", image: seven_corners(bevel_core::seven::Dpi::P100) },
-        Scene { section: "Windows 7 (bar style)", name: "win7-start-menu-corners-150".into(), caption: "The same at 150%", image: seven_corners(bevel_core::seven::Dpi::P150) },
-        Scene { section: "Windows 7 (bar style)", name: "win7-start-menu-corners-200".into(), caption: "The same at 200%", image: seven_corners(bevel_core::seven::Dpi::P200) },
         Scene {
             section: "Windows 7 (bar style)",
             name: "win7-bar-soft-icons".into(),
@@ -3669,13 +3626,13 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
             section: "Windows 7 (bar style)",
             name: "win7-size-3-start-menu".into(),
             caption: "7 bar style at size 3 (2026-12-08): the bar and the Start menu at 150%, enlarged 2x (sizes above 2 are a measured size's picture enlarged)",
-            image: seven_size_scene(12, false),
+            image: seven_size_scene(12),
         },
         Scene {
             section: "Windows 7 (bar style)",
             name: "win7-size-4-start-menu".into(),
             caption: "7 bar style at size 4 (2026-12-08): the bar and the Start menu at 200%, enlarged 2x",
-            image: seven_size_scene(16, false),
+            image: seven_size_scene(16),
         },
         Scene {
             section: "Windows 7 (bar style)",
@@ -4375,7 +4332,7 @@ fn seven_glass_size_scene(quarters: i32) -> Framebuffer {
     let (regular, bold) = (load_font(theme, false), load_font(theme, true));
     let fonts = Fonts { regular: &regular, bold: &bold };
     let (dpi, factor) = bevel_core::seven::enlarged(quarters);
-    let rows = if dpi == bevel_core::seven::Dpi::P100 { theme.bar.height } else { dpi.height() };
+    let rows = theme.bar.height;
     let width = 640;
     let (sw, top) = (factor.len(width), factor.len(30));
     let sh = top + factor.len(rows);
@@ -4813,7 +4770,7 @@ fn seven_size_base(dpi: bevel_core::seven::Dpi) -> Framebuffer {
     let menu = bevel_core::seven_start::menu("User", &programs, 4000, dpi);
     let layout = bevel_core::seven_start::layout(&menu);
     let width = layout.width * 3 / 2;
-    let bar_rows = if dpi == bevel_core::seven::Dpi::P100 { theme.bar.height } else { dpi.height() };
+    let bar_rows = theme.bar.height;
     let mut screen = Framebuffer::new(width, layout.height + bar_rows, rgb(0x3A6EA5));
     let mut bar_fb = Framebuffer::new(width, bar_rows, 0);
     let bar = Bar {
@@ -4837,12 +4794,8 @@ fn seven_size_base(dpi: bevel_core::seven::Dpi) -> Framebuffer {
 }
 
 /// The same at Bevel95's size `quarters` as the Start menu shows it since 2026-12-15 (and the bar
-/// drawn exactly): the 100% picture enlarged by the size (`seven::enlarged`). With `carried_on`, the
-/// rule before 2026-12-08: every size drawn by Windows 7's rule carried on past 200%.
-fn seven_size_scene(quarters: i32, carried_on: bool) -> Framebuffer {
-    if carried_on {
-        return seven_size_base(bevel_core::seven::Dpi::from_quarters(quarters).unwrap());
-    }
+/// drawn exactly): the 100% picture enlarged by the size (`seven::enlarged`).
+fn seven_size_scene(quarters: i32) -> Framebuffer {
     let (dpi, factor) = bevel_core::seven::enlarged(quarters);
     factor.enlarge(&seven_size_base(dpi))
 }
@@ -4854,21 +4807,9 @@ fn seven_at_every_size_is_its_100_percent_picture_enlarged() {
     use bevel_core::seven::Dpi;
     let base = seven_size_base(Dpi::P100);
     for n in [2, 3, 4] {
-        assert_eq!(seven_size_scene(4 * n, false), upscale(&base, n), "{n}");
+        assert_eq!(seven_size_scene(4 * n), upscale(&base, n), "{n}");
     }
-    assert_eq!(seven_size_scene(4, false), base);
-}
-
-/// The person's two pictures (not golden pictures: written into `private`): the 7 bar with the
-/// Start menu open at size 4, as before 2026-12-08 (Windows 7's rule carried on past 200%) and now
-/// (the 200% picture enlarged 2x).
-#[test]
-#[ignore = "writes the person's pictures into private/"]
-fn write_seven_size_four_pictures() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("private").join("probes").join("seven-big-20261208");
-    std::fs::create_dir_all(&dir).unwrap();
-    write_png(&dir.join("7-size-4-OLD.png"), &seven_size_scene(16, true));
-    write_png(&dir.join("7-size-4-NEW.png"), &seven_size_scene(16, false));
+    assert_eq!(seven_size_scene(4), base);
 }
 
 /// The XP Start menu open over the bar on an 800×600 screen, as Toasty Tech's default desktop

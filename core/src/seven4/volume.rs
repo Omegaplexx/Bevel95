@@ -129,7 +129,6 @@ fn button_box(fb: &mut Framebuffer, m: Master, r: Rect, (press, lit): (Press, u8
 /// picture over black and its shares, as large as its window (with DWM's shadow round it when
 /// `behind` is given).
 pub fn paint(l: &VolumeLayout, s: &State, scale: Scale, how: Letters, behind: Option<Behind<'_>>) -> (Framebuffer, Vec<u8>) {
-    let q = l.dpi.quarters();
     let mut fb = Framebuffer::new(scale.len(l.width), scale.len(l.height), so::FACE);
     let clip = Rect::new(0, 0, fb.width, fb.height);
     paint_band(&mut fb, l.band, scale);
@@ -147,12 +146,12 @@ pub fn paint(l: &VolumeLayout, s: &State, scale: Scale, how: Letters, behind: Op
     // The buttons and their pictures (one pixel times the size right when pressed).
     let shift = |b: (Press, u8)| i32::from(b.0 == Press::Pressed);
     button_box(&mut fb, DEVICE_BOX, l.device, s.device, scale);
-    let device = 8 * q;
+    let device = 32;
     let at = scale.rect(Rect::new(l.device.x + 3 + shift(s.device), l.device.y + 2, device, device));
     native_in(&mut fb, &DEVICE, at);
     button_box(&mut fb, MUTE_BOX, l.mute, s.mute, scale);
-    let speaker = 4 * q;
-    let r = Rect::new(l.mute.x + 2 * q + shift(s.mute), l.mute.y + 2 * q - 1, speaker, speaker);
+    let speaker = 16;
+    let r = Rect::new(l.mute.x + 8 + shift(s.mute), l.mute.y + 7, speaker, speaker);
     put(&mut fb, if s.muted { MUTED } else { SPEAKER }, 0, ZERO, r, scale, clip);
     // "Mixer", underlined under the pointer.
     let font = l.dpi.letters(false);

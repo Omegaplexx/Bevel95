@@ -637,7 +637,7 @@ fn build(owner: HWND, program: Program, places: Vec<Place>, previous: HWND, moti
     destroy();
     let program = described(program);
     let Some((dpi, factor, aero, bar_top, monitor, color, clear)) = crate::bar::with_app(|app| {
-        Some((app.seven_menu_dpi()?, app.seven_factor(), app.aero_glass(), app.bar_top_on_screen(), app.monitor, app.seven_color, app.seven_transparency))
+        app.seven_style().then_some((bevel_core::seven::Dpi::P100, app.bar_scale(), app.aero_glass(), app.bar_top_on_screen(), app.monitor, app.seven_color, app.seven_transparency))
     })
     .flatten() else {
         return;

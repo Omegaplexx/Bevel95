@@ -360,7 +360,9 @@ fn prepare(hwnd: HWND, task: usize, windows: Vec<HWND>) -> Option<Open> {
             .iter()
             .map(|&w| app.windows.iter().find(|i| i.id == w as u64).map(|i| i.title.clone()).unwrap_or_default())
             .collect::<Vec<_>>();
-        app.seven_menu_dpi()?;
+        if !app.seven_style() {
+            return None;
+        }
         // Above size 1 drawn from the masters (stage 7): Windows 7's 100% layout times the size; the
         // exact way and size 1 keep Windows 7's 100% previews at the screen's own pixels, as before.
         let size = if app.seven_upscaled_now() { app.bar_scale() } else { Scale::ONE };

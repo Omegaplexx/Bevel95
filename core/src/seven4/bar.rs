@@ -700,7 +700,7 @@ fn draw(fb: &mut Framebuffer, rec: &Recorded, scale: Scale, letters: Letters, cl
         let p = framed(m, pic.bytes(), 84, Rect::new(0, state * 80, 84, 80), (0, 0, 0, 0), xs, ys);
         lay(fb, &p, xs[0], ys[0], 255, clip);
     }
-    let top = l.dpi.quarters() / 2;
+    let top = seven::BOX_TOP;
     for (&(press, lit), r) in bar.tray_boxes.iter().zip(&l.tray_icons) {
         lay_box(fb, M::TrayBox, TRAY_BOX, 124, (2, 2, 14, 14), press, lit, Rect::new(r.x - r.w / 4, top, r.w * 3 / 2, l.height - top), scale, clip);
     }

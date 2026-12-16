@@ -94,9 +94,7 @@ fn from_ink(fb: &mut Framebuffer, scale: Scale, how: Letters, font: &Font, px: i
 /// Wi-Fi networks in range and what it shows (`s`); the picture over black and its shares, as large
 /// as its window (with DWM's shadow round it when `behind` is given).
 pub fn paint(l: &NetworkLayout, networks: &[Connected], wifi: &[InRange], s: &State, scale: Scale, how: Letters, behind: Option<Behind<'_>>) -> (Framebuffer, Vec<u8>) {
-    let i = sn::col(l.dpi);
     let e = l.edge;
-    let q = l.dpi.quarters();
     let mut fb = Framebuffer::new(scale.len(l.width), scale.len(l.height), so::FACE);
     let clip = Rect::new(0, 0, fb.width, fb.height);
     paint_band(&mut fb, l.band, scale);
@@ -104,18 +102,18 @@ pub fn paint(l: &NetworkLayout, networks: &[Connected], wifi: &[InRange], s: &St
     let bold = crate::text::segoe_bold(l.dpi.segoe_px());
     let px = l.dpi.segoe_px();
     let header = if networks.is_empty() { sn::NOT_CONNECTED } else { sn::HEADER };
-    from_ink(&mut fb, scale, how, font, px, (e + sn::HEADER_INK[i].0, e + sn::HEADER_INK[i].1), sn::HEADER, header, sn::INK, false);
+    from_ink(&mut fb, scale, how, font, px, (e + sn::HEADER_INK.0, e + sn::HEADER_INK.1), sn::HEADER, header, sn::INK, false);
     if networks.is_empty() {
         let line = if wifi.is_empty() { sn::NONE_AVAILABLE } else { sn::AVAILABLE };
-        let (x, y) = sn::ACCESS_INK[i];
-        from_ink(&mut fb, scale, how, font, px, (e + x, e + sn::LIST_TOP[i] + y), "Internet access", line, sn::INK, false);
+        let (x, y) = sn::ACCESS_INK;
+        from_ink(&mut fb, scale, how, font, px, (e + x, e + sn::LIST_TOP + y), "Internet access", line, sn::INK, false);
     }
     if let Some(w) = l.wifi {
         paint_wifi(&mut fb, l, &w, wifi, s, scale, how);
     }
     // The refresh button: its symbol on the face, the whole hot or pressed button over it.
     let r = l.refresh;
-    put(&mut fb, REFRESH, 0, ZERO, Rect::new(r.x + q, r.y + q, 4 * q, 4 * q), scale, clip);
+    put(&mut fb, REFRESH, 0, ZERO, Rect::new(r.x + 4, r.y + 4, 16, 16), scale, clip);
     let (press, lit) = s.refresh;
     if press != Press::Normal {
         let (x, y, pic) = framed(REFRESH_BOX, i32::from(press == Press::Pressed), ZERO, r, scale);
@@ -123,18 +121,18 @@ pub fn paint(l: &NetworkLayout, networks: &[Connected], wifi: &[InRange], s: &St
     }
     // The networks.
     for (k, n) in networks.iter().enumerate() {
-        let top = e + sn::LIST_TOP[i] + sn::PITCH[i] * k as i32;
+        let top = e + sn::LIST_TOP + sn::PITCH * k as i32;
         let natives: &[(i32, Pic)] = match n.kind {
             Kind::Home => &HOME,
             // PROVISIONAL: a domain network as a work one (as at 1x).
             Kind::Work | Kind::Domain => &WORK,
             Kind::Public => &PUBLIC,
         };
-        let side = if i == 0 { 32 } else { 48 };
-        native_in(&mut fb, natives, scale.rect(Rect::new(e + sn::PICTURE_AT[i].0, top + sn::PICTURE_AT[i].1, side, side)));
-        let (nx, ny) = sn::NAME_INK[i];
+        let side = 32;
+        native_in(&mut fb, natives, scale.rect(Rect::new(e + sn::PICTURE_AT.0, top + sn::PICTURE_AT.1, side, side)));
+        let (nx, ny) = sn::NAME_INK;
         from_ink(&mut fb, scale, how, bold, px, (e + nx, top + ny), "Network", &n.name, sn::INK, true);
-        let (ax, ay) = sn::ACCESS_INK[i];
+        let (ax, ay) = sn::ACCESS_INK;
         from_ink(&mut fb, scale, how, font, px, (e + ax, top + ay), "Internet access", n.access.words(), sn::INK, false);
     }
     // The link, underlined under the pointer.
@@ -150,13 +148,12 @@ pub fn paint(l: &NetworkLayout, networks: &[Connected], wifi: &[InRange], s: &St
 
 /// The Wi-Fi list at the size: the adapter's entry, its networks, the selected one opened.
 fn paint_wifi(fb: &mut Framebuffer, l: &NetworkLayout, w: &WifiLayout, wifi: &[InRange], s: &State, scale: Scale, how: Letters) {
-    let i = sn::col(l.dpi);
-    let (e, face_w) = (l.edge, sn::FACE_W[i]);
+    let (e, face_w) = (l.edge, sn::FACE_W);
     let clip = Rect::new(0, 0, fb.width, fb.height);
     let font = l.dpi.letters(false);
     let bold = crate::text::segoe_bold(l.dpi.segoe_px());
     let px = l.dpi.segoe_px();
-    let rp = |n: i32| sn::rp(i, n);
+    let rp = sn::rp;
     fill(fb, Rect::new(e, w.top, face_w, rp(1)), scale, sn::ADAPTER_LINE, clip);
     let tile = w.top + rp(1);
     let press = match s.adapter {
@@ -167,7 +164,7 @@ fn paint_wifi(fb: &mut Framebuffer, l: &NetworkLayout, w: &WifiLayout, wifi: &[I
     if press > 0 {
         put(fb, ITEM[if press == 1 { 0 } else { 2 }], 0, (3, 3, 3, 3), w.header, scale, clip);
     }
-    let ex = sn::EXPANDO[i];
+    let ex = sn::EXPANDO;
     let expando_x = e + face_w - rp(8) - ex;
     let name_x = e + rp(8) + rp(3);
     letters(fb, scale, how, font, px, false, (name_x, tile + rp(8)), &sn::ellipsized(font, sn::ADAPTER, expando_x - name_x), sn::ADAPTER_INK, false, clip);
@@ -180,7 +177,7 @@ fn paint_wifi(fb: &mut Framebuffer, l: &NetworkLayout, w: &WifiLayout, wifi: &[I
             fill(fb, Rect::new(r.x, r.y + font.height - 1, r.w, 1), scale, so::LINK, clip);
         }
     }
-    let signal = sn::SIGNAL[i];
+    let signal = sn::SIGNAL;
     let line = (rp(4) + font.height).max(signal);
     let content = rp(24).max(line);
     for (k, n) in wifi.iter().enumerate().take(w.shown) {
@@ -218,7 +215,7 @@ fn paint_wifi(fb: &mut Framebuffer, l: &NetworkLayout, w: &WifiLayout, wifi: &[I
         }
         if !n.connected {
             let a = w.auto;
-            let ck = sn::CHECK[i];
+            let ck = sn::CHECK;
             let look = 3 * usize::from(s.auto) + match s.auto_press {
                 Press::Normal => 0,
                 Press::Hot => 1,
