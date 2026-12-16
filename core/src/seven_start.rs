@@ -94,10 +94,11 @@ pub enum Item {
     Search,
     User,
     Right(Right),
-    /// Shut down and its arrow (7); Vista's power button.
+    /// 7's Shut down button; Vista's power button.
     ShutDown,
-    /// Vista's lock button and its arrow button (the power menu).
+    /// Vista's lock button.
     Lock,
+    /// The arrow beside them: 7's Shut down options, Vista's power menu (a submenu).
     PowerMenu,
 }
 
@@ -203,6 +204,30 @@ pub fn vista_power_at(index: usize) -> Option<VistaPower> {
     VISTA_POWER.get(index).copied().flatten().map(|(p, _)| p)
 }
 
+/// Windows 7's Shut down options (the arrow beside Shut down; the capture
+/// `win7-truecolor-sm-shutdown-menu`: Switch user, Log off, Lock | Restart | Sleep, Hibernate), without
+/// Hibernate, which Bevel95 has no command for (Windows 7 showed it only where the PC could hibernate).
+/// Access keys: Windows 7's own (shell32's menu: W, L, O, R, S).
+const SEVEN_POWER: [Option<(VistaPower, &str)>; 7] = [
+    Some((VistaPower::SwitchUser, "S&witch user")),
+    Some((VistaPower::LogOff, "&Log off")),
+    Some((VistaPower::Lock, "L&ock")),
+    None,
+    Some((VistaPower::Restart, "&Restart")),
+    None,
+    Some((VistaPower::Sleep, "&Sleep")),
+];
+
+/// The 7 Start menu's Shut down options (a 7 popup menu).
+pub fn seven_power_menu() -> Menu {
+    Menu::new(SEVEN_POWER.iter().map(|e| e.map_or_else(MenuEntry::separator, |(_, l)| MenuEntry::item(l, None))).collect())
+}
+
+/// What entry `index` of `seven_power_menu` does.
+pub fn seven_power_at(index: usize) -> Option<VistaPower> {
+    SEVEN_POWER.get(index).copied().flatten().map(|(p, _)| p)
+}
+
 /// The right column of a menu made by `menu` or `vista_menu`, as made (before trimming).
 fn right_of(s: Shape) -> Vec<Option<(Right, &'static str)>> {
     if s.vista { vista_right(s.games) } else { RIGHT.to_vec() }
@@ -224,7 +249,8 @@ pub fn menu(user: &str, programs: &[(String, Option<Icon>)], max_h: i32, dpi: Dp
         });
     }
     entries.push(MenuEntry::item("Shut down", None));
-    entries.push(MenuEntry::item("Shut down options", None));
+    // The arrow: Windows 7's Shut down options (`seven_power_menu`), a submenu as Vista's.
+    entries.push(MenuEntry::submenu("Shut down options", None));
     Menu { entries, user: user.to_string(), seven: Some(shape), ..Menu::default() }
 }
 
@@ -259,7 +285,7 @@ pub fn item_at(menu: &Menu, index: usize) -> Option<Item> {
     if s.vista {
         tail.extend([Some(Item::ShutDown), Some(Item::Lock), Some(Item::PowerMenu)]);
     } else {
-        tail.extend([Some(Item::ShutDown), Some(Item::ShutDown)]);
+        tail.extend([Some(Item::ShutDown), Some(Item::PowerMenu)]);
     }
     tail.get(index - p).copied().flatten()
 }

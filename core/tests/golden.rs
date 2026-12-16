@@ -3886,7 +3886,52 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         caption: "The same window under Windows 7 Basic at 2 (as Connect to a Network has it): Basic's caption, frame strips, close button and its X and the sheet's icon from the Basic delivery's chrome masters",
         image: seven_hd_sheet_scene(8, properties::Sheet::Taskbar, 0, true, None),
     });
+    // 2026-12-16: Windows 7's Shut Down Windows (the 7 Start menu's Shut down), Aero and Basic, at 1 and
+    // at 2 the upscaled way, and its list open.
+    for (basic, look) in [(false, "aero"), (true, "basic")] {
+        for (q, label) in [(4, "1"), (8, "2")] {
+            scenes.push(Scene {
+                section,
+                name: format!("win7-shutdown-{look}-{label}"),
+                caption: "Windows 7's Shut Down Windows (Alt+F4 on its desktop), which the 7 style's Shut down button opens with Shut down chosen: the banner and computer cut from the Reference PC, the read-only list, OK, Cancel, Help; the frame without icon or X (at 2: the controls from their masters, the banner and computer the 100% pictures enlarged until their masters come)",
+                image: seven_shut_down_scene(q, basic, false),
+            });
+        }
+    }
+    scenes.push(Scene {
+        section,
+        name: "win7-shutdown-open-1".into(),
+        caption: "The same window with its list open (the entries Bevel95 can carry out: Switch user, Log off, Restart, Sleep, Shut down)",
+        image: seven_shut_down_scene(4, false, true),
+    });
     scenes
+}
+
+/// Windows 7's Shut Down Windows at Bevel95's size `quarters` (the upscaled way above 1), Aero or
+/// Basic over one glass colour, its list open or not, the keys' underlines shown (opened by Alt+F4).
+fn seven_shut_down_scene(quarters: i32, basic: bool, open: bool) -> Framebuffer {
+    use bevel_core::aero_controls::Glass;
+    use bevel_core::kit::Form;
+    use bevel_core::seven::shut_down::{Choice, Part, ShutDownWindow};
+    let scale = Scale::from_quarters(quarters);
+    let f = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
+    let glass = Glass { glass: Framebuffer::new(1, 1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic, active: true };
+    let mut w = ShutDownWindow::new(Choice::ShutDown, glass);
+    w.layout(&f);
+    w.show_keys();
+    if open {
+        w.press(Some(Part::List), 0, 0);
+    }
+    let (width, height) = w.size();
+    let mut one = Framebuffer::new(width, height, 0xFF00_0000);
+    bevel_core::aero_controls::set_upscaled(true);
+    let ((), ops) = bevel_core::luna::parts(true, || w.paint(&mut one, &bevel_core::theme::WIN7_DIALOGS, &f));
+    if quarters == 4 {
+        return one;
+    }
+    let mut big = scale.enlarge(&one);
+    bevel_core::luna::lay_masters_of(&mut big, &one, &ops, scale, false);
+    big
 }
 
 /// Page `page` of `sheet` in Windows 7's dialog look (`WIN7_DIALOGS`, Aero or Basic's frame over one

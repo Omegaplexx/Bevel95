@@ -456,6 +456,12 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // The same icon as Windows 7 draws it on a frame without DWM (lighter): solved, colour and
     // alpha, from the contributor's VM's sheet in front and behind (two known caption backgrounds).
     seven("seven/sheet-icon-basic", include_bytes!("../assets/seven/sheet-icon-basic.rgba")),
+    // Shut Down Windows (`core::seven::shut_down`): the edition's banner (362 x 36) and the computer
+    // picture (32 x 32), cut opaque over the dialog's F0F0F0 from the Windows 7 Reference PC's
+    // capture `win7-truecolor-dlg-shutdown` (Basic; the Aero PC's `win7-aero-dlg-shutdown` holds the
+    // same pixels there: `cut_seven_shut_down_pictures`).
+    seven("seven/shutdown-banner", include_bytes!("../assets/seven/shutdown-banner.rgba")),
+    seven("seven/shutdown-icon", include_bytes!("../assets/seven/shutdown-icon.rgba")),
     // The same caption under Windows 7 Basic: aero.msstyles' Window parts 1 (IMAGE 934, the
     // caption, 2 states), 7, 8 and 9 (941, 942, 940: the frame's left, right and bottom), 18 and 23
     // (936, 943: the close button, 8 states) and its 96-DPI glyph (937).

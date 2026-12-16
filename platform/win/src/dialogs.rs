@@ -94,6 +94,20 @@ fn open_choosing(kind: DialogKind, choice: Option<ShutDownChoice>) {
     let Some((era, monitor, bar_top, style)) = with_app(|app| (app.era, app.monitor, app.bar_top_on_screen(), app.bar_style)) else {
         return;
     };
+    // Under the 7 style (2026-12-16) Shut Down and Log Off are Windows 7's Shut Down Windows, with
+    // that choice chosen: 2000's windows are never shown there.
+    if style == bevel_core::theme::BarStyle::Seven && kind != DialogKind::Run {
+        use bevel_core::seven::shut_down::Choice;
+        let seven = match (kind, choice) {
+            (DialogKind::LogOff, _) | (_, Some(ShutDownChoice::LogOff)) => Choice::LogOff,
+            (_, Some(ShutDownChoice::Restart | ShutDownChoice::RestartDos)) => Choice::Restart,
+            (_, Some(ShutDownChoice::StandBy)) => Choice::Sleep,
+            (_, Some(ShutDownChoice::SwitchUser)) => Choice::SwitchUser,
+            _ => Choice::ShutDown,
+        };
+        crate::seven_shut_down::open(seven);
+        return;
+    }
     // Under XP's style XP's own dialogs (2026-12-04): Run in Luna's controls with XP's picture, and
     // XP's Turn off computer and Log Off Windows.
     let xp = style == bevel_core::theme::BarStyle::Xp;
@@ -339,6 +353,35 @@ pub fn vista_power(choice: bevel_core::seven_start::VistaPower) {
         VistaPower::Restart => open_choosing(DialogKind::ShutDown, Some(ShutDownChoice::Restart)),
         VistaPower::ShutDown => open_choosing(DialogKind::ShutDown, Some(ShutDownChoice::ShutDown)),
     }
+}
+
+/// Carries out an entry of the 7 Start menu's Shut down options (the arrow beside Shut down; the
+/// person's decision of 2026-12-16): Lock and Switch user lock the session at once (as Vista's menu
+/// does here), Sleep is Stand by at once; Restart and Log off open Windows 7's Shut Down Windows
+/// with that choice chosen (never a restart or a log off from one click).
+pub fn seven_power(choice: bevel_core::seven_start::VistaPower) {
+    use bevel_core::seven::shut_down::Choice;
+    use bevel_core::seven_start::VistaPower;
+    match choice {
+        VistaPower::SwitchUser | VistaPower::Lock => shut_down(ShutDownChoice::SwitchUser),
+        VistaPower::Sleep => shut_down(ShutDownChoice::StandBy),
+        VistaPower::LogOff => crate::seven_shut_down::open(Choice::LogOff),
+        VistaPower::Restart => crate::seven_shut_down::open(Choice::Restart),
+        VistaPower::ShutDown => crate::seven_shut_down::open(Choice::ShutDown),
+    }
+}
+
+/// OK in Windows 7's Shut Down Windows: the other looks' actions (`shut_down`), Switch user as
+/// Windows' lock screen.
+pub fn carry_out_seven(choice: bevel_core::seven::shut_down::Choice) {
+    use bevel_core::seven::shut_down::Choice;
+    shut_down(match choice {
+        Choice::SwitchUser => ShutDownChoice::SwitchUser,
+        Choice::LogOff => ShutDownChoice::LogOff,
+        Choice::Restart => ShutDownChoice::Restart,
+        Choice::Sleep => ShutDownChoice::StandBy,
+        Choice::ShutDown => ShutDownChoice::ShutDown,
+    });
 }
 
 /// Locks the session (Vista's lock button): Windows' own lock screen.

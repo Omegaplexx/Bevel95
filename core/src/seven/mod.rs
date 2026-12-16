@@ -41,6 +41,7 @@ pub mod peek;
 pub mod popup;
 pub mod preview;
 pub mod search;
+pub mod shut_down;
 pub mod tray_drag;
 pub mod volume;
 pub mod window_anim;

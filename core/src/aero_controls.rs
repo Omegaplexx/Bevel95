@@ -465,10 +465,25 @@ pub fn sheet_icon(fb: &mut Framebuffer, glass: &Glass) {
 /// alone (DWMWindow part 9, or 10 when the window is not in front) with its state (hot under the
 /// pointer, held down) and its glow while hot.
 pub fn frame(fb: &mut Framebuffer, glass: &Glass, title: &str, close: (Rect, bool)) {
+    frame_with(fb, glass, title, TITLE_X, Some(close));
+}
+
+/// Windows 7's frame round a dialog without a system menu (no icon, no X: Shut Down Windows,
+/// measured on both Reference PCs, 2026-12-16): the title where the icon would stand, 8 in from
+/// the window's left under Aero, 12 under Basic (each 21 and 18 left of the titles after an icon).
+pub fn frame_plain(fb: &mut Framebuffer, glass: &Glass, title: &str) {
+    frame_with(fb, glass, title, PLAIN_TITLE_X, None);
+}
+
+/// The title's place in a frame without an icon (Aero's; Basic's is one further right, as after an
+/// icon: `basic_frame`).
+const PLAIN_TITLE_X: i32 = 8;
+
+fn frame_with(fb: &mut Framebuffer, glass: &Glass, title: &str, title_x: i32, close: Option<(Rect, bool)>) {
     let (w, h) = (fb.width, fb.height);
     let inside = client(w, h);
     if glass.basic {
-        basic_frame(fb, glass, title, close);
+        basic_frame(fb, glass, title, title_x, close);
         return;
     }
     let [l, t, r, b] = crate::seven::flyout::SHADOW;
@@ -485,10 +500,12 @@ pub fn frame(fb: &mut Framebuffer, glass: &Glass, title: &str, close: (Rect, boo
         }
     }
     let font = crate::text::segoe_caption();
-    glow(fb, TITLE_X, TITLE_Y, title);
+    glow(fb, title_x, TITLE_Y, title);
     // ClearType over the glow, colour fringes and all (the contributor's VM's caption; not composited grey).
-    caption_title(fb, font, title, (TITLE_X, TITLE_Y));
-    let (r, held) = close;
+    caption_title(fb, font, title, (title_x, TITLE_Y));
+    let Some((r, held)) = close else {
+        return;
+    };
     let state = if held && is_hot(r) { 2 } else { i32::from(is_hot(r)) };
     let row = if glass.active { &CLOSE } else { &CLOSE_INACTIVE };
     // DWM fades the X, its glow and all (`aero_motion`).
@@ -537,7 +554,7 @@ fn paler(p: u32) -> u32 {
 
 /// Windows 7 Basic's frame (uxtheme's Window parts, opaque) round the client in `fb`: the caption,
 /// the frame's sides and bottom, the title in black, the "?" and the X with their state.
-fn basic_frame(fb: &mut Framebuffer, glass: &Glass, title: &str, close: (Rect, bool)) {
+fn basic_frame(fb: &mut Framebuffer, glass: &Glass, title: &str, title_x: i32, close: Option<(Rect, bool)>) {
     let (w, h) = (fb.width, fb.height);
     // The round corners show what is behind the window: the glass stands in.
     for y in 0..h {
@@ -557,8 +574,12 @@ fn basic_frame(fb: &mut Framebuffer, glass: &Glass, title: &str, close: (Rect, b
     // One pixel right of and four below DWM's, at GDI's whole-pixel advances (measured as for
     // `close_button`).
     // Behind, the title is the theme's inactive caption text, 434E54 (the contributor's VM's).
-    font.draw(fb, TITLE_X + 1, TITLE_Y + 4, title, if glass.active { TEXT } else { 0xFF43_4E54 });
-    let (r, held) = close;
+    // (Without an icon: 12 in, as measured on Shut Down Windows.)
+    let x = if title_x == TITLE_X { TITLE_X + 1 } else { title_x + 4 };
+    font.draw(fb, x, TITLE_Y + 4, title, if glass.active { TEXT } else { 0xFF43_4E54 });
+    let Some((r, held)) = close else {
+        return;
+    };
     let state = if held && is_hot(r) { 2 } else { i32::from(is_hot(r)) } + 4 * behind;
     lay(fb, &BASIC_CLOSE, state, r);
     let gh = BASIC_CLOSE_GLYPH.picture().height / BASIC_CLOSE_GLYPH.states;

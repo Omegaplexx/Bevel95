@@ -113,6 +113,8 @@ pub enum Kind {
     SevenStart(Vec<String>),
     /// Vista's power menu (its Start menu's arrow button): entry i is `seven_start::vista_power_at(i)`.
     VistaPower,
+    /// 7's Shut down options (the arrow beside Shut down): entry i is `seven_start::seven_power_at(i)`.
+    SevenPower,
     /// A folder of the Programs or Favorites menus, by entry indices from that menu down.
     Folder(Tree, Vec<usize>),
     /// Your recently opened documents.
@@ -1083,8 +1085,12 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
             // 7's All Programs: the classic Programs cascade beside it (PROVISIONAL).
             Kind::SevenStart(..) => match bevel_core::seven_start::item_at(&parent.menu, index)? {
                 bevel_core::seven_start::Item::AllPrograms => Want::Folder(Tree::Programs, Vec::new(), app.start_programs.clone()),
-                // Vista's arrow button: its power menu, in Vista's popup look (`seven_look`).
-                bevel_core::seven_start::Item::PowerMenu => Want::Ready(Kind::VistaPower, bevel_core::seven_start::vista_power_menu(), MenuStyle::Popup),
+                // The arrow button: Vista's power menu or 7's Shut down options, each in its own
+                // popup look (`seven_look`).
+                bevel_core::seven_start::Item::PowerMenu if parent.menu.seven.is_some_and(|s| s.vista) => {
+                    Want::Ready(Kind::VistaPower, bevel_core::seven_start::vista_power_menu(), MenuStyle::Popup)
+                }
+                bevel_core::seven_start::Item::PowerMenu => Want::Ready(Kind::SevenPower, bevel_core::seven_start::seven_power_menu(), MenuStyle::Popup),
                 _ => return None,
             },
             Kind::Test(path) => {
@@ -2024,6 +2030,16 @@ fn choose(level: usize, index: usize) {
             };
             close(false);
             crate::dialogs::vista_power(choice);
+            return;
+        }
+        // 7's Shut down options: Lock, Switch user and Sleep at once; Restart and Log off through
+        // Windows 7's Shut Down Windows with that choice chosen (`dialogs::seven_power`).
+        Kind::SevenPower => {
+            let Some(choice) = bevel_core::seven_start::seven_power_at(index) else {
+                return;
+            };
+            close(false);
+            crate::dialogs::seven_power(choice);
             return;
         }
         Kind::Folder(tree, path) => {

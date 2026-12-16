@@ -78,6 +78,7 @@ mod remove_window;
 mod setup_close;
 mod account_picture;
 mod seven_network;
+mod seven_shut_down;
 mod seven_volume;
 mod wifi;
 mod seven_store;
