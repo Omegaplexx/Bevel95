@@ -88,12 +88,17 @@ pub struct ShutDownWindow {
     keys: bool,
 }
 
+/// The pictures, looked up while the program is built (a lookup while it runs would put every
+/// picture of bevel-art into the program: `tools/size-check.ps1`).
+const BANNER_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 362 * 36 * 4 }>("seven/shutdown-banner", crate::art::Look::Win7);
+const COMPUTER_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 32 * 32 * 4 }>("seven/shutdown-icon", crate::art::Look::Win7);
+
 fn banner() -> Icon {
-    crate::luna::icon_of(crate::art::pic_exactly::<{ 362 * 36 * 4 }>("seven/shutdown-banner", crate::art::Look::Win7), 362)
+    crate::luna::icon_of(BANNER_PIC, 362)
 }
 
 fn computer() -> Icon {
-    crate::luna::icon_of(crate::art::pic_exactly::<{ 32 * 32 * 4 }>("seven/shutdown-icon", crate::art::Look::Win7), 32)
+    crate::luna::icon_of(COMPUTER_PIC, 32)
 }
 
 impl ShutDownWindow {
