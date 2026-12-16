@@ -569,16 +569,22 @@ fn look_text(part: Part) -> String {
 
 /// The sizes the Size list offers: every size the menus offer with "Allow quarter sizes" ticked
 /// (`quarters`), without it only the faithful ones of the bar style `style`
-/// (`bar_menu::faithful`: the whole sizes; under 7 every size, all drawn by Windows 7's rule).
-fn size_choices(quarters: bool, style: BarStyle) -> Vec<Scale> {
-    MENU_SCALES.into_iter().filter(|&s| quarters || crate::bar_menu::faithful(style, s)).collect()
+/// (`bar_menu::faithful`: the whole sizes; under 7 and Vista drawn from their masters, `sharp`,
+/// every size).
+fn size_choices(quarters: bool, style: BarStyle, sharp: bool) -> Vec<Scale> {
+    MENU_SCALES.into_iter().filter(|&s| quarters || crate::bar_menu::faithful(style, s, sharp)).collect()
 }
 
-/// The choices of drop-down list `list` (`Part::SizeList` or `Part::WayList`); `quarters` and
-/// `style` as for `size_choices`.
-fn list_choices(list: Part, quarters: bool, style: BarStyle) -> Vec<String> {
+/// The style shown in `v` is drawn from its masters above size 1 (7 or Vista, `*_drawn = upscaled`).
+fn drawn_sharp_in(v: &Values) -> bool {
+    (v.bar_style == BarStyle::Seven && v.seven_upscaled) || (v.bar_style == BarStyle::Vista && v.vista_upscaled)
+}
+
+/// The choices of drop-down list `list` (`Part::SizeList` or `Part::WayList`); `quarters`, `style`
+/// and `sharp` as for `size_choices`.
+fn list_choices(list: Part, quarters: bool, style: BarStyle, sharp: bool) -> Vec<String> {
     match list {
-        Part::SizeList => size_choices(quarters, style).into_iter().map(size_text).collect(),
+        Part::SizeList => size_choices(quarters, style, sharp).into_iter().map(size_text).collect(),
         Part::WayList => Way::ALL.iter().map(|w| w.title().to_string()).collect(),
         Part::TabsList => crate::folder::tabs::Place::ALL.iter().map(|p| p.label().to_string()).collect(),
         Part::TabsCloseList => crate::folder::tabs::CloseAt::ALL.iter().map(|c| c.label().to_string()).collect(),
@@ -750,8 +756,8 @@ impl Properties {
             programs: ProgramList::default(),
             screen: (0, 0),
             drop: None,
-            quarters: !crate::bar_menu::faithful(values.bar_style, values.scale),
-            quarters_followed: !crate::bar_menu::faithful(values.bar_style, values.scale),
+            quarters: !crate::bar_menu::faithful(values.bar_style, values.scale, drawn_sharp_in(&values)),
+            quarters_followed: !crate::bar_menu::faithful(values.bar_style, values.scale, drawn_sharp_in(&values)),
             quarter_before: None,
         }
     }
@@ -775,7 +781,7 @@ impl Properties {
 
     /// Whether `scale` is faithful under the bar style shown (`bar_menu::faithful`).
     fn faithful(&self, scale: Scale) -> bool {
-        crate::bar_menu::faithful(self.values.bar_style, scale)
+        crate::bar_menu::faithful(self.values.bar_style, scale, self.drawn_sharp())
     }
 
     /// Whether the 7 style is shown: every size is Windows 7's own rule there (brief 118), so the
@@ -794,7 +800,7 @@ impl Properties {
 
     /// The style shown is drawn from its masters above size 1 (7 or Vista, `*_drawn = upscaled`).
     fn drawn_sharp(&self) -> bool {
-        (self.seven() && self.values.seven_upscaled) || (self.vista() && self.values.vista_upscaled)
+        drawn_sharp_in(&self.values)
     }
 
     /// The 7 or Vista style's two choices above size 1 (`Part::SevenDrawn`, `SevenLetters`): how it
@@ -814,14 +820,14 @@ impl Properties {
 
     /// The choices of drop-down list `list` as it offers them now.
     pub fn choices(&self, list: Part) -> Vec<String> {
-        list_choices(list, self.quarters, self.values.bar_style)
+        list_choices(list, self.quarters, self.values.bar_style, self.drawn_sharp())
     }
 
     /// The entry of drop-down list `list` that is chosen now, if the list has it (a size set in
     /// settings.txt that the list does not offer has none).
     pub fn list_chosen(&self, list: Part) -> Option<usize> {
         match list {
-            Part::SizeList => size_choices(self.quarters, self.values.bar_style).iter().position(|s| s.quarters() == self.values.scale.quarters()),
+            Part::SizeList => size_choices(self.quarters, self.values.bar_style, self.drawn_sharp()).iter().position(|s| s.quarters() == self.values.scale.quarters()),
             Part::WayList => Way::ALL.iter().position(|&w| w == self.values.scale.way),
             Part::TabsList => crate::folder::tabs::Place::ALL.iter().position(|&p| p == self.values.folder_tabs),
             Part::TabsCloseList => crate::folder::tabs::CloseAt::ALL.iter().position(|&c| c == self.values.folder_tabs_close),
@@ -836,7 +842,7 @@ impl Properties {
     fn list_near(&self, list: Part) -> usize {
         self.list_chosen(list).unwrap_or_else(|| match list {
             Part::SizeList => {
-                let (q, sizes) = (self.values.scale.quarters(), size_choices(self.quarters, self.values.bar_style));
+                let (q, sizes) = (self.values.scale.quarters(), size_choices(self.quarters, self.values.bar_style, self.drawn_sharp()));
                 (0..sizes.len()).min_by_key(|&i| (sizes[i].quarters() - q).abs()).unwrap_or(0)
             }
             _ => 0,
@@ -857,7 +863,7 @@ impl Properties {
 
     /// Entry `i` of drop-down list `list` is chosen. False if it does not have one.
     pub fn choose_entry(&mut self, list: Part, i: usize) -> bool {
-        let sizes = size_choices(self.quarters, self.values.bar_style);
+        let sizes = size_choices(self.quarters, self.values.bar_style, self.drawn_sharp());
         let v = &mut self.values;
         match list {
             Part::SizeList => match sizes.get(i) {
@@ -1044,7 +1050,8 @@ impl Properties {
             // letters matter only where it is drawn sharp.
             Part::SevenDrawn(_) => self.seven() || self.vista(),
             Part::SevenLetters(_) => self.drawn_sharp(),
-            Part::Check(Check::QuarterSizes) if self.seven() || self.vista() => false,
+            // (7 and Vista drawn exactly follow XP's rule: a quarter size asks, the box applies)
+            Part::Check(Check::QuarterSizes) if self.drawn_sharp() => false,
             Part::Check(Check::Aero) => self.seven(),
             // Only Aero has glass: its colour and transparency are grey under Basic (the person,
             // 2026-12-12: "Yes gray out"), and keep what they hold.
@@ -1109,7 +1116,7 @@ impl Properties {
             if !self.quarters && !self.faithful(s) {
                 // The nearest size the list offers without the box (halfway: the larger, as the
                 // whole sizes always were).
-                let near = size_choices(false, self.values.bar_style)
+                let near = size_choices(false, self.values.bar_style, self.drawn_sharp())
                     .into_iter()
                     .min_by_key(|f| ((f.quarters() - s.quarters()).abs(), -f.quarters()))
                     .unwrap_or(Scale::ONE);
@@ -1181,6 +1188,12 @@ impl Properties {
                 *b = !*b;
             }
             _ => return false,
+        }
+        // Drawn exactly, a size between whole numbers is a quarter size again (XP's rule, the review
+        // of 2026-12-16): the box is ticked by itself, as for a size set from outside.
+        if matches!(part, Part::SevenDrawn(_)) && !self.faithful(self.values.scale) && !self.quarters {
+            self.quarters = true;
+            self.quarters_followed = true;
         }
         self.changed = true;
         true
@@ -3562,16 +3575,33 @@ mod tests {
         let mut w = PropertiesWindow::new(Properties::new(Sheet::Bevel95, Era::Win98, values()), &fonts);
         w.props.show_page(THEME);
         // Every size the menus offer, 1 to 4 in quarter steps; the size in use chosen.
-        assert_eq!(list_choices(Part::SizeList, true, BarStyle::Classic).len(), MENU_SCALES.len());
-        assert_eq!(list_choices(Part::SizeList, false, BarStyle::Classic), ["1\u{d7}", "2\u{d7}", "3\u{d7}", "4\u{d7}"]);
-        assert_eq!(list_choices(Part::SizeList, false, BarStyle::Xp), ["1\u{d7}", "2\u{d7}", "3\u{d7}", "4\u{d7}"]);
-        // Under 7 (brief 118): every size, drawn by Windows 7's own rule; the box and "Drawn as"
-        // grey (they act on nothing there).
-        assert_eq!(list_choices(Part::SizeList, false, BarStyle::Seven).len(), MENU_SCALES.len());
+        assert_eq!(list_choices(Part::SizeList, true, BarStyle::Classic, false).len(), MENU_SCALES.len());
+        assert_eq!(list_choices(Part::SizeList, false, BarStyle::Classic, false), ["1\u{d7}", "2\u{d7}", "3\u{d7}", "4\u{d7}"]);
+        assert_eq!(list_choices(Part::SizeList, false, BarStyle::Xp, true), ["1\u{d7}", "2\u{d7}", "3\u{d7}", "4\u{d7}"]);
+        // Under 7 and Vista drawn from their masters (brief 118, 2026-12-15): every size; the box and
+        // "Drawn as" grey (they act on nothing there).
+        for style in [BarStyle::Seven, BarStyle::Vista] {
+            assert_eq!(list_choices(Part::SizeList, false, style, true).len(), MENU_SCALES.len());
+            // Drawn exactly (the review of 2026-12-16): XP's rule, the whole sizes without the box.
+            assert_eq!(list_choices(Part::SizeList, false, style, false), ["1\u{d7}", "2\u{d7}", "3\u{d7}", "4\u{d7}"]);
+        }
         let seven = |scale: Scale| Properties::new(Sheet::Bevel95, Era::Win2000, Values { bar_style: BarStyle::Seven, scale, ..values() });
         for q in [5, 7, 12] {
             let s = seven(Scale::from_quarters(q));
             assert!(!s.quarters && !s.enabled(Part::Check(Check::QuarterSizes)) && !s.enabled(Part::WayList), "{q}");
+            // Drawn exactly: a quarter size ticks the box by itself and the way applies; a whole
+            // size leaves it unticked (the box usable).
+            let whole = Scale::from_quarters(q).is_whole();
+            for style in [BarStyle::Seven, BarStyle::Vista] {
+                let exact = Properties::new(Sheet::Bevel95, Era::Win2000, Values { bar_style: style, scale: Scale::from_quarters(q), seven_upscaled: false, vista_upscaled: false, ..values() });
+                assert!(exact.enabled(Part::Check(Check::QuarterSizes)), "{style:?} {q}");
+                assert_eq!((exact.quarters, exact.enabled(Part::WayList)), (!whole, !whole), "{style:?} {q}");
+            }
+            // Choosing "Exactly as it was, enlarged" at such a size ticks the box too.
+            let mut s = s;
+            assert!(s.choose(Part::SevenDrawn(false)));
+            assert_eq!(s.quarters, !whole, "{q}");
+            assert!(s.enabled(Part::Check(Check::QuarterSizes)), "{q}");
         }
         // At a whole size the quarter sizes are not allowed until the box is ticked.
         assert!(!w.props.quarters && !w.props.is_checked(Check::QuarterSizes));
@@ -3999,7 +4029,7 @@ mod tests {
                 }
                 let room = g.way_field.w - 22;
                 for quarters in [false, true] {
-                    for choice in list_choices(Part::WayList, quarters, BarStyle::Classic) {
+                    for choice in list_choices(Part::WayList, quarters, BarStyle::Classic, false) {
                         assert!(font.measure(&choice) <= room, "{choice}: {} of {room}", font.measure(&choice));
                     }
                 }
@@ -4842,8 +4872,13 @@ mod tests {
         assert!(p.choose(Part::SevenDrawn(false)) && !p.values.vista_upscaled);
         assert!(p.values.seven_upscaled && p.values.seven_smooth_letters, "7's own untouched");
         assert!(!p.enabled(Part::SevenLetters(true)), "exact: the letters grey");
-        assert!(!p.enabled(Part::Check(Check::QuarterSizes)), "the quarter sizes always offered");
+        // Drawn exactly (the review of 2026-12-16): XP's rule, the quarter sizes behind the box.
+        assert!(p.enabled(Part::Check(Check::QuarterSizes)), "exact: the quarter sizes' box applies");
+        assert_eq!(p.choices(Part::SizeList).len(), if p.quarters { MENU_SCALES.len() } else { 4 });
+        assert!(p.choose(Part::SevenDrawn(true)) && p.values.vista_upscaled);
+        assert!(!p.enabled(Part::Check(Check::QuarterSizes)), "drawn from the masters: every size offered");
         assert_eq!(p.choices(Part::SizeList).len(), MENU_SCALES.len());
+        assert!(p.choose(Part::SevenDrawn(false)));
         for (era, face) in [(Era::Win95, "MS Sans Serif"), (Era::Win2000, "Tahoma")] {
             use crate::kit::Form;
             let font = crate::text::stored(face, 11, false).unwrap();

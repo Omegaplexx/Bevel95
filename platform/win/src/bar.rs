@@ -6050,10 +6050,11 @@ const SIZE_BACK: isize = 9;
 /// open goes back to the size before, and nothing is saved. It asks every time, also from
 /// another such size.
 fn choose_size(bar: HWND, scale: Scale) {
-    // Faithful sizes go on and are saved at once: the whole ones, under the 7 style every size
-    // (`bar_menu::faithful`; brief 118).
-    let style = with_app(|app| app.bar_style).unwrap_or_default();
-    let faithful = bar_menu::faithful(style, Scale::from_quarters(scale.quarters()));
+    // Faithful sizes go on and are saved at once: the whole ones, under the 7 and Vista styles
+    // drawn from their masters every size (`bar_menu::faithful`; brief 118; drawn exactly, a size
+    // between whole numbers asks as under XP: the review of 2026-12-16).
+    let (style, sharp) = with_app(|app| (app.bar_style, if app.vista() { app.vista_upscaled } else { app.seven_upscaled })).unwrap_or_default();
+    let faithful = bar_menu::faithful(style, Scale::from_quarters(scale.quarters()), sharp);
     if faithful {
         set_size(bar, scale);
         return;
