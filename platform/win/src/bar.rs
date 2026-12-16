@@ -4793,6 +4793,11 @@ fn tick(bar: HWND) {
         // only when Explorer's taskbar answers now (200 ms at most on this thread).
         explorer::ask_again_on_tick(|| explorer::answers(explorer::explorer_tray()), hide_windows_taskbar);
     }
+    // Another appbar changed since the last tick (ABN_POSCHANGED, any number of them): the strip
+    // asked afresh once (`appbar::take_notice`; an outside review of 2026-12-16).
+    if appbar::take_notice() && with_app(|app| app.ours).unwrap_or(false) {
+        reposition_with(bar, true);
+    }
     // Screen size or Windows display scale changed?
     let (now_monitor, now_dpi) = primary_monitor();
     if !same_rect(&now_monitor, &monitor) || now_dpi != dpi {
@@ -7543,9 +7548,13 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         m if m == WM_APPBAR.id() => {
             match wparam as u32 {
-                // Another appbar came, went or moved (or Windows' taskbar changed): the strip asked
-                // afresh, except for the bar's own reservation's notice (`appbar::asked_afresh_on_notice`).
-                ABN_POSCHANGED if ours() => reposition_with(bar, appbar::asked_afresh_on_notice()),
+                // Another appbar came, went or moved (or Windows' taskbar changed): placed as before at
+                // once, and the strip asked afresh ONCE at the next tick however many notices come
+                // (`appbar::noticed`, `take_notice`), never for the bar's own reservation's notice.
+                ABN_POSCHANGED if ours() => {
+                    appbar::noticed();
+                    reposition(bar);
+                }
                 ABN_FULLSCREENAPP => {
                     log(&format!("shell: fullscreen app {}", if lparam != 0 { "opened" } else { "closed" }))
                 }

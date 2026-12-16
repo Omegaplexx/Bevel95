@@ -322,6 +322,24 @@ pub fn asked_afresh_on_notice() -> bool {
     IN_FLIGHT.with(std::cell::Cell::get).is_none()
 }
 
+/// A notice that asks the strip afresh (`asked_afresh_on_notice`) heard since the bar's last tick.
+static NOTICE_OWED: AtomicBool = AtomicBool::new(false);
+
+/// Windows' ABN_POSCHANGED heard: the strip is asked afresh ONCE at the bar's next tick (`take_notice`),
+/// however many notices come meanwhile (Windows sends a burst of them as its own taskbar hides at the
+/// bar's start: one pair each made nine moments aside in a quarter of a second, 2026-12-16); none for
+/// the bar's own pair's notice.
+pub fn noticed() {
+    if asked_afresh_on_notice() {
+        NOTICE_OWED.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Whether a notice asked the strip afresh since the last call (`noticed`); cleared by asking.
+pub fn take_notice() -> bool {
+    NOTICE_OWED.swap(false, Ordering::SeqCst)
+}
+
 /// The strip `height` pixels tall at the bottom of `monitor`, as asked of Windows.
 fn asked_for(monitor: RECT, height: i32) -> Asked {
     let edges = bevel_core::start_failure::Edges { left: monitor.left, top: monitor.top, right: monitor.right, bottom: monitor.bottom };
@@ -579,8 +597,9 @@ mod tests {
     thread_local! {
         /// Another program's appbar at the screen's bottom, this many rows tall (`dock_send`).
         static DOCK: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
-        /// A notice heard inside the pair: whether it asked afresh (`dock_send`).
+        /// A notice heard inside the pair: whether it asked afresh, and whether it owed a tick's ask (`dock_send`).
         static NOTICE_INSIDE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+        static NOTICE_INSIDE_OWED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
     }
 
     /// The shell with another appbar below the bar: ABM_QUERYPOS moves the strip up above it, as
@@ -593,6 +612,10 @@ mod tests {
         }
         if message == ABM_SETPOS {
             NOTICE_INSIDE.with(|n| n.set(Some(asked_afresh_on_notice())));
+            // (heard inside the pair: owes nothing)
+            let _ = take_notice();
+            noticed();
+            NOTICE_INSIDE_OWED.with(|n| n.set(Some(take_notice())));
         }
         noting_send(message, abd)
     }
@@ -615,6 +638,7 @@ mod tests {
         let rc = reserve(bar, 0x8000, monitor, 80, false);
         assert_eq!((rc.top, rc.bottom), (952, 1032), "above the dock");
         assert_eq!(NOTICE_INSIDE.with(|n| n.take()), Some(false), "a notice inside the pair is the bar's own");
+        assert_eq!(NOTICE_INSIDE_OWED.with(|n| n.take()), Some(false), "and owes nothing");
         let _ = events();
         // The dock goes; Windows tells the bar.
         DOCK.with(|d| d.set(0));
@@ -622,7 +646,14 @@ mod tests {
         assert_eq!((cached.top, cached.bottom), (952, 1032), "the fault: by the strip last taken, still up");
         assert!(events().is_empty(), "and nothing asked");
         assert!(asked_afresh_on_notice(), "outside the pair a notice asks afresh");
-        let rc = reserve(bar, 0x8000, monitor, 80, asked_afresh_on_notice());
+        // A burst of notices (as Windows sends them) asks once, at the bar's next tick.
+        let _ = take_notice();
+        for _ in 0..9 {
+            noticed();
+        }
+        assert!(take_notice(), "owed once");
+        assert!(!take_notice(), "and only once");
+        let rc = reserve(bar, 0x8000, monitor, 80, true);
         assert_eq!((rc.top, rc.bottom), (1000, 1080), "down at the screen's bottom");
         assert_eq!(events(), ["proof", "aside", "QUERYPOS", "SETPOS", "back"], "one pair");
         let _ = sent();
