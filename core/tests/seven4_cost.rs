@@ -126,6 +126,51 @@ fn where_a_glass_frame_goes() {
     }
 }
 
+/// A paint while a window moves behind the glass (the review of 2026-12-16): the bar drawn again
+/// from the masters where only its glass changed (a window's width of it), at 2 and 4 on screens
+/// 2560 and 3840 wide; and a paint with nothing new at all. Each paint as the bar makes it: the
+/// picture handed to the window (one read of it stands for the copy to the screen).
+#[test]
+#[ignore = "timings, by hand"]
+fn a_paint_with_only_the_glass_changed() {
+    let theme = &bevel_core::theme::WIN7;
+    let font = bevel_core::text::stored("Tahoma", 11, false).unwrap();
+    let fonts = Fonts { regular: &font, bold: &font };
+    for screen_w in [2560, 3840] {
+        for q in [8, 16] {
+            let s = Scale::from_quarters(q);
+            let w1 = s.old_cover(screen_w);
+            let glass_a = backdrop(w1, 40);
+            let mut glass_b = glass_a.clone();
+            for y in 0..40 {
+                for x in 300..360 {
+                    glass_b.set(x, y, glass_b.get(x, y) ^ 0x0033_CC77);
+                }
+            }
+            let bar = |g: &Framebuffer| Bar { clock: "3:45 PM".into(), date: "12/15/2026".into(), tray: vec![None, None], seven_glass: Some(g.clone()), ..Bar::default() };
+            let mut fb = Framebuffer::new(w1, 40, 0);
+            let rec_of = |fb: &mut Framebuffer, g: &Framebuffer| bevel_core::seven4::bar::record(|| paint::paint_bar(fb, theme, &fonts, &bar(g))).1.unwrap();
+            let (ra, rb) = (rec_of(&mut fb, &glass_a), rec_of(&mut fb, &glass_b));
+            let mut flip = false;
+            // (since 2026-12-16 as the bar paints: `upscale_shown`, the record handed over as the
+            // paint does; before, `upscale`, which copied the picture in and out)
+            let paint = |rec: &bevel_core::seven4::bar::Recorded| {
+                bevel_core::seven4::bar::upscale_shown(rec.clone(), s, bevel_core::seven4::bar::Letters::Smooth, |shown| {
+                    let pic = shown.picture();
+                    std::hint::black_box(pic.pixels[pic.pixels.len() / 2]);
+                });
+            };
+            paint(&ra);
+            let moving = median(41, || {
+                flip = !flip;
+                paint(if flip { &rb } else { &ra });
+            });
+            let still = median(41, || paint(if flip { &rb } else { &ra }));
+            println!("{screen_w} wide, size {s}: the glass changed in 60 1x columns {moving} us; nothing new {still} us ({} x {} picture)", s.len(w1), s.len(40));
+        }
+    }
+}
+
 /// 7's Start menu drawn from its masters (`seven4::menu::upscale`) with Aero at 1.5, 2 and 4: the
 /// first drawing (every master sampled, the body laid on its glass) and a drawing after it (a part
 /// under the pointer changed: the body kept).

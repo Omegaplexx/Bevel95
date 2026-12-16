@@ -598,47 +598,112 @@ pub(super) fn draw_letters_as(fb: &mut Framebuffer, font: &Font, f: f64, nearest
 }
 
 /// The bar drawn at `scale` (above 1) from what its 1x painting was given (`record`): the final
-/// picture, as large as the 1x picture enlarged (`Scale::len` of its width and height).
+/// picture, as large as the 1x picture enlarged (`Scale::len` of its width and height). A copy of
+/// the picture `upscale_shown` keeps (the tests and the goldens); the bar's paint uses that.
 pub fn upscale(rec: &Recorded, scale: Scale, letters: Letters) -> Framebuffer {
-    let (bar, l) = (&rec.bar, &rec.layout);
-    let (w, h) = (scale.len(l.width), scale.len(l.height));
+    upscale_shown(rec.clone(), scale, letters, |shown| shown.picture().clone())
+}
+
+/// The bar drawn as `upscale` draws it, handed to `show` WITHOUT a copy (the review of 2026-12-16:
+/// two whole-bar copies a paint, about 5 MB at size 4 on a screen 3840 wide, at frame rate while a
+/// window moved behind the glass): the picture stays kept here for the next paint, and so does the
+/// record (taken, not copied). What `show` lays over it (the final-size pictures) goes through
+/// `Shown::over`, which keeps what lay there: it is put back before the next paint draws again, so
+/// the next drawing starts from the bar's own picture.
+pub fn upscale_shown<R>(rec: Recorded, scale: Scale, letters: Letters, show: impl FnOnce(&mut Shown) -> R) -> R {
+    let (w, h) = (scale.len(rec.layout.width), scale.len(rec.layout.height));
     // A bar that differs from the last one drawn only in its glass (a window moved behind it) is
     // drawn again only in the columns the glass changed under, over the last picture: every step
     // below is pixel by pixel, so those columns come out as a whole drawing would make them
     // (`drawing_again_where_the_glass_changed_is_the_whole_drawing`).
-    let again = LAST.with(|last| {
-        let last = last.borrow();
-        let (r, s, lt, pic) = last.as_ref()?;
-        let fits = *s == scale && *lt == letters && (pic.width, pic.height) == (w, h) && r.layout == *l && same_but_glass(&r.bar, bar);
+    let again = LAST.with(|last| last.borrow_mut().take()).and_then(|(r, s, lt, mut shown)| {
+        shown.put_back();
+        let pic = shown.pic;
+        let fits = s == scale && lt == letters && (pic.width, pic.height) == (w, h) && r.layout == rec.layout && same_but_glass(&r.bar, &rec.bar);
         if !fits {
             return None;
         }
-        let (Some(g0), Some(g1)) = (r.bar.glass.as_ref(), bar.glass.as_ref()) else {
-            return Some((pic.clone(), None));
+        let (Some(g0), Some(g1)) = (r.bar.glass.as_ref(), rec.bar.glass.as_ref()) else {
+            return Some((pic, None));
         };
         let cols = crate::seven::glass::changed_columns(g0, g1);
         // (bilinear: a screen column mixes two 1x columns; a column more on each side)
-        Some((pic.clone(), cols.map(|(c0, c1)| (scale.at((c0 - 2).max(0)).max(0), scale.at(c1 + 2).min(w)))))
+        Some((pic, cols.map(|(c0, c1)| (scale.at((c0 - 2).max(0)).max(0), scale.at(c1 + 2).min(w)))))
     });
-    let fb = match again {
+    let pic = match again {
         Some((pic, None)) => pic,
         Some((mut pic, Some((x0, x1)))) => {
-            draw(&mut pic, rec, scale, letters, Rect::new(x0, 0, x1 - x0, h));
+            draw(&mut pic, &rec, scale, letters, Rect::new(x0, 0, x1 - x0, h));
             pic
         }
         None => {
+            WHOLE_PICTURES.with(|n| n.set(n.get() + 1));
             let mut fb = Framebuffer::new(w, h, 0xFF00_0000);
-            draw(&mut fb, rec, scale, letters, Rect::new(0, 0, w, h));
+            draw(&mut fb, &rec, scale, letters, Rect::new(0, 0, w, h));
             fb
         }
     };
-    LAST.with(|last| *last.borrow_mut() = Some((rec.clone(), scale, letters, fb.clone())));
-    fb
+    let mut shown = Shown { pic, under: Vec::new() };
+    let out = show(&mut shown);
+    LAST.with(|last| *last.borrow_mut() = Some((rec, scale, letters, shown)));
+    out
+}
+
+/// The bar's picture as `upscale_shown` hands it out: read it, or lay something over a part of it
+/// (`over`).
+pub struct Shown {
+    pic: Framebuffer,
+    /// What lay under each part `over` handed out, in order (put back in reverse).
+    under: Vec<(Rect, Vec<u32>)>,
+}
+
+impl Shown {
+    /// The picture.
+    pub fn picture(&self) -> &Framebuffer {
+        &self.pic
+    }
+
+    /// The picture to draw over within `area` (its own pixels): what lies there now is kept and
+    /// put back before the next paint (nothing outside `area` may be changed).
+    pub fn over(&mut self, area: Rect) -> &mut Framebuffer {
+        let (x0, y0) = (area.x.max(0), area.y.max(0));
+        let (x1, y1) = (area.right().min(self.pic.width), area.bottom().min(self.pic.height));
+        if x1 > x0 && y1 > y0 {
+            let w = self.pic.width as usize;
+            let mut kept = Vec::with_capacity(((x1 - x0) * (y1 - y0)) as usize);
+            for y in y0..y1 {
+                let row = y as usize * w;
+                kept.extend_from_slice(&self.pic.pixels[row + x0 as usize..row + x1 as usize]);
+            }
+            self.under.push((Rect::new(x0, y0, x1 - x0, y1 - y0), kept));
+        }
+        &mut self.pic
+    }
+
+    /// Every part laid over put back as it was (the last first).
+    fn put_back(&mut self) {
+        let w = self.pic.width as usize;
+        for (r, kept) in self.under.drain(..).rev() {
+            for (k, y) in (r.y..r.bottom()).enumerate() {
+                let row = y as usize * w + r.x as usize;
+                let n = r.w as usize;
+                self.pic.pixels[row..row + n].copy_from_slice(&kept[k * n..(k + 1) * n]);
+            }
+        }
+    }
 }
 
 thread_local! {
     /// The last bar drawn from the masters: what it was drawn from and the picture.
-    static LAST: RefCell<Option<(Recorded, Scale, Letters, Framebuffer)>> = const { RefCell::new(None) };
+    static LAST: RefCell<Option<(Recorded, Scale, Letters, Shown)>> = const { RefCell::new(None) };
+    /// How many times a whole new bar picture was made (the tests' seam: a paint with only the
+    /// glass changed makes none).
+    static WHOLE_PICTURES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many whole bar pictures this thread has made (`upscale_shown`; for the tests).
+pub fn whole_pictures_made() -> u64 {
+    WHOLE_PICTURES.with(std::cell::Cell::get)
 }
 
 /// Whether two bars differ at most in their glass's pixels (Aero or Basic alike, the glass as large).
@@ -882,6 +947,61 @@ mod tests {
                 let whole = upscale(&rec, s, Letters::Smooth);
                 assert!(again == whole, "size {s}, columns {x0}..{x1}: drawn again differs from the whole drawing");
             }
+        }
+    }
+
+    /// The bar's paint as the platform makes it (`upscale_shown`, final-size pictures laid over
+    /// through `over`): two paints in a row with only the glass changed make no new whole picture
+    /// (the kept one is drawn again where the glass changed, not copied), the second hands out
+    /// exactly the whole drawing of the new bar with the pictures over it, and what was laid over the
+    /// first never stays under the second.
+    #[test]
+    fn a_paint_with_only_the_glass_changed_makes_no_new_picture() {
+        use crate::paint::{self, Bar};
+        let font = crate::text::stored("Tahoma", 11, false).unwrap();
+        let fonts = crate::text::Fonts { regular: &font, bold: &font };
+        let glass = |seed: u32| {
+            let mut g = Framebuffer::new(400, 40, 0);
+            for (k, p) in g.pixels.iter_mut().enumerate() {
+                *p = 0xFF00_0000 | ((k as u32 ^ seed).wrapping_mul(2_654_435_761) & 0x00FF_FFFF);
+            }
+            g
+        };
+        let record = |g: Framebuffer| {
+            let bar = Bar { clock: "3:45 PM".into(), date: "12/15/2026".into(), seven_glass: Some(g), ..Bar::default() };
+            let mut fb = Framebuffer::new(400, 40, 0);
+            crate::seven4::bar::record(|| paint::paint_bar(&mut fb, &crate::theme::WIN7, &fonts, &bar)).1.unwrap()
+        };
+        for q in [6, 8, 16] {
+            let s = Scale::from_quarters(q);
+            // A picture laid over each paint (as the platform lays the program pictures), half see-through.
+            let area = Rect::new(s.at(100), s.at(4), s.len(32), s.len(32));
+            let lay_over = |shown: &mut Shown| {
+                let fb = shown.over(area);
+                for y in area.y..area.bottom() {
+                    for x in area.x..area.right() {
+                        fb.over_premultiplied(x, y, 0x8040_2010);
+                    }
+                }
+                shown.picture().clone()
+            };
+            LAST.with(|l| *l.borrow_mut() = None);
+            let first_glass = glass(1);
+            let mut second_glass = first_glass.clone();
+            for y in 0..40 {
+                for x in 150..190 {
+                    second_glass.set(x, y, second_glass.get(x, y) ^ 0x0033_CC77);
+                }
+            }
+            let made = whole_pictures_made();
+            upscale_shown(record(first_glass), s, Letters::Smooth, lay_over);
+            assert_eq!(whole_pictures_made(), made + 1, "the first paint makes the picture");
+            let second = upscale_shown(record(second_glass.clone()), s, Letters::Smooth, lay_over);
+            assert_eq!(whole_pictures_made(), made + 1, "size {s}: the second paint makes no new picture");
+            // The same paint from nothing: the whole drawing, the picture over it once.
+            LAST.with(|l| *l.borrow_mut() = None);
+            let whole = upscale_shown(record(second_glass), s, Letters::Smooth, lay_over);
+            assert!(second == whole, "size {s}: the paint drawn again differs from the whole drawing");
         }
     }
 

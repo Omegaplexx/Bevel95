@@ -5435,27 +5435,43 @@ fn paint_bar(bar: HWND) {
         }
         let present = perf::timer(Metric::BarPresent);
         let upscale_time = perf::timer(Metric::BarUpscale);
-        let mut screen = if upscaled {
-            bevel_core::xp4::upscale(&fb, &ops, bar_scale)
-        } else if let Some(rec) = &seven_record {
+        if let Some(rec) = seven_record {
+            // The 7 bar drawn from its masters (2026-12-15) is kept between paints and handed out
+            // without a copy (the review of 2026-12-16): the live pictures are laid over it through
+            // `Shown::over`, which puts back what lay there before the next paint.
             use bevel_core::seven4::bar::Letters;
-            bevel_core::seven4::bar::upscale(rec, bar_scale, if app.seven_smooth_letters { Letters::Smooth } else { Letters::Original })
-        } else if let Some(rec) = &vista_record {
-            bevel_core::vista4::bar::upscale(rec, bar_scale, app.vista_letters())
+            let letters = if app.seven_smooth_letters { Letters::Smooth } else { Letters::Original };
+            bevel_core::seven4::bar::upscale_shown(rec, bar_scale, letters, |shown| {
+                drop(upscale_time);
+                if final_scale == bar_scale {
+                    for (r, icon) in &finals {
+                        paint::draw_final_icon(shown.over(bar_scale.rect(*r)), bar_scale, *r, icon);
+                    }
+                }
+                let blit_time = perf::timer(Metric::BarBlit);
+                blit(hdc, shown.picture(), width);
+                drop(blit_time);
+            });
         } else {
-            bar_scale.enlarge(&fb)
-        };
-        drop(upscale_time);
-        // XP's and 7's live pictures at their final size over the enlarged bar (the owner,
-        // 2026-11-25: a deliberate exception to "paint at 1x and enlarge").
-        if final_scale == bar_scale {
-            for (r, icon) in &finals {
-                paint::draw_final_icon(&mut screen, bar_scale, *r, icon);
+            let mut screen = if upscaled {
+                bevel_core::xp4::upscale(&fb, &ops, bar_scale)
+            } else if let Some(rec) = &vista_record {
+                bevel_core::vista4::bar::upscale(rec, bar_scale, app.vista_letters())
+            } else {
+                bar_scale.enlarge(&fb)
+            };
+            drop(upscale_time);
+            // XP's and 7's live pictures at their final size over the enlarged bar (the owner,
+            // 2026-11-25: a deliberate exception to "paint at 1x and enlarge").
+            if final_scale == bar_scale {
+                for (r, icon) in &finals {
+                    paint::draw_final_icon(&mut screen, bar_scale, *r, icon);
+                }
             }
+            let blit_time = perf::timer(Metric::BarBlit);
+            blit(hdc, &screen, width);
+            drop(blit_time);
         }
-        let blit_time = perf::timer(Metric::BarBlit);
-        blit(hdc, &screen, width);
-        drop(blit_time);
         drop(present);
         // Where the icons and the well are on the screen: for programs that ask where their
         // icon is, and for the stand-in windows (only moved when that changed).
