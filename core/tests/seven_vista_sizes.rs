@@ -305,3 +305,62 @@ fn a_wifi_name_leaves_connected_alone() {
         assert!(named.pixels != base.pixels, "at {s}: the name is drawn");
     }
 }
+
+/// Point 9 of the review: a window drawn from the masters is as large as `Scale::len` makes it, and
+/// its outer edge is drawn to its last column and row at every quarter size from 1.25 to 8 (between
+/// whole numbers `Scale::at` of its 1x width can be a pixel short): the popup menus (7's and Vista's),
+/// the stacks' lists, the tooltips (their coverage), the Basic box of hidden icons, Jump List,
+/// volume and network flyouts (their one-pixel frame), and both Start menus (no see-through column
+/// or row at their right and bottom edges).
+#[test]
+fn windows_drawn_from_the_masters_reach_their_last_pixel() {
+    use bevel_core::seven::volume;
+    use bevel_core::seven4::{self, bar::Letters};
+    let corners = |fb: &Framebuffer| (fb.get(0, 0), fb.get(fb.width - 1, fb.height - 1));
+    let mut list = Menu::new(vec![bevel_core::paint::MenuEntry::item("Window one", None), bevel_core::paint::MenuEntry::item("Window two", None)]);
+    list.seven_dpi = Some(Dpi::P100);
+    for q in 5..=32 {
+        let s = Scale::from_quarters(q);
+        for style in [BarStyle::Seven, BarStyle::Vista] {
+            let m = own_menu(style);
+            let l = popup::layout(&m, Dpi::P100);
+            let fb = seven4::popup::upscale_popup(&m, &l, Dpi::P100, s, Letters::Smooth);
+            assert_eq!((fb.width, fb.height), (s.len(l.width), s.len(l.height)));
+            let (a, b) = corners(&fb);
+            assert_eq!(a, b, "{style:?} popup at {s}");
+            list.vista = style == BarStyle::Vista;
+            let ll = popup::list_layout(&list, Dpi::P100);
+            let fb = seven4::popup::upscale_list(&list, &ll, Dpi::P100, s, Letters::Smooth, &[]);
+            let (a, b) = corners(&fb);
+            assert_eq!(a, b, "{style:?} list at {s}");
+        }
+        for (shares, w, h) in [
+            (seven4::popup::tip("A tooltip", (80, 21), Dpi::P100, s, Letters::Smooth).1, 80, 21),
+            (seven4::popup::vista_tip("A tooltip", (80, 21), s, Letters::Smooth).1, 80, 21),
+        ] {
+            let (fw, fh) = (s.len(w), s.len(h));
+            let at = |x: i32, y: i32| shares[(y * fw + x) as usize];
+            assert_eq!((at(0, fh / 2), at(fw / 2, 0)), (at(fw - 1, fh / 2), at(fw / 2, fh - 1)), "tooltip's edges at {s}");
+        }
+        let bx = overflow::layout(Dpi::P100, 2, false);
+        let (a, b) = corners(&seven4::flyout::tray_box(&bx, s, Letters::Smooth, &[], &[], None).0);
+        assert_eq!(a, b, "Basic's box at {s}");
+        let jl = jump::layout(Dpi::P100, &["Notepad", jump::PIN], 1);
+        let (a, b) = corners(&seven4::flyout::jump(&jl, s, Letters::Smooth, &[(None, "Notepad".into()), (None, jump::PIN.into())], None, false, None).0);
+        assert_eq!(a, b, "Basic's Jump List at {s}");
+        let vl = volume::layout(Dpi::P100, 1);
+        let (a, b) = corners(&seven4::volume::paint(&vl, &volume::State::default(), s, Letters::Smooth, None).0);
+        assert_eq!(a, b, "Basic's volume flyout at {s}");
+        let nl = network::layout(Dpi::P100, 1, 1, None, 490);
+        let (a, b) = corners(&seven4::network::paint(&nl, &[], &[], &network::State::default(), s, Letters::Smooth, None).0);
+        assert_eq!(a, b, "Basic's network flyout at {s}");
+        // (the Start menus up to 3: each drawing above takes seconds in a debug build)
+        for vista in [false, true].into_iter().filter(|_| q <= 12) {
+            let m = if vista { seven_start::vista_menu("User", &[], 900, false) } else { seven_start::menu("User", &[], 900, Dpi::P100) };
+            let (one, _, shares) = start_menu_at(&m, s);
+            let (w, h) = (s.len(one.width), s.len(one.height));
+            let at = |x: i32, y: i32| shares[(y * w + x) as usize];
+            assert!(at(w - 1, h / 2) > 0 && at(w / 2, h - 1) > 0, "vista {vista}: the Start menu's last column and row at {s}");
+        }
+    }
+}

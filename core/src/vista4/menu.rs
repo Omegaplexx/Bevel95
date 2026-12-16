@@ -23,8 +23,8 @@ use crate::seven::menu::{self as sm, Hot, MenuLayout, RightEntry, SevenMenu};
 use crate::seven4::Margins;
 use crate::seven4::bar::Letters;
 use crate::seven4::menu::{
-    ALL_ARROW, BACK_ARROW, Limit, Master, SEARCH_BOX, fb_icon, fill, letters_within, master, paint_list, picture, put,
-    search_focus,
+    ALL_ARROW, BACK_ARROW, Limit, Master, SEARCH_BOX, fb_icon, fill, fill_to, letters_within, master, paint_list, picture, put,
+    put_to, search_focus,
 };
 use crate::vista_start as vs;
 
@@ -104,13 +104,13 @@ pub fn upscale(
     let mh = menu.height;
     let band_top = mh - vs::BAND_H;
     let all_top = band_top - vs::ALL_H;
-    // The body.
-    put(&mut fb, LEFT, 0, (13, 6, 13, 0), Rect::new(0, 0, vs::LEFT_W, all_top), scale, full);
-    put(&mut fb, ALL, 0, (13, 6, 4, 18), Rect::new(0, all_top, vs::LEFT_W, vs::ALL_H), scale, full);
-    fill(&mut fb, Rect::new(0, band_top, vs::LEFT_W, vs::BAND_H), scale, 0xFF00_0000, full);
+    // The body (its pieces at the window's right and bottom edges reaching the canvas's: `put_to`).
+    put_to(&mut fb, LEFT, 0, (13, 6, 13, 0), Rect::new(0, 0, vs::LEFT_W, all_top), scale, full, size);
+    put_to(&mut fb, ALL, 0, (13, 6, 4, 18), Rect::new(0, all_top, vs::LEFT_W, vs::ALL_H), scale, full, size);
+    fill_to(&mut fb, Rect::new(0, band_top, vs::LEFT_W, vs::BAND_H), scale, 0xFF00_0000, full, size);
     fill(&mut fb, Rect::new(1, band_top, 1, vs::BAND_H - 1), scale, vs::BAND_LINE, full);
     fill(&mut fb, Rect::new(1, mh - 2, vs::LEFT_W - 1, 1), scale, vs::BAND_LINE, full);
-    put(&mut fb, RIGHT, 0, (0, 7, 7, 2), Rect::new(vs::LEFT_W, 0, vs::RIGHT_W, mh), scale, full);
+    put_to(&mut fb, RIGHT, 0, (0, 7, 7, 2), Rect::new(vs::LEFT_W, 0, vs::RIGHT_W, mh), scale, full, size);
     if let Some(list) = &menu.list {
         paint_list(&mut fb, menu, list, l, scale, how, HOT, true);
     }

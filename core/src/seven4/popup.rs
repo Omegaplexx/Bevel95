@@ -22,7 +22,7 @@
 use std::cell::RefCell;
 
 use super::bar::Letters;
-use super::menu::{Limit, Master, fill, letters_fit, letters_within, master, picture, put};
+use super::menu::{Limit, Master, fill, letters_fit, letters_within, master, picture, put, put_to};
 use crate::art::Look;
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::paint::{EntryKind, Mark, Menu, MenuGlyph, MenuLayout};
@@ -119,7 +119,9 @@ pub fn upscale_popup(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: L
     let (w, h) = (l.width, l.height);
     let mut fb = Framebuffer::new(scale.len(w), scale.len(h), 0);
     let clip = Rect::new(0, 0, fb.width, fb.height);
-    put(&mut fb, BORDER, 0, (1, 1, 1, 1), Rect::new(0, 0, w, h), scale, clip);
+    // (the border over the whole window, to the canvas's last pixel: `put_to`; an outside review of
+    // 2026-12-16 found it ending a pixel short in black at 1.25 and 1.75)
+    put_to(&mut fb, BORDER, 0, (1, 1, 1, 1), Rect::new(0, 0, w, h), scale, clip, (w, h));
     let inner = Rect::new(g.border, g.border, w - 2 * g.border, h - 2 * g.border);
     put(&mut fb, FACE, 0, ZERO, inner, scale, clip);
     put(&mut fb, GUTTER, 0, (0, 2, 0, 0), Rect::new(g.border, g.border, g.gutter, inner.h), scale, clip);
@@ -203,7 +205,7 @@ pub fn upscale_list(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: Le
     let font = dpi.letters(false);
     let mut fb = Framebuffer::new(scale.len(l.width), scale.len(l.height), 0);
     let clip = Rect::new(0, 0, fb.width, fb.height);
-    put(&mut fb, LIST_FACE, 0, (2, 2, 2, 2), Rect::new(0, 0, l.width, l.height), scale, clip);
+    put_to(&mut fb, LIST_FACE, 0, (2, 2, 2, 2), Rect::new(0, 0, l.width, l.height), scale, clip, (l.width, l.height));
     for (i, (e, r)) in menu.entries.iter().zip(&l.rects).enumerate() {
         if menu.hover == Some(i) {
             put(&mut fb, LIST_HOT, 3, (3, 3, 3, 6), *r, scale, clip);
@@ -234,7 +236,7 @@ fn upscale_vista_list(menu: &Menu, l: &MenuLayout, scale: Scale, how: Letters, b
     let font = dpi.letters(false);
     let mut fb = Framebuffer::new(scale.len(l.width), scale.len(l.height), 0);
     let clip = Rect::new(0, 0, fb.width, fb.height);
-    put(&mut fb, V_LIST_FACE, 0, (2, 3, 2, 3), Rect::new(0, 0, l.width, l.height), scale, clip);
+    put_to(&mut fb, V_LIST_FACE, 0, (2, 3, 2, 3), Rect::new(0, 0, l.width, l.height), scale, clip, (l.width, l.height));
     for (i, (e, r)) in menu.entries.iter().zip(&l.rects).enumerate() {
         if menu.hover == Some(i) {
             put(&mut fb, V_LIST_HOT, 1, (1, 2, 1, 1), Rect::new(r.x + 2, r.y + 1, r.w - 4, r.h - 1), scale, clip);
@@ -271,7 +273,7 @@ fn tip_of(master: Master, text: &str, size: (i32, i32), dpi: Dpi, scale: Scale, 
     let font = dpi.letters(false);
     let mut fb = Framebuffer::new(scale.len(w), scale.len(h), 0);
     let clip = Rect::new(0, 0, fb.width, fb.height);
-    put(&mut fb, master, 0, (4, 4, 4, 4), Rect::new(0, 0, w, h), scale, clip);
+    put_to(&mut fb, master, 0, (4, 4, 4, 4), Rect::new(0, 0, w, h), scale, clip, (w, h));
     let x = 6;
     // (the box hugs its text: Windows 7's own letters kept within the 1x line times the size)
     letters_fit(&mut fb, scale, how, font, dpi.segoe_px(), false, (x, sp::text_top(font, 0, h, 0)), text, sp::TIP_TEXT, false, clip, true);

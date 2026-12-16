@@ -90,11 +90,15 @@ pub(super) fn paint_band(fb: &mut Framebuffer, band: Rect, scale: Scale) {
     }
 }
 
-/// A one-coloured 1x frame a pixel wide round `r`, each line a pixel times the size.
+/// A one-coloured 1x frame a pixel wide round the whole window `r` (its 1x rectangle from 0, 0),
+/// each line a pixel times the size, the right and bottom ones on the canvas's last pixels
+/// (`menu::fill_to`: an outside review of 2026-12-16 found Basic's box ending in white at 1.5 and
+/// 1.75).
 pub(super) fn frame_line(fb: &mut Framebuffer, r: Rect, scale: Scale, color: u32) {
     let clip = Rect::new(0, 0, fb.width, fb.height);
+    let whole1 = (r.right(), r.bottom());
     for e in [Rect::new(r.x, r.y, r.w, 1), Rect::new(r.x, r.bottom() - 1, r.w, 1), Rect::new(r.x, r.y, 1, r.h), Rect::new(r.right() - 1, r.y, 1, r.h)] {
-        fill(fb, e, scale, color, clip);
+        super::menu::fill_to(fb, e, scale, color, clip, whole1);
     }
 }
 

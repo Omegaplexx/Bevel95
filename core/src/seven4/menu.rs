@@ -207,6 +207,60 @@ pub(crate) fn put(fb: &mut Framebuffer, m: Master, frame: i32, m1: Margins, r: R
     lay(fb, &pic, x, y, clip);
 }
 
+/// The edges of a span of a window's picture (`snapped_edges`'s) that ends at the window's own 1x
+/// edge (`end1 == whole1`) moved to end on the canvas's last pixel (`canvas`: the window as large as
+/// `Scale::len` makes it): `Scale::at` of the 1x width can be a pixel short of it between whole
+/// numbers (137 at 1.25: 171 against 172), and that last column or row was left as the canvas began
+/// (black, white or see-through: an outside review of 2026-12-16). The last slice keeps its width,
+/// the middle takes the pixel.
+pub(crate) fn reach(mut e: [i32; 4], end1: i32, whole1: i32, canvas: i32) -> [i32; 4] {
+    let d = canvas - e[3];
+    if end1 == whole1 && d > 0 {
+        e[2] += d;
+        e[3] += d;
+    }
+    e
+}
+
+/// `put` for a part of a window's picture whose window is `whole1` (1x width and height) and as
+/// large as the canvas: a part reaching the window's right or bottom edge reaches the canvas's
+/// (`reach`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn put_to(fb: &mut Framebuffer, m: Master, frame: i32, m1: Margins, r: Rect, scale: Scale, clip: Rect, whole1: (i32, i32)) {
+    if r.w <= 0 || r.h <= 0 {
+        return;
+    }
+    let (x, y, pic) = framed_to(m, frame, m1, r, scale, whole1, (fb.width, fb.height));
+    lay(fb, &pic, x, y, clip);
+}
+
+/// `framed` with its right and bottom edges `reach`ing a canvas `canvas` for a window `whole1`.
+pub(crate) fn framed_to(m: Master, frame: i32, m1: Margins, r: Rect, scale: Scale, whole1: (i32, i32), canvas: (i32, i32)) -> (i32, i32, Rc<Pm>) {
+    let xs = reach(snapped_edges(scale, r.x, r.w, m1.0, m1.1), r.right(), whole1.0, canvas.0);
+    let ys = reach(snapped_edges(scale, r.y, r.h, m1.2, m1.3), r.bottom(), whole1.1, canvas.1);
+    let pic = STORE.with(|s| {
+        s.borrow_mut().get((m.key, frame, widths(xs), widths(ys)), || {
+            nine_slice_px(m.pic.bytes(), m.w, Rect::new(0, frame * m.h, m.w, m.h), (4 * m1.0, 4 * m1.1, 4 * m1.2, 4 * m1.3), xs, ys)
+        })
+    });
+    (xs[0], ys[0], pic)
+}
+
+/// `fill` for a part of a window's picture (`put_to`'s rule: reaching the window's right or bottom
+/// edge, it reaches the canvas's).
+pub(crate) fn fill_to(fb: &mut Framebuffer, r: Rect, scale: Scale, color: u32, clip: Rect, whole1: (i32, i32)) {
+    if r.w <= 0 || r.h <= 0 {
+        return;
+    }
+    let xs = reach(snapped_edges(scale, r.x, r.w, 0, 0), r.right(), whole1.0, fb.width);
+    let ys = reach(snapped_edges(scale, r.y, r.h, 0, 0), r.bottom(), whole1.1, fb.height);
+    for y in ys[0].max(clip.y).max(0)..ys[3].min(clip.bottom()).min(fb.height) {
+        for x in xs[0].max(clip.x).max(0)..xs[3].min(clip.right()).min(fb.width) {
+            fb.pixels[(y * fb.width + x) as usize] = color;
+        }
+    }
+}
+
 /// A one-coloured 1x rectangle `r` (a line of the search's headers, the caret) at the size.
 pub(crate) fn fill(fb: &mut Framebuffer, r: Rect, scale: Scale, color: u32, clip: Rect) {
     if r.w <= 0 || r.h <= 0 {
@@ -317,15 +371,17 @@ fn base(menu: &SevenMenu, l: &MenuLayout, scale: Scale, (w, h): (i32, i32), glas
     let mut fb = Framebuffer::new(w, h, 0);
     let mut cover = vec![0u8; (w * h).max(0) as usize];
     let full = Rect::new(0, 0, w, h);
+    // (the window's 1x size: the body's pieces at its right and bottom edges reach the canvas's)
+    let whole1 = (scale.old_fit(w), scale.old_fit(h));
     for (mat, mask, m1, r) in body(menu, l) {
         if r.w <= 0 || r.h <= 0 {
             continue;
         }
-        let (x, y, pic) = framed(mat, 0, m1, r, scale);
+        let (x, y, pic) = framed_to(mat, 0, m1, r, scale, whole1, (w, h));
         lay(&mut fb, &pic, x, y, full);
         // The coverage: the mask's alpha, else wherever the material is.
         let (mx, my, m) = match mask {
-            Some(mm) => framed(mm, 0, m1, r, scale),
+            Some(mm) => framed_to(mm, 0, m1, r, scale, whole1, (w, h)),
             None => (x, y, pic),
         };
         for yy in my.max(0)..(my + m.h).min(h) {
