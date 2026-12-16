@@ -118,9 +118,14 @@ fn a_click_in_the_box_is_found() {
         assert!(!seven_start::on_search_box(&s, clear.x + 7, clear.y + 7), "the clear button");
         assert!(seven_start::on_search_box(&s, b.x + 5, b.y + b.h / 2));
     }
+    // Vista's box too since 2026-12-16 (it searches in the menu), not its clear cross while searching.
     let vista = seven_start::vista_menu("User", &[], 900, false);
     let b = search_box(&vista);
-    assert!(!seven_start::on_search_box(&vista, b.x + 5, b.y + b.h / 2));
+    assert!(seven_start::on_search_box(&vista, b.x + 5, b.y + b.h / 2));
+    let mut s = vista.clone();
+    seven_start::set_search(&mut s, Some(Search { text: "ab".into(), ..Search::default() }));
+    let clear = seven_start::search_layout(&s).unwrap().clear;
+    assert!(!seven_start::on_search_box(&s, clear.x + 7, clear.y + 7), "Vista's clear cross");
 }
 
 /// As the menu opens the caret stands at the empty box's start, before the hint (6 in from the
@@ -238,24 +243,45 @@ fn the_caret_follows_the_text() {
     assert!(long[2..].starts_with(shown) && font.measure(shown) <= 150 && shown.len() > 10);
 }
 
-/// Vista's box keeps no caret of its own (its box opens Quick Search): nothing to set, nothing drawn;
-/// and only Windows 7's Start menu has a caret that blinks (no other menu runs its timer).
+/// Since 2026-12-16 Vista's box has its caret too (it searches in the menu): set, blinking, drawn at
+/// the empty box's start (7 in from its ring: its text's rule); only 7's and Vista's Start menus
+/// have a caret that blinks (no other menu runs its timer).
 #[test]
-fn only_sevens_start_menu_blinks() {
+fn only_the_start_menus_blink() {
     let mut vista = seven_start::vista_menu("User", &[], 900, false);
-    assert!(!seven_start::caret_blinks(&vista));
-    let before = vista.seven_caret;
+    assert!(seven_start::caret_blinks(&vista));
     seven_start::set_caret(&mut vista, 0);
-    seven_start::blink(&mut vista);
-    assert_eq!(vista.seven_caret, before);
-    vista.seven_caret.shown = true;
+    assert!(vista.seven_caret.shown);
     let (one, _) = drawn_vista(&vista);
     let mut off = vista.clone();
-    off.seven_caret.shown = false;
+    seven_start::blink(&mut off);
+    assert!(!off.seven_caret.shown);
     let (one_off, _) = drawn_vista(&off);
-    assert!(one.pixels == one_off.pixels, "Vista: no caret drawn");
+    let b = search_box(&vista);
+    assert_eq!(first_difference(&one, &one_off, b), Some(b.x + 1 + search::TEXT_IN), "Vista: the caret drawn at its box's start");
     assert!(seven_start::caret_blinks(&seven(true)) && seven_start::caret_blinks(&seven(false)));
-    assert!(!seven_start::caret_blinks(&Menu::default()), "a menu that is no Start menu of 7");
+    assert!(!seven_start::caret_blinks(&Menu::default()), "a menu that is no Start menu");
+}
+
+/// Vista's Start menu searches in itself (2026-12-16): typed text replaces the programs with the
+/// results in the left pane, "See all results" and "Search the Internet" at its foot, the first
+/// result chosen; the right column stays.
+#[test]
+fn vistas_menu_searches_in_itself() {
+    use bevel_core::seven::search::{Group, Hit, Kind, Spot};
+    let mut vista = seven_start::vista_menu("User", &[("Paint".into(), None)], 900, false);
+    let hits = vec![Hit { name: "Notepad".into(), icon: None, target: "notepad".into() }];
+    seven_start::set_search(&mut vista, Some(Search { text: "no".into(), groups: vec![Group { kind: Kind::Programs, total: 1, hits }], pointer: false }));
+    let l = seven_start::search_layout(&vista).unwrap();
+    let spots: Vec<Spot> = l.spots.iter().map(|(s, _)| *s).collect();
+    assert_eq!(spots, [Spot::Header(0), Spot::Row(0, 0), Spot::More, Spot::Internet]);
+    assert_eq!(vista.hover, Some(1), "the first result chosen");
+    assert_eq!(seven_start::item_at(&vista, 1), Some(seven_start::Item::Result(1)));
+    for (_, r) in &l.spots {
+        assert!(r.right() <= bevel_core::vista_start::LEFT_W, "in the left pane: {r:?}");
+    }
+    let (one, _) = drawn_vista(&vista);
+    assert_eq!(one.width, bevel_core::vista_start::W);
 }
 
 fn drawn_vista(m: &Menu) -> (Framebuffer, ()) {

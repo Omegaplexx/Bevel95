@@ -2537,7 +2537,8 @@ fn vista_column_key(vk: u16, hover: Option<usize>) -> Option<usize> {
 
 /// Whether `level` is the open 7 Start menu (the root).
 fn seven_root(level: usize) -> bool {
-    level == 0 && with_app(|app| app.menus.first().is_some_and(|p| matches!(p.kind, Kind::SevenStart(..)) && !p.menu.seven.is_some_and(|s| s.vista))).unwrap_or(false)
+    // (Vista's too since 2026-12-16: its box searches in the menu as 7's)
+    level == 0 && with_app(|app| app.menus.first().is_some_and(|p| matches!(p.kind, Kind::SevenStart(..)))).unwrap_or(false)
 }
 
 /// The text the 7 Start menu at `level` searches for (`None`: it is not searching).
@@ -2849,6 +2850,9 @@ fn seven_search_choose(level: usize, i: usize) {
     crate::start_search::cancel();
     let target = match spot {
         Spot::More => crate::start_search::search_window(&search.text, None),
+        // Vista's "Search the Internet": the person's browser with the search Bevel95's Internet
+        // Explorer uses (`web::nav::search_address`).
+        Spot::Internet => bevel_core::web::nav::search_address(&search.text),
         Spot::Header(g) => crate::start_search::search_window(&search.text, Some(search.groups[g].kind)),
         Spot::Row(g, j) => {
             let (kind, hit) = (search.groups[g].kind, &search.groups[g].hits[j]);
@@ -3401,6 +3405,11 @@ fn vista_sharp(app: &crate::bar::App, style: MenuStyle) -> bool {
 fn vista_drawn_from_masters(app: &mut crate::bar::App, i: usize, scale: Scale) -> Option<(Rect, Framebuffer, Vec<u8>)> {
     use bevel_core::vista4::menu;
     let popup = &app.menus[i];
+    // While it searches (2026-12-16) the exact way stands in: the search view has no masters of its
+    // own yet (the 100% picture enlarged, Vista's own pixels).
+    if popup.menu.seven_search.is_some() {
+        return None;
+    }
     let mut fb = Framebuffer::new(popup.layout.width, popup.layout.height, 0);
     let ((), rec) = menu::record(|| paint::paint_menu(&mut fb, app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
     let rec = rec?;
@@ -3614,11 +3623,8 @@ pub unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
         }
         WM_CHAR => {
             if let Some(ch) = char::from_u32(wparam as u32).filter(|c| !c.is_control()) {
-                // Vista's Start menu: typing goes to its search box (Quick Search); 7's searches
-                // in the menu itself.
-                if vista_root_deepest() {
-                    crate::bar::open_find_typed(ch);
-                } else if !seven_search_char(ch) {
+                // 7's and (since 2026-12-16) Vista's Start menus search in the menu itself.
+                if !seven_search_char(ch) {
                     access_key(ch);
                 }
             }
@@ -3641,9 +3647,9 @@ mod tests {
     use super::*;
 
     /// The idle rule of the search box's caret (2026-12-16): its timer keeps going only on the open
-    /// 7 Start menu's own window. Closed (no menu open), another menu's window in front of it at the
-    /// root, Vista's Start menu or any other menu: the tick stops the timer (and a closed menu's
-    /// window, destroyed, takes its timer with it).
+    /// 7 or Vista Start menu's own window. Closed (no menu open), another menu's window in front of it
+    /// at the root, or any other menu: the tick stops the timer (and a closed menu's window,
+    /// destroyed, takes its timer with it).
     #[test]
     fn the_caret_blinks_only_while_sevens_start_menu_is_open() {
         let (mine, other) = (1usize as HWND, 2usize as HWND);
@@ -3652,7 +3658,8 @@ mod tests {
         assert!(caret_keeps_blinking(Some((mine, &seven)), mine), "open: it blinks");
         assert!(!caret_keeps_blinking(None, mine), "closed: the timer stops");
         assert!(!caret_keeps_blinking(Some((other, &seven)), mine), "another Start menu opened since");
-        assert!(!caret_keeps_blinking(Some((mine, &vista)), mine), "Vista's box has no caret of its own");
+        // (since 2026-12-16 Vista's box searches in the menu and has its caret)
+        assert!(caret_keeps_blinking(Some((mine, &vista)), mine), "Vista's box blinks too");
         assert!(!caret_keeps_blinking(Some((mine, &Menu::default())), mine), "no Start menu of 7");
     }
 

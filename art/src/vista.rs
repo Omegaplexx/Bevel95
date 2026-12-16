@@ -102,6 +102,14 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // 61x9 (opaque, over the box's white): the hint "Start Search", Vista's Segoe UI italic in
     // 575757, which differs from the stored italic (Windows 7's).
     vista("vista/sm-search-hint", include_bytes!("../assets/vista/sm-search-hint.rgba")),
+    // The search view (2026-12-16, `core::vista_start::paint_search`): the result chosen by the keys,
+    // 7x74 premultiplied (Vista's aero.msstyles picture 565, Explorer::ListView part 1 state 3 and
+    // StartMenu::ListView part 1 state 5: Vista's own, not Windows 7's 601); cuts from the capture
+    // `vista-sm-search-typed` (opaque, over white): the box's clear cross 15x15 where the
+    // magnifier stood, and "See all results"' magnifier 16x16.
+    vista("vista/sm-search-selected-565-pm", include_bytes!("../assets/vista/sm-search-selected-565-pm.rgba")),
+    vista("vista/sm-search-clear", include_bytes!("../assets/vista/sm-search-clear.rgba")),
+    vista("vista/sm-search-more", include_bytes!("../assets/vista/sm-search-more.rgba")),
     // The bold words Vista drew in Segoe UI bold 9 pt with ClearType, which Bevel95 does not store as
     // letters: "All Programs" (71x12) and "Back" (28x9), each pixel's red, green and blue coverage
     // level (0..=6) as read off the captures' white, drawn over any background by the stored blend.

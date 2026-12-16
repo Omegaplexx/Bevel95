@@ -998,6 +998,8 @@ fn searching(fb: &mut Framebuffer, menu: &SevenMenu, search: &ss::Search, l: &Me
                 let top = sm::capitals(font).0;
                 letters(fb, scale, how, font, px1, false, (r.x + MORE_TEXT_X, r.y + MORE_CAPS - top), ss::MORE, ss::MORE_TEXT, false, clip);
             }
+            // (Vista's only: never laid out for 7)
+            ss::Spot::Internet => {}
         }
     }
     search_box(fb, menu, l, scale, false, clip);

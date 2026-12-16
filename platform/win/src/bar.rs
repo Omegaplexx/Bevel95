@@ -3346,13 +3346,6 @@ pub fn seven_start_action(item: bevel_core::seven_start::Item) {
     }
 }
 
-/// Vista's Start menu took a typed character (2026-12-09): the search box's job, Quick Search
-/// opens with it typed (the 7 style's search box opens Quick Search too).
-pub fn open_find_typed(ch: char) {
-    open_find();
-    crate::find_window::type_char(ch);
-}
-
 /// The place an entry of XP's Start menu opens (a folder, Windows' own window, the Help page):
 /// started by the menu as the classic entries' folders are, while its vanished window still
 /// holds the focus, so the new window may come to the front (the review of brief 112,

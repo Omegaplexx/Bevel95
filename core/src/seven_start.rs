@@ -335,8 +335,7 @@ fn seven_of(menu: &Menu) -> SevenMenu {
         arrow_entry,
         search_hint: if vista { "Start Search".into() } else { SevenMenu::default().search_hint },
         search: menu.seven_search.as_deref().cloned(),
-        // (Vista's box opens Quick Search: it never shows a caret of its own)
-        caret: search::Caret { shown: menu.seven_caret.shown && !vista, ..menu.seven_caret },
+        caret: menu.seven_caret,
         ..SevenMenu::default()
     }
 }
@@ -486,6 +485,9 @@ pub fn live_icon_boxes(menu: &Menu) -> Vec<(usize, Rect)> {
 pub fn search_layout(menu: &Menu) -> Option<search::Layout> {
     let search = menu.seven_search.as_ref()?;
     let seven = seven_of(menu);
+    if seven.vista {
+        return Some(crate::vista_start::search_layout(seven.height, search));
+    }
     let g = sm::layout(&seven, seven.height).geo;
     Some(search::layout(&g, seven.height + g.top, search))
 }
@@ -539,11 +541,11 @@ pub fn box_text(menu: &Menu) -> &str {
     menu.seven_search.as_deref().map_or("", |s| s.text.as_str())
 }
 
-/// Whether the menu's search box keeps a blinking caret: Windows 7's Start menu (not Vista's, whose
-/// box opens Quick Search). Its blink runs only while such a menu is open (the platform's timer is
-/// its window's and goes with it).
+/// Whether the menu's search box keeps a blinking caret: Windows 7's Start menu and, since
+/// 2026-12-16, Vista's (its box searches in the menu as 7's). Its blink runs only while such a menu is
+/// open (the platform's timer is its window's and goes with it).
 pub fn caret_blinks(menu: &Menu) -> bool {
-    menu.seven.is_some_and(|s| !s.vista)
+    menu.seven.is_some()
 }
 
 /// The caret goes to character `at` of the box's text (at most its end) and shows afresh, as an
@@ -593,11 +595,11 @@ pub fn caret_at(menu: &Menu, x: i32, scale: crate::scale::Scale, sharp: Option<c
 
 /// The box's caret places at 1x: the first character shown, and the 1x column of every place.
 pub(crate) fn box_places_1x(seven: &SevenMenu, l: &sm::MenuLayout) -> (usize, Vec<i32>) {
-    let b = l.search_box;
+    let b = if seven.vista { crate::vista_start::text_box(l.search_box) } else { l.search_box };
     match &seven.search {
         Some(s) => {
             let g = &l.geo;
-            let results = search::layout(g, seven.height + g.top, s);
+            let results = if seven.vista { crate::vista_start::search_layout(seven.height, s) } else { search::layout(g, seven.height + g.top, s) };
             let (first, shown, x) = search::box_line(g, b, &s.text, seven.caret.at, &results);
             (first, search::stops(g.dpi.letters(false), x, shown))
         }

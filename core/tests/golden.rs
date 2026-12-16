@@ -3771,6 +3771,14 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
     let vsection = "Windows Vista (bar style)";
     scenes.push(Scene { section: vsection, name: "vista-bar-1".into(), caption: "Vista bar at size 1 as painted today (made-up names): Quick Launch with Show desktop under the pointer, a button in front, a group of two, a flashing one, two notification icons behind the arrow, the clock; the orb's rows above the bar (its own window) over a made-up backdrop", image: vista_bar_scene(4, None, false) });
     scenes.push(Scene { section: vsection, name: "vista-start-menu-1".into(), caption: "Vista's Start menu at size 1 as painted today over a made-up backdrop (made-up names; the user \"User\"; Documents under the pointer)", image: vista_menu_scene(4) });
+    for (q, label) in [(4, "1"), (8, "2")] {
+        scenes.push(Scene {
+            section: vsection,
+            name: format!("vista-search-{label}"),
+            caption: "Vista's Start menu searching in itself (2026-12-16): \"n\" typed, the caret after it, the results in the left pane (Programs, made-up names, the first chosen by the keys: Vista's own 565), \"See all results\" and \"Search the Internet\", Vista's cross in the box; at 2 its 100% picture enlarged (the search view has no masters yet)",
+            image: vista_search_scene(q),
+        });
+    }
     scenes.push(Scene { section: vsection, name: "vista-popup-1".into(), caption: "Vista's popup menu at size 1 as painted today: the bar's right-click menu with a made-up check, a grayed entry, an entry under the pointer", image: vista_popup_scene(4) });
     scenes.push(Scene { section: vsection, name: "vista-tooltip-1".into(), caption: "Vista's tooltip at size 1 as painted today over a made-up two-coloured backdrop", image: vista_tooltip_scene(4) });
     for (q, label) in [(6, "1-5"), (8, "2"), (16, "4")] {
@@ -4395,6 +4403,41 @@ fn vista_menu_scene(quarters: i32) -> Framebuffer {
         }
     }
     out
+}
+
+/// Vista's Start menu searching for "n" at Bevel95's size `quarters` (above 1 its 100% picture
+/// enlarged, as the platform shows it while it searches), over the made-up backdrop.
+fn vista_search_scene(quarters: i32) -> Framebuffer {
+    use bevel_core::seven::search::{Group, Hit, Kind, Search};
+    let theme = &bevel_core::theme::WINVISTA;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    let scale = Scale::from_quarters(quarters);
+    let mut menu = bevel_core::seven_start::vista_menu("User", &[], 569, false);
+    let hit = |n: &str, a| Hit { name: n.into(), icon: Some(icon(a, 1)), target: format!("C:\\{n}.lnk") };
+    let hits = vec![hit("Notes", &DOCUMENT), hit("Network Mail", &MAIL), hit("Number Pad", &COMPUTER)];
+    let search = Search { text: "n".into(), groups: vec![Group { kind: Kind::Programs, total: 3, hits }], pointer: false };
+    bevel_core::seven_start::set_search(&mut menu, Some(search));
+    let layout = bevel_core::seven_start::layout(&menu);
+    let (w1, h1) = (layout.width, layout.height);
+    let paint_on = |back: u32| {
+        let mut fb = Framebuffer::new(w1, h1, back);
+        paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::SevenStart, &layout);
+        fb
+    };
+    let (black, white) = (paint_on(rgb(0x000000)), paint_on(rgb(0xFFFFFF)));
+    let cover = bevel_core::fb::coverage(&black, &white);
+    let mut out = Framebuffer::new(w1, h1, 0);
+    for y in 0..h1 {
+        for x in 0..w1 {
+            let i = (y * w1 + x) as usize;
+            let (p, a) = (black.get(x, y), u32::from(cover[i]));
+            let b = bands_at(x, y, 37);
+            let ch = |sh: u32| (((p >> sh) & 255).min(a) + (((b >> sh) & 255) * (255 - a) + 127) / 255).min(255);
+            out.set(x, y, 0xFF00_0000 | ch(16) << 16 | ch(8) << 8 | ch(0));
+        }
+    }
+    if quarters == 4 { out } else { scale.enlarge(&out) }
 }
 
 /// Vista's popup menu (the bar's right-click menu, made-up check) at Bevel95's size `quarters`.

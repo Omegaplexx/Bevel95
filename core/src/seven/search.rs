@@ -90,6 +90,8 @@ pub enum Spot {
     Header(usize),
     Row(usize, usize),
     More,
+    /// Vista's "Search the Internet" under "See all results" (`vista_start::search_layout`).
+    Internet,
 }
 
 /// The results laid out: every spot with its box (header boxes are those the keys light), each
@@ -363,6 +365,7 @@ pub enum Chosen {
     Header(Kind),
     Row(Kind, String),
     More,
+    Internet,
 }
 
 /// What spot `at` of `l` (laid out for `s`) stands for.
@@ -374,6 +377,7 @@ pub fn chosen(s: &Search, l: &Layout, at: usize) -> Option<Chosen> {
             Chosen::Row(group.kind, group.hits.get(j)?.target.clone())
         }
         Spot::More => Chosen::More,
+        Spot::Internet => Chosen::Internet,
     })
 }
 
@@ -496,6 +500,8 @@ pub fn paint(fb: &mut Framebuffer, g: &Geo, search: &Search, l: &Layout, hot: Op
                 sm::at_size(fb, MORE_ICON, 0, r.x + s(g, MORE_ICON_AT.0), r.y + s(g, MORE_ICON_AT.1));
                 caps_at(fb, font, r.x + s(g, MORE_TEXT_X), r.y + s(g, MORE_CAPS), MORE, MORE_TEXT);
             }
+            // (Vista's only: never laid out for 7)
+            Spot::Internet => {}
         }
     }
 }
