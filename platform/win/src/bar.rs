@@ -3306,7 +3306,8 @@ fn explore_my_computer() {
 /// the folder program cannot start). Nothing is read on the bar's thread.
 pub fn xp_explorer() {
     let docs = start_menu::documents_folder().map(|d| d.display().to_string());
-    if start_menu::xp_own_folders()
+    // (Under 7 and Vista never Bevel95's: `own_folders_now`, the person's decision of 2026-12-16.)
+    if start_menu::own_folders_now()
         && let Some(exe) = start_menu::companion_program("folders.exe")
     {
         let mut c = std::process::Command::new(&exe);
@@ -3319,10 +3320,7 @@ pub fn xp_explorer() {
         }
     }
     // Windows' own Explorer, by its whole path, on My Documents with its folder pane.
-    // (System32's parent is the Windows folder, where explorer.exe is)
-    let system = std::path::PathBuf::from(bevel_winkit::shell::system_program("explorer.exe"));
-    let explorer = system.parent().and_then(|s| s.parent()).map_or_else(|| std::path::PathBuf::from("C:\\Windows\\explorer.exe"), |w| w.join("explorer.exe"));
-    let mut c = std::process::Command::new(&explorer);
+    let mut c = std::process::Command::new(start_menu::windows_explorer());
     if let Some(d) = &docs {
         c.arg(format!("/e,{d}"));
     }
