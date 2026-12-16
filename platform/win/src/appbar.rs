@@ -312,6 +312,16 @@ pub fn reserve(hwnd: HWND, callback: u32, monitor: RECT, height: i32, afresh: bo
     place(hwnd, monitor, height)
 }
 
+/// Windows told the bar that the appbars' places changed (ABN_POSCHANGED: another program's appbar
+/// came, went or moved, or Windows' taskbar changed): whether the bar's strip is asked of Windows
+/// afresh (`reserve`'s `afresh`). Always, except inside the bar's own pair (`IN_FLIGHT`), where the
+/// notice is its own reservation's. An outside review of 2026-12-16: placed by the strip last taken,
+/// a bar moved up by a dock below it stayed up after the dock went (nothing asked, and the look at
+/// the work area leaves a bar above the screen's bottom alone).
+pub fn asked_afresh_on_notice() -> bool {
+    IN_FLIGHT.with(std::cell::Cell::get).is_none()
+}
+
 /// The strip `height` pixels tall at the bottom of `monitor`, as asked of Windows.
 fn asked_for(monitor: RECT, height: i32) -> Asked {
     let edges = bevel_core::start_failure::Edges { left: monitor.left, top: monitor.top, right: monitor.right, bottom: monitor.bottom };
@@ -561,6 +571,60 @@ mod tests {
         let _ = events();
         let _ = reserve(bar, 0x8000, wider, 56, false);
         assert_eq!(events(), ["proof", "aside", "NEW", "back", "proof", "aside", "QUERYPOS", "SETPOS", "back"]);
+        let _ = sent();
+        let _ = WAITS.with(|w| std::mem::take(&mut *w.borrow_mut()));
+        SHELL.with(|s| s.set(WINDOWS));
+    }
+
+    thread_local! {
+        /// Another program's appbar at the screen's bottom, this many rows tall (`dock_send`).
+        static DOCK: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+        /// A notice heard inside the pair: whether it asked afresh (`dock_send`).
+        static NOTICE_INSIDE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// The shell with another appbar below the bar: ABM_QUERYPOS moves the strip up above it, as
+    /// Windows does; inside ABM_SETPOS the notice the bar hears is asked about.
+    fn dock_send(message: u32, abd: &mut APPBARDATA) -> usize {
+        if message == ABM_QUERYPOS {
+            let dock = DOCK.with(std::cell::Cell::get);
+            abd.rc.bottom -= dock;
+            abd.rc.top -= dock;
+        }
+        if message == ABM_SETPOS {
+            NOTICE_INSIDE.with(|n| n.set(Some(asked_afresh_on_notice())));
+        }
+        noting_send(message, abd)
+    }
+
+    /// An outside review of 2026-12-16: another program's appbar (a dock 48 rows tall) at the screen's
+    /// bottom when the bar reserved its strip moves the bar up above it; the dock is then removed and
+    /// Windows tells the bar (ABN_POSCHANGED). Placed by the strip last taken (the fault), the bar
+    /// stays up; asked afresh on the notice it comes down to the screen's bottom, one pair. A notice
+    /// heard inside the bar's own pair is not asked afresh (its own reservation's callback).
+    #[test]
+    fn a_dock_removed_meanwhile_brings_the_bar_back_down() {
+        let _turn = turn();
+        SHELL.with(|s| s.set(Shell { send: dock_send, ..NOTING }));
+        ANSWERS.with(|a| a.set(true));
+        ASIDE_OK.with(|a| a.set(true));
+        clear_owed();
+        let bar = std::ptr::dangling_mut::<std::ffi::c_void>();
+        let monitor = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        DOCK.with(|d| d.set(48));
+        let rc = reserve(bar, 0x8000, monitor, 80, false);
+        assert_eq!((rc.top, rc.bottom), (952, 1032), "above the dock");
+        assert_eq!(NOTICE_INSIDE.with(|n| n.take()), Some(false), "a notice inside the pair is the bar's own");
+        let _ = events();
+        // The dock goes; Windows tells the bar.
+        DOCK.with(|d| d.set(0));
+        let cached = reserve(bar, 0x8000, monitor, 80, false);
+        assert_eq!((cached.top, cached.bottom), (952, 1032), "the fault: by the strip last taken, still up");
+        assert!(events().is_empty(), "and nothing asked");
+        assert!(asked_afresh_on_notice(), "outside the pair a notice asks afresh");
+        let rc = reserve(bar, 0x8000, monitor, 80, asked_afresh_on_notice());
+        assert_eq!((rc.top, rc.bottom), (1000, 1080), "down at the screen's bottom");
+        assert_eq!(events(), ["proof", "aside", "QUERYPOS", "SETPOS", "back"], "one pair");
         let _ = sent();
         let _ = WAITS.with(|w| std::mem::take(&mut *w.borrow_mut()));
         SHELL.with(|s| s.set(WINDOWS));

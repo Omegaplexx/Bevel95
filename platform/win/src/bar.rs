@@ -7510,7 +7510,9 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         m if m == WM_APPBAR.id() => {
             match wparam as u32 {
-                ABN_POSCHANGED if ours() => reposition(bar),
+                // Another appbar came, went or moved (or Windows' taskbar changed): the strip asked
+                // afresh, except for the bar's own reservation's notice (`appbar::asked_afresh_on_notice`).
+                ABN_POSCHANGED if ours() => reposition_with(bar, appbar::asked_afresh_on_notice()),
                 ABN_FULLSCREENAPP => {
                     log(&format!("shell: fullscreen app {}", if lparam != 0 { "opened" } else { "closed" }))
                 }
