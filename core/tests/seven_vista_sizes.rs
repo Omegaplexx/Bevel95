@@ -275,3 +275,33 @@ fn vista_names_stay_within_their_rows_at_every_size() {
         }
     }
 }
+
+/// Point 8 of the review: a connected Wi-Fi network's bold name that fits before "Connected" at 1x
+/// never draws over the status or the signal at 1.5, 2 and 3 (cut at the final size instead).
+#[test]
+fn a_wifi_name_leaves_connected_alone() {
+    use bevel_core::seven4::{self, bar::Letters};
+    for q in [6, 8, 12] {
+        let s = Scale::from_quarters(q);
+        let row = |name: &str| {
+            let wifi = [network::InRange { name: name.into(), bars: 3, secured: true, connected: true }];
+            let list = network::WifiList { networks: &wifi, ..Default::default() };
+            let l = network::layout(Dpi::P100, 1, 1, Some(list), 490);
+            let r = s.rect(network::wifi_row(&l, &l.wifi.unwrap(), 0));
+            (seven4::network::paint(&l, &[], &wifi, &network::State::default(), s, Letters::Smooth, None).0, r)
+        };
+        let (base, r) = row("");
+        let (named, _) = row("Public Class Broadband WiFi");
+        let mut over = 0;
+        for x in r.x..r.right() {
+            for y in r.y..r.bottom() {
+                // Only the status and the signal are drawn in the empty name's row (not white).
+                if base.get(x, y) != 0xFFFF_FFFF && base.get(x, y) != named.get(x, y) {
+                    over += 1;
+                }
+            }
+        }
+        assert_eq!(over, 0, "at {s}: pixels of the status or the signal drawn over");
+        assert!(named.pixels != base.pixels, "at {s}: the name is drawn");
+    }
+}

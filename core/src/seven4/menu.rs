@@ -464,6 +464,13 @@ pub(super) fn letters_bold(fb: &mut Framebuffer, scale: Scale, how: Letters, fon
     letters_in(fb, scale, how, font1, px1, crate::text::segoe_bold, cell, text, color, false, clip, false, None);
 }
 
+/// `letters_bold` within a right limit (`letters_within`: a connected network's name before its
+/// "Connected"; an outside review of 2026-12-16).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn letters_bold_within(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, cell: (i32, i32), text: &str, color: u32, clip: Rect, limit: Limit) -> bool {
+    letters_in(fb, scale, how, font1, px1, crate::text::segoe_bold, cell, text, color, false, clip, false, Some(limit))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn letters_in(
     fb: &mut Framebuffer,

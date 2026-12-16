@@ -14,7 +14,7 @@
 use super::bar::Letters;
 use super::flyout::{frame_line, framed_window, paint_band};
 use super::frame::Behind;
-use super::menu::{Master, fill, framed, letters, letters_bold, master, put};
+use super::menu::{Limit, Master, fill, framed, letters, letters_bold, letters_bold_within, letters_within, master, put};
 use super::volume::native_in;
 use crate::art::{Look, Pic};
 use crate::fb::{Framebuffer, Rect};
@@ -205,10 +205,13 @@ fn paint_wifi(fb: &mut Framebuffer, l: &NetworkLayout, w: &WifiLayout, wifi: &[I
         let room = e + face_w - gap - status_w - rp(6) - name_x;
         let name = sn::ellipsized(face, &n.name, room);
         let cell = (name_x, r.y + rp(3) + (rp(24) - face.height) / 2);
+        // The name measured and cut at the final size before the status and the signal (an outside
+        // review of 2026-12-16: the bold name that fits at 1x ran over "Connected" at 2).
+        let limit = Limit { right: name_x + room, whole: Some(&n.name), from_start: false };
         if n.connected {
-            letters_bold(fb, scale, how, face, px, cell, &name, so::LINK, clip);
+            letters_bold_within(fb, scale, how, face, px, cell, &name, so::LINK, clip, limit);
         } else {
-            letters(fb, scale, how, face, px, false, cell, &name, so::LINK, false, clip);
+            letters_within(fb, scale, how, face, px, false, cell, &name, so::LINK, false, clip, limit);
         }
         if !selected {
             continue;
