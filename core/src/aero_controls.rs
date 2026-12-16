@@ -105,10 +105,13 @@ const H_BASIC_CLOSE: u8 = 19;
 const H_BASIC_CLOSE_GLYPH: u8 = 20;
 const H_ICON: u8 = 21;
 const H_BASIC_ICON: u8 = 22;
+/// Windows 7's Date and Time clock: its face and its glass (the dialog masters of 2026-12-16).
+pub const H_CLOCK_FACE: u8 = 23;
+pub const H_CLOCK_GLASS: u8 = 24;
 
 /// The masters, by `Row::hd` (and `luna::Part::Seven`).
 #[rustfmt::skip]
-pub const HD: [Hd; 23] = [
+pub const HD: [Hd; 25] = [
     hd!("seven4/aero-push-button", 52, 92, 6, (6, 6, 5, 5)),
     hd!("seven4/aero-check-box", 52, 52, 20, (0, 0, 0, 0)),
     hd!("seven4/aero-radio-button", 52, 52, 8, (0, 0, 0, 0)),
@@ -132,6 +135,8 @@ pub const HD: [Hd; 23] = [
     hd!("seven4/basic/basic-close-glyph", 52, 52, 8, (0, 0, 0, 0)),
     hd!("seven4/sheet-icon", 64, 64, 1, (0, 0, 0, 0)),
     hd!("seven4/basic/sheet-icon-basic", 64, 64, 1, (0, 0, 0, 0)),
+    hd!("seven4/dialogs/7-clock-face", 520, 520, 1, (0, 0, 0, 0)),
+    hd!("seven4/dialogs/7-clock-glass", 520, 520, 1, (0, 0, 0, 0)),
 ];
 
 static UPSCALED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);

@@ -3933,7 +3933,60 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         caption: "The same list on a PC that can hibernate: Hibernate after Sleep, before Shut down, as Windows 7 listed it",
         image: seven_shut_down_scene_on(4, false, true, true),
     });
+    // 2026-12-16: Windows 7's own Taskbar and Start Menu Properties (its Taskbar tab) and Date and Time,
+    // Aero and Basic, at 1 and at 2 the upscaled way.
+    for (basic, look) in [(false, "aero"), (true, "basic")] {
+        for (q, label) in [(4, "1"), (8, "2")] {
+            scenes.push(Scene {
+                section,
+                name: format!("win7-taskbar-tab-{look}-{label}"),
+                caption: "Windows 7's own Taskbar and Start Menu Properties under the 7 style, its Taskbar tab (measured on the Reference PCs): Auto-hide and Aero Peek work (Peek greyed under Basic, as Windows 7 Basic showed it); Lock the taskbar, small icons, the location and the buttons' list greyed (Bevel95's 7 bar stands at the bottom and always combines); Customize... is Bevel95's notification icons window",
+                image: seven_form_scene(seven_taskbar_window(basic), q),
+            });
+            scenes.push(Scene {
+                section,
+                name: format!("win7-date-and-time-{look}-{label}"),
+                caption: "Windows 7's own Date and Time under the 7 style (measured on the Reference PC): Windows 7's clock face (timedate.cpl's), the hands drawn for the time, the long date and time, the zone and the daylight saving note; the two Change buttons open Bevel95's Date/Time Properties on that page; Notify greyed; the other two tabs left out (Bevel95 has no additional clocks or Internet time)",
+                image: seven_form_scene(seven_date_time_window(basic), q),
+            });
+        }
+    }
     scenes
+}
+
+/// Windows 7's own Taskbar tab as the Reference PC showed it (Auto-hide off, Aero Peek on).
+fn seven_taskbar_window(basic: bool) -> bevel_core::seven::taskbar_props::SevenTaskbarWindow {
+    use bevel_core::aero_controls::Glass;
+    let glass = Glass { glass: Framebuffer::new(1, 1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic, active: true };
+    bevel_core::seven::taskbar_props::SevenTaskbarWindow::new(false, true, glass)
+}
+
+/// Windows 7's own Date and Time at the Reference PC's moment (2026-11-25, 3:02:41 PM, Pacific Time).
+fn seven_date_time_window(basic: bool) -> bevel_core::seven::date_time::SevenDateTime {
+    use bevel_core::aero_controls::Glass;
+    use bevel_core::seven::date_time::{Rule, SevenDateTime, dst_note};
+    let glass = Glass { glass: Framebuffer::new(1, 1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic, active: true };
+    let now = bevel_core::datetime::Moment { year: 2026, month: 11, day: 25, hour: 15, minute: 2, second: 41 };
+    let begins = Rule { month: 3, week: 2, weekday: 0, hour: 2, minute: 0 };
+    let ends = Rule { month: 11, week: 1, weekday: 0, hour: 2, minute: 0 };
+    SevenDateTime::new(now, "(UTC-08:00) Pacific Time (US & Canada)".into(), dst_note(now, begins, ends, 60), glass)
+}
+
+/// A 7 window drawn as the kit's host draws it at Bevel95's size `quarters` (the upscaled way above 1).
+fn seven_form_scene<F: bevel_core::kit::Form>(mut w: F, quarters: i32) -> Framebuffer {
+    let f = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
+    w.layout(&f);
+    let (width, height) = w.size();
+    let mut one = Framebuffer::new(width, height, 0xFF00_0000);
+    bevel_core::aero_controls::set_upscaled(true);
+    let ((), ops) = bevel_core::luna::parts(true, || w.paint(&mut one, &bevel_core::theme::WIN7_DIALOGS, &f));
+    if quarters == 4 {
+        return one;
+    }
+    let scale = Scale::from_quarters(quarters);
+    let mut big = scale.enlarge(&one);
+    bevel_core::luna::lay_masters_of(&mut big, &one, &ops, scale, false);
+    big
 }
 
 /// One of Bevel95's classic kit windows (`which`) in Windows 7's frame and dialog look

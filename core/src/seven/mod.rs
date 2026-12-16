@@ -30,6 +30,7 @@
 //!
 //! The Start menu is in [`menu`].
 
+pub mod date_time;
 pub mod flyout;
 pub mod framed;
 pub mod glass;
@@ -43,6 +44,7 @@ pub mod popup;
 pub mod preview;
 pub mod search;
 pub mod shut_down;
+pub mod taskbar_props;
 pub mod tray_drag;
 pub mod volume;
 pub mod window_anim;

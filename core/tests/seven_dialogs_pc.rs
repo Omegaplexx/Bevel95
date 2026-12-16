@@ -232,3 +232,90 @@ fn seven_shut_down_matches_the_owners_pc() {
         }
     }
 }
+
+/// Counts of differing pixels in `r` (window pixels) of `fb` against `shot` with the window at `at`.
+fn counts_at(fb: &Framebuffer, shot: &Framebuffer, at: (i32, i32), r: Rect) -> (usize, usize) {
+    let (mut same, mut differ) = (0, 0);
+    for y in r.y..r.bottom() {
+        for x in r.x..r.right() {
+            if fb.get(x, y) & 0xFF_FFFF == shot.get(at.0 + x, at.1 + y) & 0xFF_FFFF {
+                same += 1;
+            } else {
+                differ += 1;
+            }
+        }
+    }
+    (same, differ)
+}
+
+/// Windows 7's own Taskbar tab and Date and Time at size 1 against the Reference PCs' (Basic:
+/// `win7-truecolor-dlg-taskbar-properties` (its tab row not painted when caught) and
+/// `win7-truecolor-dlg-datetime-main`; Aero where named), every part counted apart; BEVEL95_KEEP writes
+/// ours and theirs to the system's temporary folder.
+#[test]
+#[ignore = "reads the owner's private Windows 7 captures"]
+fn seven_taskbar_tab_and_date_and_time_match_the_owners_pc() {
+    use bevel_core::seven::date_time::{self, Rule, SevenDateTime};
+    use bevel_core::seven::taskbar_props::{self, SevenTaskbarWindow};
+    let fonts = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
+    let keep = std::env::var_os("BEVEL95_KEEP").is_some();
+    for basic in [true, false] {
+        let look = if basic { "basic" } else { "aero" };
+        let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF00_0000), at: (0, 0), screen: (1024, 768), basic, active: true };
+        let shot = if basic { Some(basic_capture("dlg-taskbar-properties")) } else { aero_capture("dlg-taskbar-properties") };
+        if let Some(shot) = shot {
+            let mut w = SevenTaskbarWindow::new(false, true, glass.clone());
+            w.layout(&fonts);
+            let mut fb = Framebuffer::new(taskbar_props::SIZE.0, taskbar_props::SIZE.1, 0);
+            w.paint(&mut fb, &bevel_core::theme::WIN7_DIALOGS, &fonts);
+            let at = (0, 263);
+            for (name, r) in [
+                ("whole client", Rect::new(8, 30, 398, 423)),
+                ("tab row", Rect::new(8, 30, 398, 27)),
+                ("appearance group", Rect::new(29, 70, 357, 147)),
+                ("notification group", Rect::new(29, 225, 357, 54)),
+                ("peek group", Rect::new(29, 287, 357, 77)),
+                ("link", Rect::new(29, 384, 160, 14)),
+                ("buttons", Rect::new(160, 420, 243, 29)),
+            ] {
+                let (same, differ) = counts_at(&fb, &shot, at, r);
+                println!("{look} taskbar tab, {name}: {differ} of {} pixels differ", same + differ);
+            }
+            if keep {
+                write_png(&std::env::temp_dir().join(format!("ours-taskbar-{look}.png")), &fb);
+                write_png(&std::env::temp_dir().join(format!("theirs-taskbar-{look}.png")), &cut(&shot, at.0, at.1, fb.width, fb.height));
+            }
+        }
+        let shot = if basic { Some(basic_capture("dlg-datetime-main")) } else { aero_capture("dlg-datetime") };
+        if let Some(shot) = shot {
+            let now = bevel_core::datetime::Moment { year: 2026, month: 11, day: 25, hour: 15, minute: 2, second: 41 };
+            let begins = Rule { month: 3, week: 2, weekday: 0, hour: 2, minute: 0 };
+            let ends = Rule { month: 11, week: 1, weekday: 0, hour: 2, minute: 0 };
+            let mut w = SevenDateTime::new(now, "(UTC-08:00) Pacific Time (US & Canada)".into(), date_time::dst_note(now, begins, ends, 60), glass);
+            w.layout(&fonts);
+            let mut fb = Framebuffer::new(date_time::SIZE.0, date_time::SIZE.1, 0);
+            w.paint(&mut fb, &bevel_core::theme::WIN7_DIALOGS, &fonts);
+            // (the Aero PC's window stood at 150, 150: its clock face found there)
+            let at = if basic { (100, 100) } else { (150, 150) };
+            for (name, r) in [
+                ("whole client", Rect::new(8, 30, 447, 444)),
+                ("tab row", Rect::new(8, 30, 447, 27)),
+                ("clock (hands drawn)", Rect::new(30, 78, 130, 130)),
+                ("date and time words", Rect::new(175, 95, 180, 95)),
+                ("change date and time", Rect::new(262, 193, 170, 25)),
+                ("zone line and name", Rect::new(30, 228, 405, 45)),
+                ("change time zone", Rect::new(262, 277, 170, 25)),
+                ("daylight saving note", Rect::new(30, 318, 400, 35)),
+                ("notify and links", Rect::new(30, 365, 330, 63)),
+                ("buttons", Rect::new(209, 441, 243, 29)),
+            ] {
+                let (same, differ) = counts_at(&fb, &shot, at, r);
+                println!("{look} date and time, {name}: {differ} of {} pixels differ", same + differ);
+            }
+            if keep {
+                write_png(&std::env::temp_dir().join(format!("ours-datetime-{look}.png")), &fb);
+                write_png(&std::env::temp_dir().join(format!("theirs-datetime-{look}.png")), &cut(&shot, at.0, at.1, fb.width, fb.height));
+            }
+        }
+    }
+}

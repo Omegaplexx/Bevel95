@@ -301,6 +301,13 @@ impl Sheet {
             Sheet::Taskbar => Values { options: shown.options, start: shown.start, ..in_effect },
             // The colours are Display Properties' since 2026-12-12 (its Settings tab, as on the old
             // Windows): Bevel95 Settings never puts back the colours it opened with.
+            // Under the 7 style its Taskbar page also holds Always on top and Show clock (`shown_check`).
+            Sheet::Bevel95 if shown.bar_style == BarStyle::Seven => Values {
+                options: TaskbarOptions { always_on_top: shown.options.always_on_top, show_clock: shown.options.show_clock, ..in_effect.options },
+                start: in_effect.start,
+                colors: in_effect.colors,
+                ..shown
+            },
             Sheet::Bevel95 => Values { options: in_effect.options, start: in_effect.start, colors: in_effect.colors, ..shown },
         }
     }
@@ -1278,7 +1285,7 @@ impl Properties {
     pub fn tab_stops(&self) -> Vec<Part> {
         let mut stops = vec![Part::Tab(self.page)];
         for part in controls(self.era, self.xp(), self.current_page()) {
-            let stop = match part {
+            let stop = match shown_part(part, &self.values) {
                 Part::XpDrawn(_) => Part::XpDrawn(self.values.xp_upscaled),
                 Part::SevenDrawn(_) => Part::SevenDrawn(self.drawn_values().0),
                 Part::SevenLetters(_) => Part::SevenLetters(self.drawn_values().1),
@@ -1298,7 +1305,7 @@ impl Properties {
     /// The control of the current page whose access key is `ch` (Apply too).
     pub fn access_key(&self, ch: char) -> Option<Part> {
         let ch = ch.to_ascii_lowercase();
-        let parts = controls(self.era, self.xp(), self.current_page()).into_iter().chain([Part::Apply]);
+        let parts = controls(self.era, self.xp(), self.current_page()).into_iter().map(|p| shown_part(p, &self.values)).chain([Part::Apply]);
         parts.filter(|&p| self.enabled(p)).find(|&p| {
             label_of(self.era, p).is_some_and(|label| {
                 let (text, key) = split_access_key(&label);
@@ -1469,6 +1476,25 @@ fn look_part(values: &Values) -> Part {
         // beside it; before, 95's (its windows are the 95 look's).
         crate::theme::BarStyle::Win31 if crate::theme::WIN31_OFFERED => Part::LookWin31,
         crate::theme::BarStyle::Win31 => Part::Look(crate::theme::Era::Win95),
+    }
+}
+
+/// The Taskbar page's Buttons group under the 7 style (2026-12-16): grouping and Quick Launch do
+/// nothing there (Windows 7's bar always combines; its pinned programs are Quick Launch's), and
+/// Windows 7's own Taskbar tab has no place for Always on top and Show clock (2000's General page
+/// had them): so under 7 that group holds those two, which stay reachable this way.
+fn shown_check(check: Check, v: &Values) -> Check {
+    match (check, v.bar_style == BarStyle::Seven) {
+        (Check::Group, true) => Check::AlwaysOnTop,
+        (Check::QuickLaunch, true) => Check::ShowClock,
+        (c, _) => c,
+    }
+}
+
+fn shown_part(part: Part, v: &Values) -> Part {
+    match part {
+        Part::Check(c) => Part::Check(shown_check(c, v)),
+        p => p,
     }
 }
 
@@ -1835,6 +1861,8 @@ const WIN_E_TEXT: &str = "Shift: Windows' own";
 const BUTTONS_GROUP: Rect = Rect::new(24, 144, 296, 90);
 const GROUP_CHECK: (i32, i32) = (36, 161);
 const GROUP_TEXT: &str = "Off: every window has a button of its own.";
+/// Ours (PROVISIONAL, 2026-12-16), under the 7 style's two boxes there.
+const SEVEN_TASKBAR_TEXT: &str = "Not in Windows 7's own Taskbar Properties.";
 const QUICK_LAUNCH_CHECK: (i32, i32) = (36, 204);
 /// 8 below the Buttons group, the Quick Search group (as high as Startup on the General page),
 /// its check box as Startup's.
@@ -2037,8 +2065,8 @@ pub fn layout(p: &Properties, fonts: &Fonts) -> PropertiesLayout {
                 parts.push((part, Rect::new(x, y, 17 + label_w(part) + 1, 16)));
             }
             parts.push(check(Part::Check(Check::WinE), WIN_E_CHECK.0, WIN_E_CHECK.1));
-            parts.push(check(Part::Check(Check::Group), GROUP_CHECK.0, GROUP_CHECK.1));
-            parts.push(check(Part::Check(Check::QuickLaunch), QUICK_LAUNCH_CHECK.0, QUICK_LAUNCH_CHECK.1));
+            parts.push(check(Part::Check(shown_check(Check::Group, &p.values)), GROUP_CHECK.0, GROUP_CHECK.1));
+            parts.push(check(Part::Check(shown_check(Check::QuickLaunch, &p.values)), QUICK_LAUNCH_CHECK.0, QUICK_LAUNCH_CHECK.1));
             parts.push(check(Part::Check(Check::QuickSearchAll), SEARCH_CHECK.0, SEARCH_CHECK.1));
             parts.push(check(Part::Check(Check::BatteryPercent), BATTERY_CHECK.0, BATTERY_CHECK.1));
             parts.push((Part::NotifyIcons, NOTIFY_BUTTON));
@@ -2561,10 +2589,12 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
             }
             check(fb, Part::Check(Check::WinE), WIN_E_CHECK.0, WIN_E_CHECK.1);
             lines(fb, WIN_E_CHECK.0 + 17, WIN_E_CHECK.1 + 22, &[WIN_E_TEXT]);
-            group_box(fb, c, font, BUTTONS_GROUP, "Buttons", false);
-            check(fb, Part::Check(Check::Group), GROUP_CHECK.0, GROUP_CHECK.1);
-            lines(fb, 36, GROUP_CHECK.1 + 22, &[GROUP_TEXT]);
-            check(fb, Part::Check(Check::QuickLaunch), QUICK_LAUNCH_CHECK.0, QUICK_LAUNCH_CHECK.1);
+            // (under the 7 style Always on top and Show clock: `shown_check`)
+            let seven = p.values.bar_style == BarStyle::Seven;
+            group_box(fb, c, font, BUTTONS_GROUP, if seven { "Taskbar" } else { "Buttons" }, false);
+            check(fb, Part::Check(shown_check(Check::Group, &p.values)), GROUP_CHECK.0, GROUP_CHECK.1);
+            lines(fb, 36, GROUP_CHECK.1 + 22, &[if seven { SEVEN_TASKBAR_TEXT } else { GROUP_TEXT }]);
+            check(fb, Part::Check(shown_check(Check::QuickLaunch, &p.values)), QUICK_LAUNCH_CHECK.0, QUICK_LAUNCH_CHECK.1);
             group_box(fb, c, font, SEARCH_GROUP, "Quick Search", false);
             check(fb, Part::Check(Check::QuickSearchAll), SEARCH_CHECK.0, SEARCH_CHECK.1);
             group_box(fb, c, font, BATTERY_GROUP, "Notification area", false);
@@ -3428,6 +3458,30 @@ mod tests {
         let now = Values { windows_key: WindowsKey::Start, ..values() };
         assert_eq!(Sheet::Bevel95.merge(now, values()).windows_key, WindowsKey::Start);
         assert_eq!(Sheet::Taskbar.merge(values(), now).windows_key, WindowsKey::Start);
+    }
+
+    /// Under the 7 style the Taskbar page's Buttons group holds Always on top and Show clock (2000's
+    /// General page had them; Windows 7's own Taskbar tab has no place for them), and Bevel95 Settings'
+    /// OK and Apply put those two into effect; the other looks keep grouping and Quick Launch there.
+    #[test]
+    fn under_seven_the_taskbar_page_keeps_always_on_top_and_the_clock() {
+        let mut v = values();
+        v.bar_style = BarStyle::Seven;
+        let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, v);
+        p.show_page(2);
+        let stops = p.tab_stops();
+        assert!(stops.contains(&Part::Check(Check::AlwaysOnTop)) && stops.contains(&Part::Check(Check::ShowClock)));
+        assert!(!stops.contains(&Part::Check(Check::Group)) && !stops.contains(&Part::Check(Check::QuickLaunch)));
+        assert_eq!(p.access_key('t'), Some(Part::Check(Check::AlwaysOnTop)));
+        let before = p.values.options;
+        p.choose(Part::Check(Check::AlwaysOnTop));
+        p.choose(Part::Check(Check::ShowClock));
+        let merged = Sheet::Bevel95.merge(p.values, v);
+        assert_eq!((merged.options.always_on_top, merged.options.show_clock), (!before.always_on_top, !before.show_clock));
+        assert_eq!(merged.options.auto_hide, v.options.auto_hide);
+        // The classic look's Bevel95 Settings never puts the taskbar's options into effect.
+        let classic = Properties::new(Sheet::Bevel95, Era::Win2000, values());
+        assert_eq!(Sheet::Bevel95.merge(Values { options: TaskbarOptions { always_on_top: !values().options.always_on_top, ..values().options }, ..classic.values }, values()).options, values().options);
     }
 
     #[test]

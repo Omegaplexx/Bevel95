@@ -462,6 +462,11 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // same pixels there: `cut_seven_shut_down_pictures`).
     seven("seven/shutdown-banner", include_bytes!("../assets/seven/shutdown-banner.rgba")),
     seven("seven/shutdown-icon", include_bytes!("../assets/seven/shutdown-icon.rgba")),
+    // Windows 7's Date and Time clock (`core::seven::date_time`): its face and its glass over the hands,
+    // 130 x 130 straight RGBA, Windows 7's own pictures (timedate.cpl's PNG resources 5000 and 5001,
+    // read from the person's Windows 7 disc as data).
+    seven("seven/clock-face", include_bytes!("../assets/seven/clock-face.rgba")),
+    seven("seven/clock-glass", include_bytes!("../assets/seven/clock-glass.rgba")),
     // Windows 7's Run (`core::dialog`, `seven_run_layout`): its picture, 32 x 32 opaque over the
     // panel's white, cut from the capture `win7-truecolor-dlg-run-clean` (the Aero PC's holds the same
     // pixels there); and aero.msstyles' Combobox part 4 (picture 526: the editable box's border, 4

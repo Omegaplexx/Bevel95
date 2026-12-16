@@ -228,7 +228,7 @@ impl<const OWN: bool> Hosted for SheetHost<OWN> {
 }
 
 /// The settings in effect (what a window starts out showing), and the look in use.
-fn current_values() -> Option<(Values, bevel_core::theme::Era)> {
+pub(crate) fn current_values() -> Option<(Values, bevel_core::theme::Era)> {
     let start_with_windows = autostart::is_on();
     // A portable copy's own desktop shortcuts (brief 128): read from its record, outside the app.
     let portable = crate::portable_links::portable_folder();
@@ -276,8 +276,13 @@ fn current_values() -> Option<(Values, bevel_core::theme::Era)> {
     })
 }
 
-/// Opens Taskbar Properties (or brings it forward if it is already open).
+/// Opens Taskbar Properties (or brings it forward if it is already open); under the 7 style Windows
+/// 7's own Taskbar and Start Menu Properties (`seven_taskbar_window`, 2026-12-16).
 pub fn open() {
+    if with_app(|app| app.seven_style()).unwrap_or(false) && !crate::welcome_window::in_the_way() {
+        crate::seven_taskbar_window::open();
+        return;
+    }
     open_sheet::<false>();
 }
 

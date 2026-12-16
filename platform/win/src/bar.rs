@@ -3266,6 +3266,12 @@ pub fn xp_own_folder(item: bevel_core::xp_start::Item) -> Option<String> {
     }
 }
 
+/// Aero Peek on Show desktop on or off (`seven_peek`: Show desktop's menu, Windows 7's Taskbar tab).
+pub fn set_seven_peek(on: bool) {
+    with_app(|app| app.seven_peek = on);
+    save_setting("seven_peek", if on { "yes" } else { "no" });
+}
+
 /// Whether Windows key + E is Bevel95's (2026-12-09): the setting says classic and the look has
 /// Bevel95's own folder windows (the classic looks; XP with `xp_folders = own`; never 7 or Vista).
 pub fn explore_is_ours(win_e: WinE, style: bevel_core::theme::BarStyle, xp_own: bool) -> bool {
@@ -5944,11 +5950,7 @@ fn run_command(bar: HWND, code: usize, shift: bool) {
         }
         BarCommand::UndoArrange => window_list::undo_arrange(),
         BarCommand::ShowDesktop => quick_launch::show_desktop(),
-        BarCommand::PeekAtDesktop => {
-            let on = !with_app(|app| app.seven_peek).unwrap_or(true);
-            with_app(|app| app.seven_peek = on);
-            save_setting("seven_peek", if on { "yes" } else { "no" });
-        }
+        BarCommand::PeekAtDesktop => set_seven_peek(!with_app(|app| app.seven_peek).unwrap_or(true)),
         BarCommand::TaskManager => window_list::launch(&bevel_winkit::shell::system_program("Taskmgr.exe")),
         // As the 7 box's "Customize..." line.
         BarCommand::CustomizeIcons => {

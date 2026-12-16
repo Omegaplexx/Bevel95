@@ -55,12 +55,29 @@ impl Hosted for DateTimeHost {
     }
 }
 
-/// Opens the window (or brings it forward if it is already open).
+/// Opens the window (or brings it forward if it is already open); under the 7 style Windows 7's own
+/// Date and Time (`seven_datetime_window`, 2026-12-16), whose Change buttons open this one.
 pub fn open() {
     // While the welcome is open it alone decides the settings (W4): it comes forward instead.
     if crate::welcome_window::in_the_way() {
         return;
     }
+    if with_app(|app| app.seven_style()).unwrap_or(false) {
+        crate::seven_datetime_window::open();
+        return;
+    }
+    open_classic();
+}
+
+/// Opens this window on `page` (Windows 7's Date and Time's Change buttons), or turns an open one to it.
+pub fn open_classic_on(page: datetime::Page) {
+    open_classic();
+    if let Some(index) = datetime::PAGES.iter().position(|&p| p == page) {
+        update(|d| d.show_page(index));
+    }
+}
+
+fn open_classic() {
     if let Some(hwnd) = kit::hwnd::<DateTimeHost>() {
         take_focus(hwnd);
         return;

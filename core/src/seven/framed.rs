@@ -101,13 +101,22 @@ impl<F: Form> Form for SevenFramed<F> {
         let (cw, ch) = self.inner.size();
         let mut classic = Framebuffer::new(cw, ch, 0);
         let hot = crate::luna_controls::hot().map(|(x, y)| (x - dx, y - dy));
-        crate::luna_controls::with_hot(hot, || self.inner.paint(&mut classic, theme, fonts));
+        let inside = aero_controls::client(fb.width, fb.height);
+        let from = self.classic_client();
+        // The part of the classic picture that is copied (its client within the frame's client), in
+        // its own pixels: the 7 skin's parts it lays are noted there, at their place in the window
+        // (above size 1 laid again from their masters; before 2026-12-16 they were noted at their
+        // classic places, so their masters fell beside the controls and only left faint dots).
+        let (x0, y0) = (from.x.max(inside.x - dx), from.y.max(inside.y - dy));
+        let (x1, y1) = (from.right().min(inside.right() - dx), from.bottom().min(inside.bottom() - dy));
+        let shown = Rect::new(x0, y0, (x1 - x0).max(0), (y1 - y0).max(0));
+        crate::luna_masters::within((dx, dy), Some(shown), || {
+            crate::luna_controls::with_hot(hot, || self.inner.paint(&mut classic, theme, fonts));
+        });
         let close = self.close_rect().unwrap_or_default();
         // (no icon: the classic windows have none; Windows 7's Run had its picture there, which
         // Bevel95 does not have at 16 x 16 yet: PROVISIONAL)
         aero_controls::frame_no_icon(fb, glass, self.inner.title(), (close, self.close_held));
-        let inside = aero_controls::client(fb.width, fb.height);
-        let from = self.classic_client();
         for y in inside.y..inside.bottom().min(from.bottom() + dy) {
             for x in inside.x..inside.right().min(from.right() + dx) {
                 fb.set(x, y, classic.get(x - dx, y - dy));
