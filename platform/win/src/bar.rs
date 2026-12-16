@@ -5496,14 +5496,16 @@ fn paint_bar(bar: HWND) {
             let mut screen = if upscaled {
                 bevel_core::xp4::upscale(&fb, &ops, bar_scale)
             } else if let Some(rec) = &vista_record {
-                bevel_core::vista4::bar::upscale(rec, bar_scale, app.vista_letters())
+                // (Vista's live pictures drawn each with its button, the dragged one last: an
+                // outside review of 2026-12-16 found a neighbour's laid over the dragged label)
+                bevel_core::vista4::bar::upscale_with(rec, bar_scale, app.vista_letters(), &finals)
             } else {
                 bar_scale.enlarge(&fb)
             };
             drop(upscale_time);
             // XP's and 7's live pictures at their final size over the enlarged bar (2026-11-25: a
-            // deliberate exception to "paint at 1x and enlarge").
-            if final_scale == bar_scale {
+            // deliberate exception to "paint at 1x and enlarge"); Vista's are drawn already.
+            if final_scale == bar_scale && vista_record.is_none() {
                 for (r, icon) in &finals {
                     paint::draw_final_icon(&mut screen, bar_scale, *r, icon);
                 }

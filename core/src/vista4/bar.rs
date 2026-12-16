@@ -17,8 +17,8 @@
 //!   (2 x the quarters) above the bar: those rows are the orb's own window's (`cap`), the rest is laid
 //!   over the bar from its top. Both come from the one sample, kept per size: no seam.
 //!
-//! Pictures: a program's at its final size where the platform has it (`Bar::drawn_later`, laid by
-//! the platform after), else its 16 x 16 resampled (smoothly, never in blocks); the letters by
+//! Pictures: a program's at its final size where the platform has it (`Bar::drawn_later`, handed to
+//! `upscale_with` and drawn with its button), else its 16 x 16 resampled (smoothly, never in blocks); the letters by
 //! `vista_letters` (`seven4::bar::Letters`: Segoe UI at the size, or the 100% letters enlarged),
 //! each line kept within its 1x line times the size.
 
@@ -162,6 +162,19 @@ fn body(h: i32) -> Rc<Pm> {
 /// The bar drawn at `scale` (above 1) from what its 1x painting was given (`record`): the final
 /// picture, as large as the 1x picture enlarged (`Scale::len` of its width and height).
 pub fn upscale(rec: &Recorded, scale: Scale, letters: Letters) -> Framebuffer {
+    upscale_with(rec, scale, letters, &[])
+}
+
+/// `upscale` with the program pictures the platform has at their final size (`finals`: by their 1x
+/// boxes, `vista::live_icon_boxes`; those in `Bar::drawn_later`) drawn each with its own button, in
+/// the buttons' order, the dragged one last: a picture laid over the whole bar afterwards showed a
+/// neighbour's over the dragged button's label (an outside review of 2026-12-16).
+pub fn upscale_with(rec: &Recorded, scale: Scale, letters: Letters, finals: &[(Rect, crate::fb::Icon)]) -> Framebuffer {
+    let final_at = |fb: &mut Framebuffer, at: Rect| {
+        if let Some((_, icon)) = finals.iter().find(|(r, _)| *r == at) {
+            crate::paint::draw_final_icon(fb, scale, at, icon);
+        }
+    };
     let (bar, l) = (&rec.bar, &rec.layout);
     let (w, h) = (scale.len(rec.width), scale.len(vista::H));
     let mut fb = Framebuffer::new(w, h, 0xFF00_0000);
@@ -187,7 +200,9 @@ pub fn upscale(rec: &Recorded, scale: Scale, letters: Letters) -> Framebuffer {
             if let Some(state) = state {
                 put(&mut fb, QUICK, state, QUICK_MARGINS, whole(r.x, r.w), scale, clip);
             }
-            if let Some(Some(icon)) = q.icons.get(i).filter(|_| !later(LiveIcon::Quick(i))) {
+            if later(LiveIcon::Quick(i)) {
+                final_at(&mut fb, Rect::new(r.x + vista::QUICK_ICON_X, vista::QUICK_ICON_Y, 16, 16));
+            } else if let Some(Some(icon)) = q.icons.get(i) {
                 let (x, y) = (r.x + vista::QUICK_ICON_X, vista::QUICK_ICON_Y);
                 if vista::is_show_desktop(icon) {
                     // (its 16 x 13 cut from the icon's third row: 2 below the icon's top)
@@ -229,8 +244,10 @@ pub fn upscale(rec: &Recorded, scale: Scale, letters: Letters) -> Framebuffer {
         let d = vista::content_shift(look);
         let x = match &task.icon {
             Some(icon) => {
-                if !later(LiveIcon::Task(index)) {
-                    let at = Rect::new(r.x + vista::TASK_ICON_X + d, vista::TASK_ICON_Y + d, 16, 16);
+                let at = Rect::new(r.x + vista::TASK_ICON_X + d, vista::TASK_ICON_Y + d, 16, 16);
+                if later(LiveIcon::Task(index)) {
+                    final_at(&mut fb, at);
+                } else {
                     picture(&mut fb, icon, scale.rect(at), clip);
                 }
                 r.x + vista::TASK_LABEL_X + d

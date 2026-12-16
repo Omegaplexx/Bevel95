@@ -364,3 +364,59 @@ fn windows_drawn_from_the_masters_reach_their_last_pixel() {
         }
     }
 }
+
+/// Point 14 of the review: Vista's bar at 2 drawn from its masters, the first of two wide task
+/// buttons dragged 80 screen pixels right, over the second's picture. Each program's picture at its
+/// final size is drawn with its own button, the dragged one last: where the dragged button draws
+/// opaquely (its label), the neighbour's picture beneath does not show (the same pixels whatever
+/// colour that picture has; Vista's button glass lets it show through elsewhere, as at size 1).
+/// Laid over the whole bar afterwards (the fault), the neighbour's picture covered all of its box.
+#[test]
+fn vistas_dragged_button_hides_its_neighbours_picture() {
+    use bevel_core::fb::Icon;
+    use bevel_core::paint::{self, LiveIcon, Task};
+    use bevel_core::seven4::bar::Letters;
+    let theme = &bevel_core::theme::WINVISTA;
+    let s = Scale::whole(2);
+    let width = 640;
+    let solid = |side: i32, c: u32| Icon { width: side, height: side, pixels: vec![c; (side * side) as usize] };
+    let (red, blue) = (0xFFE0_1010, 0xFF10_20E0);
+    let task = |title: &str, c: u32| Task { title: title.into(), icon: Some(solid(16, c)), state: paint::TaskState::Normal };
+    let mut bar = paint::Bar { tasks: vec![task("The first window, dragged", red), task("The second window", blue)], clock: "3:45 PM".into(), ..paint::Bar::default() };
+    let layout = paint::bar_layout(theme, &fonts(), width, &bar);
+    let (first, second) = (layout.tasks[0], layout.tasks[1]);
+    bar.task_x = vec![first.x + s.old(80), second.x];
+    bar.task_on_top = Some(0);
+    bar.drawn_later = vec![LiveIcon::Task(0), LiveIcon::Task(1)];
+    let green = 0xFF10_C020;
+    let finals_in = |neighbour: u32| -> Vec<(Rect, Icon)> {
+        paint::live_icon_boxes(theme, &fonts(), width, &bar)
+            .into_iter()
+            .map(|(which, r)| (r, solid(s.len(16), if which == LiveIcon::Task(0) { red } else { neighbour })))
+            .collect()
+    };
+    let (blue_finals, green_finals) = (finals_in(blue), finals_in(green));
+    assert_eq!(blue_finals.len(), 2);
+    let mut fb = Framebuffer::new(width, bevel_core::vista::H, 0);
+    let (_, rec) = bevel_core::vista4::bar::record(|| paint::paint_bar(&mut fb, theme, &fonts(), &bar));
+    let rec = rec.expect("recorded");
+    let dragged = s.rect(Rect::new(bar.task_x[0], 0, first.w, bevel_core::vista::H));
+    let b = s.rect(blue_finals[1].0);
+    assert!(dragged.x <= b.x && b.right() <= dragged.right() && second.x < bar.task_x[0] + first.w, "the case: the neighbour's picture under the dragged button");
+    // The pixels of the neighbour's box that do not change with its picture's colour: covered by
+    // what is drawn after it.
+    let covered = |a: &Framebuffer, c: &Framebuffer| (b.x..b.right()).flat_map(|x| (b.y..b.bottom()).map(move |y| (x, y))).filter(|&(x, y)| a.get(x, y) == c.get(x, y)).count();
+    let now = |f: &[(Rect, Icon)]| bevel_core::vista4::bar::upscale_with(&rec, s, Letters::Smooth, f);
+    let (now_blue, now_green) = (now(&blue_finals), now(&green_finals));
+    assert!(covered(&now_blue, &now_green) > 0, "the dragged button's label lies over the neighbour's picture");
+    assert!(now_blue.pixels.contains(&red), "the dragged button's own picture is drawn");
+    // The fault: every picture laid over the whole bar afterwards, the neighbour's over everything.
+    let before = |f: &[(Rect, Icon)]| {
+        let mut pic = bevel_core::vista4::bar::upscale(&rec, s, Letters::Smooth);
+        for (r, icon) in f {
+            paint::draw_final_icon(&mut pic, s, *r, icon);
+        }
+        pic
+    };
+    assert_eq!(covered(&before(&blue_finals), &before(&green_finals)), 0, "what the review found");
+}
