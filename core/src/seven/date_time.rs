@@ -52,17 +52,15 @@ const PAGE: Rect = Rect::new(14, 57, 435, 381);
 pub const CLOCK: (i32, i32) = (30, 78);
 const CLOCK_SIDE: i32 = 130;
 /// Texts: their left edge and the top row of their capitals.
-const DATE_LABEL: (i32, i32) = (179, 100);
-const DATE_VALUE: (i32, i32) = (179, 118);
-const TIME_LABEL: (i32, i32) = (179, 156);
-const TIME_VALUE: (i32, i32) = (179, 175);
+const DATE_LABEL: (i32, i32) = (180, 100);
+const DATE_VALUE: (i32, i32) = (180, 118);
+const TIME_LABEL: (i32, i32) = (180, 156);
+const TIME_VALUE: (i32, i32) = (180, 175);
 const ZONE_LABEL: (i32, i32) = (36, 233);
 const RULE_LINE: (i32, i32, i32) = (97, 430, 237);
-const ZONE_VALUE: (i32, i32) = (36, 259);
+const ZONE_VALUE: (i32, i32) = (35, 259);
 const DST_AT: (i32, i32) = (36, 323);
-/// (The stored letters run a little narrower than the Reference PC's here: the width that breaks the
-/// note where Windows 7 broke it, after "The", not the page's.)
-const DST_WIDTH: i32 = 360;
+const DST_WIDTH: i32 = 384;
 const NOTIFY_BOX: (i32, i32) = (36, 369);
 const ZONE_LINK_AT: (i32, i32) = (36, 396);
 const HELP_LINK_AT: (i32, i32) = (36, 415);
@@ -187,7 +185,7 @@ impl SevenDateTime {
     }
 
     fn font() -> &'static Font {
-        crate::text::tahoma_cleartype(false)
+        crate::text::segoe(12, false)
     }
 
     fn top(caps: i32) -> i32 {

@@ -3593,3 +3593,18 @@ picture 5 in and 1 down, its name at 37, capitals 5 down; the row chosen by the 
 3), under the pointer 567; "See all results" and "Search the Internet" 47 and 25 above the search band (22 apart), boxes
 from x 15, the magnifier 0 in and 2 down, the words at 35, capitals 5 down, in 021571; the typed text's pen 7 in from
 the box's ring, its cell 5 below the box's top; Vista's blue cross 15 x 15 at 241, 542.
+## Windows 7's own Date and Time and Taskbar tab (2026-12-16)
+
+Measured at 96 DPI on the Windows 7 Reference PCs (window pixels, the frame 8 wide and 30 above the client).
+
+- Date and Time: 463 x 482. Page (14, 57, 435, 381); the front tab from (14, 37), 21 rows. Clock face 130 x 130 at
+  (30, 78), centre 63.5 in. Words in Segoe UI 9: "Date:" capitals from (180, 100), the long date (180, 118), "Time:"
+  (180, 156), the time (180, 175), "Time zone" (36, 233) and its A0A0A0 line on row 237 from x 97 to 430, the zone's
+  name (35, 259), the daylight saving note (36, 323), two lines 15 apart; "Notify me when the clock changes" box at
+  (36, 369); the links (36, 396) and (36, 415) in 0066CC, underlined 10 rows below their capitals. Buttons 166 x 21:
+  "Change date and time..." (264, 195), "Change time zone..." (264, 279); OK, Cancel, Apply 73 x 21 at x 213, 294, 375,
+  row 445.
+- Taskbar and Start Menu Properties, Taskbar tab: 414 x 461. Page (14, 57, 386, 360); group boxes from x 29, 357 wide:
+  Taskbar appearance (76, 141 high), Notification area (231, 48), Preview desktop with Aero Peek (293, 71); check boxes
+  at x 38 on rows 89, 112, 135 and 338, their labels from x 53; the two drop-down lists (194, 157) and (194, 186), 165 x
+  21; Customize... (301, 244, 73 x 21); the link (29, 386); OK, Cancel, Apply 73 x 21 at x 164, 245, 326, row 424.
