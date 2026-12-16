@@ -386,32 +386,50 @@ fn columns(clip: Rect, r: Rect) -> Rect {
 /// side margins is them, its right end at the fill's end, cut at the frame's left; the marquee as
 /// wide as the frame, crossing it every 1500 ms.
 fn paint_progress(fb: &mut Framebuffer, progress: Progress, x0: i32, w: i32, scale: Scale, clip: Rect) {
-    let (m, pic, left, right, done) = match progress {
-        Progress::Normal(v) => (M::Green, PROGRESS_GREEN, 2, 3, v),
-        Progress::Error(v) => (M::Red, PROGRESS_RED, 2, 3, v),
-        Progress::Paused(v) => (M::Yellow, PROGRESS_YELLOW, 2, 2, v),
-        Progress::Indeterminate(_) => (M::Marquee, PROGRESS_MARQUEE, 0, 0, 0),
+    let (m, pic, left, right) = progress_picture(progress);
+    let (fx0, fw) = (scale.at(x0), scale.at(x0 + w) - scale.at(x0));
+    let Some(xs) = progress_edges(progress, fx0, fw, scale) else {
+        return;
     };
+    let ys = snapped_edges(scale, 0, seven::HEIGHT, 2, 2);
+    let p = framed(m, pic.bytes(), 168, Rect::new(0, 0, 168, 20), (4 * left, 4 * right, 8, 8), xs, ys);
+    lay(fb, &p, xs[0], 0, 255, columns(clip, Rect::new(fx0, 0, fw, fb.height)));
+}
+
+/// A progress's master, picture and its 1x side margins (left, right).
+fn progress_picture(progress: Progress) -> (M, Pic, i32, i32) {
+    match progress {
+        Progress::Normal(_) => (M::Green, PROGRESS_GREEN, 2, 3),
+        Progress::Error(_) => (M::Red, PROGRESS_RED, 2, 3),
+        Progress::Paused(_) => (M::Yellow, PROGRESS_YELLOW, 2, 2),
+        Progress::Indeterminate(_) => (M::Marquee, PROGRESS_MARQUEE, 0, 0),
+    }
+}
+
+/// The fill's four slice edges on the screen (its left, the left margin's end, the right margin's
+/// start, its right) over a frame `fw` screen pixels wide from `fx0`; None: nothing to fill. The
+/// fill's width is the done share of the frame rounded, at least 4 1x pixels and at least its two
+/// margins; the margins are rounded TOGETHER and the left one taken out of them (the review of
+/// 2026-12-16: rounded each by itself, at 1.25, 2.25, 3.25 ... the two came to one column more than
+/// the minimum fill, and the slices ran backwards).
+fn progress_edges(progress: Progress, fx0: i32, fw: i32, scale: Scale) -> Option<[i32; 4]> {
+    let (_, _, left, right) = progress_picture(progress);
     let s = f64::from(scale.quarters()) / 4.0;
-    let (fx0, fx1) = (scale.at(x0), scale.at(x0 + w));
-    let fw = fx1 - fx0;
+    let margins = (f64::from(left + right) * s).round() as i32;
     let (x, fill) = match progress {
         Progress::Indeterminate(ms) => (((i64::from(ms % 1500) * 2 * i64::from(fw)) / 1500) as i32 - fw, fw),
-        _ => {
+        Progress::Normal(done) | Progress::Error(done) | Progress::Paused(done) => {
             let fill = ((f64::from(fw) * f64::from(done) / 65534.0).round() as i32).max((4.0 * s).round() as i32);
-            let margins = (f64::from(left + right) * s).round() as i32;
             (fill - fill.max(margins), fill.max(margins))
         }
     };
     if fill <= 0 {
-        return;
+        return None;
     }
-    let (l, r) = ((f64::from(left) * s).round() as i32, (f64::from(right) * s).round() as i32);
+    let l = (f64::from(left) * s).round() as i32;
+    let r = margins - l;
     let at = fx0 + x;
-    let xs = [at, at + l, at + fill - r, at + fill];
-    let ys = snapped_edges(scale, 0, seven::HEIGHT, 2, 2);
-    let p = framed(m, pic.bytes(), 168, Rect::new(0, 0, 168, 20), (4 * left, 4 * right, 8, 8), xs, ys);
-    lay(fb, &p, at, 0, 255, columns(clip, Rect::new(fx0, 0, fw, fb.height)));
+    Some([at, at + l, at + fill - r, at + fill])
 }
 
 /// Windows 7's coloured light under the pointer over a frame (1x `x0`, `w` wide), at the final size:
@@ -863,6 +881,37 @@ mod tests {
                 LAST.with(|l| *l.borrow_mut() = None);
                 let whole = upscale(&rec, s, Letters::Smooth);
                 assert!(again == whole, "size {s}, columns {x0}..{x1}: drawn again differs from the whole drawing");
+            }
+        }
+    }
+
+    /// A program's progress at every quarter size from 1.25 to 8, in each colour, from nothing done
+    /// to all: the fill is exactly the wanted width (the done share rounded, at least 4 1x pixels and
+    /// its two margins), the margins together their 1x sum times the size rounded, and the slices'
+    /// edges in order (the review of 2026-12-16: at 1.25, 2.25 ... the smallest fill was a column
+    /// too wide and its slices ran backwards).
+    #[test]
+    fn the_progress_fill_is_its_width_with_its_slices_in_order() {
+        for q in 5..=32 {
+            let scale = Scale::from_quarters(q);
+            let s = f64::from(q) / 4.0;
+            for x0 in [0, 59, 117] {
+                let (fx0, fw) = (scale.at(x0), scale.at(x0 + 58) - scale.at(x0));
+                for (k, make) in [Progress::Normal as fn(u16) -> Progress, Progress::Error, Progress::Paused].into_iter().enumerate() {
+                    let (left, right) = if k == 2 { (2, 2) } else { (2, 3) };
+                    let margins = (f64::from(left + right) * s).round() as i32;
+                    for done in [0u16, 1, 100, 1000, 20000, 32767, 65000, 65534] {
+                        let p = make(done);
+                        let xs = progress_edges(p, fx0, fw, scale).expect("a fill");
+                        let wanted = ((f64::from(fw) * f64::from(done) / 65534.0).round() as i32).max((4.0 * s).round() as i32);
+                        // (a fill narrower than its two margins is them, its right end at the
+                        // fill's end, cut at the frame's left)
+                        assert_eq!(xs[3] - fx0, wanted, "size {scale}, {p:?}: the fill's width on the frame");
+                        assert_eq!(xs[3] - xs[0], wanted.max(margins), "size {scale}, {p:?}: the picture's width");
+                        assert!(xs[0] <= xs[1] && xs[1] <= xs[2] && xs[2] <= xs[3], "size {scale}, {p:?}: slices in order {xs:?}");
+                        assert_eq!((xs[1] - xs[0]) + (xs[3] - xs[2]), margins, "size {scale}, {p:?}: the margins");
+                    }
+                }
             }
         }
     }
