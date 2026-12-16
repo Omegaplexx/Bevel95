@@ -290,7 +290,23 @@ pub static WM_TEST_ICON_CHOICE: Private = Private::new("Bevel95.Bar.TestIconChoi
 /// the bar's surfaces, not the two windows). Registered by name; it can only open or close
 /// Bevel95's own surfaces, as a click would: nothing it opens acts on anything of the person's
 /// until the person clicks in it (checked 2026-12-15, stage 9's small item).
+/// Since 2026-12-16 (the reviews of the 7 and Vista HD work) only for live tests: the bar answers it,
+/// and registers its name at all, only when it was started with `BEVEL95_TEST_OPEN=1`
+/// (`test_open_on`); any other bar ignores it (another program could otherwise open the flyouts,
+/// take the keyboard's focus and open Settings, and each network flyout opened starts a reading).
 pub static WM_TEST_OPEN: Private = Private::new("Bevel95.Bar.TestOpen");
+
+/// Whether this bar answers `WM_TEST_OPEN`: started with `BEVEL95_TEST_OPEN=1` (read once, as
+/// `perf::enabled` reads its switch).
+fn test_open_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| test_open_switch(std::env::var_os("BEVEL95_TEST_OPEN").as_deref()))
+}
+
+/// The switch's value: exactly "1" turns it on.
+fn test_open_switch(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|v| v == "1")
+}
 /// The first-launch welcome (`welcome_window`): wParam 0 opens it at a first start (the bar posts
 /// it to itself; it does nothing when no first start is held), 1 opens the owner's trial over the
 /// settings in force (`bevel95.exe --welcome`: nothing is saved unless its OK is pressed). It had
@@ -340,7 +356,11 @@ fn register_messages() {
     WM_TEST_MONITOR_LINES.id();
     WM_PAUSE_MONITOR_LINES.id();
     WM_TEST_ICON_CHOICE.id();
-    WM_TEST_OPEN.id();
+    // (only a bar started for a live test knows this one's name: `test_open_on`)
+    if test_open_on() {
+        WM_TEST_OPEN.id();
+        log("test messages: Bevel95.Bar.TestOpen answered (BEVEL95_TEST_OPEN=1)");
+    }
     WM_BAR_WELCOME.id();
     WM_APPWIZ.id();
     bevel_winkit::on_top::WM_RAISE_LINES.id();
@@ -7235,7 +7255,8 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             return 0;
         }
         m if m == WM_TEST_ICON_CHOICE.id() => return test_icon_choice(wparam),
-        m if m == WM_TEST_OPEN.id() => {
+        // (asked first: without the switch the name is never registered, `test_open_on`)
+        m if test_open_on() && m == WM_TEST_OPEN.id() => {
             test_open(bar, wparam, lparam);
             return 0;
         }
@@ -7585,6 +7606,21 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `Bevel95.Bar.TestOpen` is answered only by a bar started with `BEVEL95_TEST_OPEN=1`: no
+    /// switch, an empty one or any other value leaves it off (the review of 2026-12-16); and the
+    /// test build itself, started without it, never registers the name.
+    #[test]
+    fn the_test_open_message_needs_its_switch() {
+        use std::ffi::OsStr;
+        assert!(test_open_switch(Some(OsStr::new("1"))));
+        for off in [None, Some(OsStr::new("")), Some(OsStr::new("0")), Some(OsStr::new("yes")), Some(OsStr::new("1 "))] {
+            assert!(!test_open_switch(off), "{off:?}");
+        }
+        if std::env::var_os("BEVEL95_TEST_OPEN").is_none() {
+            assert!(!test_open_on());
+        }
+    }
 
     /// An outside review of 2026-12-12, finding 26, in the order of the events: a task button
     /// pressed while one of Bevel95's menus was in front (the press closes it, so the window seen in
