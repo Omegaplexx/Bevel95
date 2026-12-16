@@ -655,6 +655,9 @@ pub struct App {
     /// same picture (`larger_picture`), as the last paint drawn them: the box of hidden icons draws
     /// them too.
     pub tray_larger: Vec<(tray::Key, Icon)>,
+    /// What the store is asked to read for the larger pictures, made again only when what it is
+    /// made from changed (`LargerWanted`, the review of 2026-12-16).
+    pub larger_wanted: LargerWanted,
     /// Quick Launch: whether it shows, its icons, the one under the pointer and the one held down.
     pub ql: quick_launch::State,
     /// Auto hide: how many pixels of the bar are on the screen now, how many it is sliding
@@ -1375,6 +1378,7 @@ pub fn run() -> u32 {
             vista_upscaled: settings.vista_upscaled,
             vista_smooth_letters: settings.vista_smooth_letters,
             tray_larger: Vec::new(),
+            larger_wanted: LargerWanted::default(),
             ql: quick_launch::State::new(settings.quick_launch),
             shown_px: 0,
             target_px: 0,
@@ -5079,19 +5083,33 @@ fn paint_bar(bar: HWND) {
         // pictures at the final size for the stack lists and Jump Lists, read off this thread.
         let sharp = app.seven_upscaled_now() || app.vista_upscaled_now();
         let side = app.bar_scale().len(16);
-        let mut larger_wanted: Vec<(String, i32)> = Vec::new();
-        let mut larger_found: Vec<(tray::Key, Icon)> = Vec::new();
-        if sharp {
-            for g in &app.groups {
-                if crate::seven_store::is_file(&g.key) {
-                    larger_wanted.extend([(g.key.clone(), 16), (g.key.clone(), side)]);
-                }
-            }
-            // (the pinned shortcuts' pictures for their Jump Lists, `jump_side`)
-            if jump_side(app).is_some() {
-                larger_wanted.extend(app.ql.shortcuts.iter().map(|s| (s.path.display().to_string(), side)));
-            }
+        // The sizes the store is asked for: made again only when what they come from changed
+        // (the groups, the pinned shortcuts, the notification icons, the size: the review of
+        // 2026-12-16; before, every paint copied a name per group, shortcut and icon).
+        let jump = jump_side(app).is_some();
+        let signature = sharp.then(|| {
+            larger_signature(
+                app.groups.iter().map(|g| g.key.as_str()),
+                app.ql.shortcuts.iter().filter(|_| jump).map(|s| s.path.as_path()),
+                // (with its program file: Windows may name it only at a later asking)
+                icons.iter().filter(|i| !i.is_volume()).filter_map(|i| {
+                    let p = i.picture.as_ref()?;
+                    let file = crate::tray_choice::with_program_of(i.hwnd, |f| {
+                        use std::hash::{Hash, Hasher};
+                        let mut h = std::collections::hash_map::DefaultHasher::new();
+                        f.hash(&mut h);
+                        h.finish()
+                    });
+                    Some((i.hwnd, p.width, p.height, file))
+                }),
+                side,
+            )
+        });
+        if app.larger_wanted.stale(signature) {
+            let list = larger_wanted_list(app, &icons, side, jump, sharp);
+            app.larger_wanted.set(signature, list);
         }
+        let mut larger_found: Vec<(tray::Key, Icon)> = Vec::new();
         let all_pictures: Vec<Option<Icon>> = own
             .iter()
             .map(|(_, icon)| Some(icon.clone()))
@@ -5100,7 +5118,7 @@ fn paint_bar(bar: HWND) {
                     Some(speaker.clone())
                 } else if sharp {
                     let given = i.picture.clone()?;
-                    let large = larger_picture(i.hwnd, &given, side, &mut larger_wanted);
+                    let large = larger_picture(i.hwnd, &given, side);
                     if let Some(l) = &large {
                         larger_found.push((i.key(), l.clone()));
                     }
@@ -5114,8 +5132,9 @@ fn paint_bar(bar: HWND) {
                 }
             }))
             .collect();
-        // (an empty list when not drawn sharp: what was wanted is forgotten)
-        crate::seven_store::want_sized(crate::seven_store::Asker::Larger, &larger_wanted);
+        // (an empty list when not drawn sharp: what was wanted is forgotten; the same list again
+        // costs a comparison and no allocation, and still has a failed reading tried again)
+        crate::seven_store::want_sized(crate::seven_store::Asker::Larger, &app.larger_wanted.list);
         app.tray_larger = larger_found;
         let all_keys: Vec<tray::Key> = own.iter().map(|(key, _)| *key).chain(icons.iter().map(tray::TrayIcon::key)).collect();
         // Which icons are hidden (GitHub issue 13): each other program's icon by the person's
@@ -5668,15 +5687,83 @@ pub fn box_press() {
 /// (the painter enlarges `given` smoothly). The sizes wanted go into `wanted` (the store reads them
 /// off this thread and paints the bar again when they arrive); each lookup is by the icon's own
 /// program at this paint, so a late picture can only ever be drawn for the icon it belongs to.
-fn larger_picture(hwnd: isize, given: &Icon, side: i32, wanted: &mut Vec<(String, i32)>) -> Option<Icon> {
-    use crate::seven_store::{is_file, picture_at};
+fn larger_picture(hwnd: isize, given: &Icon, side: i32) -> Option<Icon> {
+    use crate::seven_store::picture_at;
+    let (file, small, side) = larger_sizes(hwnd, given, side)?;
+    bevel_core::larger::proven_larger(given, picture_at(&file, small).as_ref(), picture_at(&file, side).as_ref(), side)
+}
+
+/// The program file of notification icon window `hwnd` and the two sizes `larger_picture` reads it
+/// at (the given picture's own and the box's), when it is a file the store can read.
+fn larger_sizes(hwnd: isize, given: &Icon, side: i32) -> Option<(String, i32, i32)> {
     let (small, side) = bevel_core::larger::sizes_to_ask(given, side)?;
     let file = crate::tray_choice::program_of(hwnd);
-    if !is_file(&file) {
-        return None;
+    crate::seven_store::is_file(&file).then_some((file, small, side))
+}
+
+/// What the bar asks the store to read for the larger pictures (`seven_store::Asker::Larger`), kept
+/// between paints with the signature of what it was made from (`larger_signature`).
+#[derive(Default)]
+pub struct LargerWanted {
+    signature: Option<u64>,
+    pub list: Vec<(String, i32)>,
+}
+
+impl LargerWanted {
+    /// Whether the list must be made again for `signature` (None: not drawn sharp, the list empty).
+    fn stale(&self, signature: Option<u64>) -> bool {
+        signature != self.signature || (signature.is_none() && !self.list.is_empty())
     }
-    wanted.extend([(file.clone(), small), (file.clone(), side)]);
-    bevel_core::larger::proven_larger(given, picture_at(&file, small).as_ref(), picture_at(&file, side).as_ref(), side)
+
+    fn set(&mut self, signature: Option<u64>, list: Vec<(String, i32)>) {
+        (self.signature, self.list) = (signature, list);
+    }
+}
+
+/// A signature of everything the larger pictures' list is made from (no allocation): the groups'
+/// keys, the pinned shortcuts (while their Jump Lists want them), each notification icon's window,
+/// picture size and its program file's own signature, the box's side.
+fn larger_signature<'a>(
+    groups: impl Iterator<Item = &'a str>,
+    shortcuts: impl Iterator<Item = &'a std::path::Path>,
+    icons: impl Iterator<Item = (isize, i32, i32, u64)>,
+    side: i32,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    side.hash(&mut h);
+    for g in groups {
+        (1u8, g).hash(&mut h);
+    }
+    for s in shortcuts {
+        (2u8, s).hash(&mut h);
+    }
+    for i in icons {
+        (3u8, i).hash(&mut h);
+    }
+    h.finish()
+}
+
+/// The larger pictures' list: each group's program file at 16 and at the box's side, the pinned
+/// shortcuts at the side (their Jump Lists, `jump`), each other program's notification icon's file
+/// at its picture's size and the side; empty when not drawn sharp.
+fn larger_wanted_list(app: &App, icons: &[tray::TrayIcon], side: i32, jump: bool, sharp: bool) -> Vec<(String, i32)> {
+    let mut list = Vec::new();
+    if !sharp {
+        return list;
+    }
+    for g in app.groups.iter().filter(|g| crate::seven_store::is_file(&g.key)) {
+        list.extend([(g.key.clone(), 16), (g.key.clone(), side)]);
+    }
+    if jump {
+        list.extend(app.ql.shortcuts.iter().map(|s| (s.path.display().to_string(), side)));
+    }
+    for i in icons.iter().filter(|i| !i.is_volume()) {
+        if let Some((file, small, big)) = i.picture.as_ref().and_then(|p| larger_sizes(i.hwnd, p, side)) {
+            list.extend([(file.clone(), small), (file, big)]);
+        }
+    }
+    list
 }
 
 /// The larger picture the last paint drew for the notification icon `key` (`App::tray_larger`).
@@ -7622,6 +7709,45 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The larger pictures' list is made again only when what it comes from changed (the review of
+    /// 2026-12-16): twenty paints with nothing changed make it once; a group, a shortcut, an icon's
+    /// picture size or program, or the size changing the signature makes it again; leaving the
+    /// sharp drawing empties it once.
+    #[test]
+    fn the_larger_pictures_list_is_made_only_when_its_sources_change() {
+        use std::path::Path;
+        let sig = |groups: &[&str], links: &[&str], icons: &[(isize, i32, i32, u64)], side: i32| {
+            larger_signature(groups.iter().copied(), links.iter().map(|l| Path::new(*l)), icons.iter().copied(), side)
+        };
+        let base = sig(&["C:\\a.exe", "C:\\b.exe"], &["C:\\l.lnk"], &[(7, 16, 16, 1)], 32);
+        assert_eq!(base, sig(&["C:\\a.exe", "C:\\b.exe"], &["C:\\l.lnk"], &[(7, 16, 16, 1)], 32), "the same sources");
+        for other in [
+            sig(&["C:\\a.exe"], &["C:\\l.lnk"], &[(7, 16, 16, 1)], 32),
+            sig(&["C:\\b.exe", "C:\\a.exe"], &["C:\\l.lnk"], &[(7, 16, 16, 1)], 32),
+            sig(&["C:\\a.exe", "C:\\b.exe"], &[], &[(7, 16, 16, 1)], 32),
+            sig(&["C:\\a.exe", "C:\\b.exe"], &["C:\\l.lnk"], &[(7, 32, 32, 1)], 32),
+            sig(&["C:\\a.exe", "C:\\b.exe"], &["C:\\l.lnk"], &[(7, 16, 16, 2)], 32),
+            sig(&["C:\\a.exe", "C:\\b.exe"], &["C:\\l.lnk"], &[(8, 16, 16, 1)], 32),
+            sig(&["C:\\a.exe", "C:\\b.exe"], &["C:\\l.lnk"], &[(7, 16, 16, 1)], 64),
+        ] {
+            assert_ne!(base, other);
+        }
+        let mut wanted = LargerWanted::default();
+        assert!(!wanted.stale(None), "not sharp from the start: nothing to make");
+        let mut made = 0;
+        for _ in 0..20 {
+            if wanted.stale(Some(base)) {
+                made += 1;
+                wanted.set(Some(base), vec![("C:\\a.exe".into(), 16)]);
+            }
+        }
+        assert_eq!(made, 1, "made once for twenty paints with nothing changed");
+        assert!(wanted.stale(Some(base ^ 1)), "a change makes it again");
+        assert!(wanted.stale(None), "no longer sharp: emptied");
+        wanted.set(None, Vec::new());
+        assert!(!wanted.stale(None) && wanted.list.is_empty());
+    }
 
     /// `Bevel95.Bar.TestOpen` is answered only by a bar started with `BEVEL95_TEST_OPEN=1`: no
     /// switch, an empty one or any other value leaves it off (the review of 2026-12-16); and the
