@@ -302,6 +302,20 @@ pub fn open(bar: HWND, x: i32, y: i32, clock: bool) {
     open_root(bar, Kind::BarMenu(clock, newer, seven), menu, MenuStyle::Popup, At::Point(x, y));
 }
 
+/// For live tests (`Bevel95.Bar.TestOpen` 10): the open bar menu's Bevel95 submenu opened as the
+/// pointer resting on its entry opens it. Nothing when no bar menu is open.
+pub fn test_open_own_submenu() {
+    let index = with_app(|app| {
+        let popup = app.menus.first()?;
+        let Kind::BarMenu(clock, newer, seven) = popup.kind else { return None };
+        (0..popup.menu.entries.len()).find(|&i| bar_menu::entry_in(app.era, clock, newer, seven, i) == Some(BarEntry::Bevel95))
+    })
+    .flatten();
+    if let Some(index) = index {
+        open_child(0, index, false);
+    }
+}
+
 /// Under the 7 style: opens the Start orb's (`orb`) or Show desktop's right-click menu for a click
 /// at screen point (x, y).
 pub fn open_seven_menu(bar: HWND, orb: bool, x: i32, y: i32) {

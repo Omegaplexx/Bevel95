@@ -315,6 +315,16 @@ fn open(task: usize, windows: Vec<HWND>, faded: bool) -> bool {
     true
 }
 
+/// For live tests (`Bevel95.Bar.TestOpen` 12): the previews showing move on to task button `task`'s
+/// as when the pointer rested there (`slide_to`); none showing, they show.
+pub fn test_slide_to(task: usize) {
+    if STATE.with(|s| s.borrow().open.is_some()) {
+        slide_to(task);
+    } else {
+        show(task);
+    }
+}
+
 /// The previews move on to task button `task`'s windows, sliding from where they show.
 fn slide_to(task: usize) {
     let hwnd = window();

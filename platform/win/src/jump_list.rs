@@ -608,6 +608,19 @@ pub fn open(owner: HWND, program: Program) {
     build(owner, program, places, previous, Some((true, Instant::now())));
 }
 
+/// For live tests (`Bevel95.Bar.TestOpen` 11): the Jump List of a made-up program with `n` made-up
+/// recent items over the slot `slot` (screen pixels): nothing of the person's is read or shown, and
+/// a click on it starts nothing.
+pub fn test_open(owner: HWND, n: usize, slot: Rect) {
+    let program = Program { name: "Test program".into(), icon: None, start: String::new(), file: None, pinned: None, windows: Vec::new(), slot };
+    let places = (0..n)
+        .map(|i| Place { title: "Recent".into(), name: format!("Made-up item {}", i + 1), parsing: String::new(), pin: None, link: None, icon: None })
+        .collect();
+    // SAFETY: a plain query; the window is only remembered.
+    let previous = unsafe { GetForegroundWindow() };
+    build(owner, program, places, previous, Some((true, Instant::now())));
+}
+
 /// Explorer's list again with the places just read, where its motion has got to (`WM_PLACES`).
 fn rebuild(hwnd: HWND) {
     let Some((program, previous, motion)) = with_open(|o| o.motion.is_none_or(|(opening, _)| opening).then(|| (o.program.clone(), o.previous, o.motion))).flatten() else {
@@ -972,11 +985,14 @@ fn choose(i: usize) {
                     }
                 });
             }
+            // (a made-up item of a live test has no place: nothing is started)
+            _ if places[k].parsing.is_empty() => {}
             _ => {
                 let place = places[k].parsing.clone();
                 off_bar("jump list place", move || window_list::launch(&place));
             }
         },
+        Entry::Start if program.start.is_empty() => {}
         Entry::Start => window_list::launch(&program.start),
         Entry::Pin => {
             if let (Some(dir), Some(file)) = (crate::quick_launch::folder(), program.file) {

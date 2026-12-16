@@ -287,7 +287,10 @@ pub static WM_TEST_ICON_CHOICE: Private = Private::new("Bevel95.Bar.TestIconChoi
 /// the volume flyout, 3 the network flyout, 4 the bar's right-click menu at the bar's middle, 5 the
 /// clock's tooltip, 6 the Jump List of the slot holding the window `lparam`, 7 the previews of that
 /// slot's windows (Aero only), 8 Bevel95 Settings on its Theme page, 9 Taskbar Properties; 0 closes
-/// the bar's surfaces, not the two windows). Registered by name; it can only open or close
+/// the bar's surfaces, not the two windows; since 2026-12-16: 4 with `lparam` above 0 at that many
+/// pixels left of the bar's right end, 10 the open bar menu's Bevel95 submenu, 11 a Jump List of a
+/// made-up program with `lparam` made-up items, 12 the previews showing slid on to the slot holding
+/// window `lparam`). Registered by name; it can only open or close
 /// Bevel95's own surfaces, as a click would: nothing it opens acts on anything of the person's
 /// until the person clicks in it (checked 2026-12-15, stage 9's small item).
 /// Since 2026-12-16 (the reviews of the 7 and Vista HD work) only for live tests: the bar answers it,
@@ -395,7 +398,24 @@ fn test_open(bar: HWND, what: usize, lparam: LPARAM) {
         3 => {
             let _ = crate::seven_network::open(bar);
         }
-        4 => popup::open(bar, (placed.left + placed.right) / 2, placed.top + (placed.bottom - placed.top) / 2, false),
+        // (lparam: a point that many pixels left of the bar's right end; 0: the bar's middle)
+        4 => {
+            let x = if lparam > 0 { placed.right - lparam as i32 } else { (placed.left + placed.right) / 2 };
+            popup::open(bar, x, placed.top + (placed.bottom - placed.top) / 2, false);
+        }
+        10 => popup::test_open_own_submenu(),
+        // The previews showing slide on to the slot holding window `lparam` (as the pointer resting
+        // there makes them).
+        12 => {
+            if let Some(index) = with_app(|app| app.groups.iter().position(|g| g.windows.contains(&(lparam as u64)))).flatten() {
+                crate::preview::test_slide_to(index);
+            }
+        }
+        // (lparam: how many made-up items; over the bar's middle)
+        11 => {
+            let mid = (placed.left + placed.right) / 2;
+            crate::jump_list::test_open(bar, lparam.clamp(0, 200) as usize, Rect::new(mid - 30, placed.top, 60, placed.bottom - placed.top));
+        }
         5 => {
             let text = long_date(with_app(|app| app.clock_offset).unwrap_or(0));
             let tool = Rect::new(placed.right - 120, placed.top, 120, placed.bottom - placed.top);
