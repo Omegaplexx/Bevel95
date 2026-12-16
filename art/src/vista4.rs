@@ -92,7 +92,6 @@ pub(crate) const ENTRIES: &[Entry] = &[
     v("vista4/dialogs/V-combo", include_bytes!("../assets/vista4/dialogs/V-combo-400-pm.rgba")),
     v("vista4/dialogs/V-combo-button", include_bytes!("../assets/vista4/dialogs/V-combo-button-400-pm.rgba")),
     v("vista4/dialogs/V-combo-dropbutton", include_bytes!("../assets/vista4/dialogs/V-combo-dropbutton-400-pm.rgba")),
-    v("vista4/dialogs/V-combo-dropbutton-left", include_bytes!("../assets/vista4/dialogs/V-combo-dropbutton-left-400-pm.rgba")),
     v("vista4/dialogs/V-explorer-tree-glyphs", include_bytes!("../assets/vista4/dialogs/V-explorer-tree-glyphs-400-pm.rgba")),
     v("vista4/dialogs/V-list-selected", include_bytes!("../assets/vista4/dialogs/V-list-selected-400-pm.rgba")),
     v("vista4/dialogs/V-max", include_bytes!("../assets/vista4/dialogs/V-max-400-pm.rgba")),

@@ -87,8 +87,9 @@ fn every_master_is_premultiplied() {
 #[test]
 fn all_44_are_in_the_art_file_only() {
     let all: Vec<_> = entries().filter(|e| e.what.starts_with("vista4/")).collect();
-    // 44 of the Vista delivery, 21 of the dialogs' (2026-12-16, for Vista's windows to come).
-    assert_eq!(all.len(), 44 + 21);
-    assert_eq!(all.iter().filter(|e| e.what.starts_with("vista4/dialogs/")).count(), 21);
+    // 44 of the Vista delivery, 20 of the dialogs' (2026-12-16; the left-hand drop button, the right
+    // one mirrored byte for byte and laid by nothing, taken out the same day: the art file's size).
+    assert_eq!(all.len(), 44 + 20);
+    assert_eq!(all.iter().filter(|e| e.what.starts_with("vista4/dialogs/")).count(), 20);
     assert!(all.iter().all(|e| in_file(e.what) && e.looks == [Look::Vista]));
 }

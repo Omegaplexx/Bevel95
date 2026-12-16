@@ -20,6 +20,9 @@ foreach ($f in 'Artwork.csv', 'Import.csv', 'Integration.csv') {
     if (-not (Test-Path -LiteralPath (Join-Path $Kit $f))) { throw "not a delivery folder (missing $f): $Kit" }
 }
 $aliases = @(Import-Csv -LiteralPath (Join-Path $Kit 'Import.csv') | Where-Object { $_.usage -match '^alias ' } | ForEach-Object { $_.stem })
+# Left out as well (2026-12-16, the art file's size): V-combo-dropbutton-left is V-combo-dropbutton
+# mirrored left to right, byte for byte (checked), and no control of Bevel95's lays it.
+$aliases += 'V-combo-dropbutton-left'
 $sums = @{}
 foreach ($row in Import-Csv -LiteralPath (Join-Path $Kit 'Artwork.csv')) { $sums[$row.filename] = $row }
 $wanted = @(Import-Csv -LiteralPath (Join-Path $Kit 'Integration.csv') | ForEach-Object { $_.preferred_buffer } | Where-Object {
