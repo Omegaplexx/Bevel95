@@ -414,6 +414,14 @@ pub(crate) fn letters_fit(fb: &mut Framebuffer, scale: Scale, how: Letters, font
     letters_in(fb, scale, how, font1, px1, |p| crate::text::segoe(p, italic), cell, text, color, on_glass, clip, fit, None);
 }
 
+/// What `letters_in` drew: whether the line was cut, and the screen column after its last letter's
+/// advance (rounded up: the pen's end, where a caret after the text stands).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Drawn {
+    pub cut: bool,
+    pub end: i32,
+}
+
 /// A line's right limit (`letters_within`): the 1x column its letters may not reach, and how a line
 /// that still would is cut at the final size.
 #[derive(Clone, Copy)]
@@ -441,7 +449,13 @@ impl Limit<'_> {
 /// Nothing is drawn at or past the limit's place on the screen. Whether the line was cut.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn letters_within(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, cell: (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect, limit: Limit) -> bool {
-    letters_in(fb, scale, how, font1, px1, |p| crate::text::segoe(p, italic), cell, text, color, on_glass, clip, false, Some(limit))
+    letters_within_at(fb, scale, how, font1, px1, italic, cell, text, color, on_glass, clip, limit).cut
+}
+
+/// `letters_within`, and where the drawn line ends on the screen (`Drawn`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn letters_within_at(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, cell: (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect, limit: Limit) -> Drawn {
+    letters_drawn(fb, scale, how, font1, px1, |p| crate::text::segoe(p, italic), cell, text, color, on_glass, clip, false, Some(limit))
 }
 
 /// `letters` in Segoe UI Bold (a network's name in the network flyout).
@@ -458,7 +472,7 @@ fn letters_in(
     font1: &Font,
     px1: i32,
     stored: impl Fn(i32) -> &'static Font,
-    (x1, y1): (i32, i32),
+    cell: (i32, i32),
     text: &str,
     color: u32,
     on_glass: bool,
@@ -466,8 +480,27 @@ fn letters_in(
     fit: bool,
     limit: Option<Limit>,
 ) -> bool {
+    letters_drawn(fb, scale, how, font1, px1, stored, cell, text, color, on_glass, clip, fit, limit).cut
+}
+
+#[allow(clippy::too_many_arguments)]
+fn letters_drawn(
+    fb: &mut Framebuffer,
+    scale: Scale,
+    how: Letters,
+    font1: &Font,
+    px1: i32,
+    stored: impl Fn(i32) -> &'static Font,
+    (x1, y1): (i32, i32),
+    text: &str,
+    color: u32,
+    on_glass: bool,
+    clip: Rect,
+    fit: bool,
+    limit: Option<Limit>,
+) -> Drawn {
     if text.is_empty() {
-        return false;
+        return Drawn { cut: false, end: scale.at(x1) };
     }
     let s = f64::from(scale.quarters()) / 4.0;
     // (`least`: the factor at which the line is as wide as the 1x line times the size)
@@ -523,7 +556,7 @@ fn letters_in(
     let x = x_of(f, &shown);
     let y = (s * f64::from(y1 + top1) - f64::from(top) * f).round() as i32;
     draw_letters_as(fb, font, f, nearest, &shown, (x, y), color, clip, on_glass);
-    cut
+    Drawn { cut, end: x + (f64::from(font.measure(&shown)) * f).ceil() as i32 }
 }
 
 /// A line of letters drawn whole on the bar, `font` enlarged `f` times (`bar::letters_for`), within
@@ -872,9 +905,18 @@ fn searching(fb: &mut Framebuffer, menu: &SevenMenu, search: &ss::Search, l: &Me
         shown = &shown[next..];
     }
     // (its end in sight before the clear button at the final size too: cut at its start)
-    letters_within(fb, scale, how, font, px1, false, (x, base_y), shown, ss::BOX_TEXT, false, clip, Limit { right: results.clear.x - 2, whole: None, from_start: true });
+    let drawn = letters_within_at(fb, scale, how, font, px1, false, (x, base_y), shown, ss::BOX_TEXT, false, clip, Limit { right: results.clear.x - 2, whole: None, from_start: true });
+    // The caret after the letters as DRAWN at the size (an outside review of 2026-12-16: placed by
+    // the 1x line times the size, it stood before the last digit of Windows 7's wider letters), a
+    // pixel times the size wide, on the 1x caret's rows.
     let end = x + font.measure(shown);
-    fill(fb, Rect::new(end, b.y + 3, 1, b.h - 7), scale, ss::BOX_TEXT, clip);
+    let width = (scale.at(end + 1) - scale.at(end)).max(1);
+    let ys = snapped_edges(scale, b.y + 3, b.h - 7, 0, 0);
+    for yy in ys[0].max(clip.y).max(0)..ys[3].min(clip.bottom()).min(fb.height) {
+        for xx in drawn.end.max(clip.x).max(0)..(drawn.end + width).min(clip.right()).min(fb.width) {
+            fb.pixels[(yy * fb.width + xx) as usize] = ss::BOX_TEXT;
+        }
+    }
     put(fb, CLEAR, 0, (0, 0, 0, 0), results.clear, scale, clip);
 }
 

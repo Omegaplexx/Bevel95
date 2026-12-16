@@ -211,3 +211,36 @@ fn the_search_box_chosen_by_the_keys_shows_at_every_size() {
         }
     }
 }
+
+/// Point 6 of the review: the 7 Start menu searching, drawn from its masters with Windows 7's own
+/// letters at 1.5, 2 and 3 (Basic): the caret stands after the last character as drawn. Two texts
+/// that differ only in their last digit differ only left of the caret, and the caret is never more
+/// than a pixel times the size past the letters.
+#[test]
+fn the_search_caret_stands_after_the_last_letter() {
+    use bevel_core::seven::{menu as sm, search::Search};
+    use bevel_core::seven4::{self, bar::Letters};
+    for q in [6, 8, 12] {
+        let scale = Scale::from_quarters(q);
+        let draw = |query: &str| {
+            let menu = sm::SevenMenu { user: "User".into(), aero: false, search: Some(Search { text: query.into(), ..Search::default() }), ..sm::SevenMenu::default() };
+            let l = sm::layout(&menu, 2000);
+            let size = (l.geo.width, menu.height + l.geo.top);
+            let mut fb = Framebuffer::new(size.0, size.1, 0);
+            let (_, rec) = seven4::menu::record(|| sm::paint(&mut fb, &menu, &l));
+            let (big, _) = seven4::menu::upscale(&rec.expect("recorded"), scale, Letters::Smooth, size, &[], None);
+            (big, scale.rect(l.search_box))
+        };
+        let (a, r) = draw("1234567890123456");
+        let (b, _) = draw("1234567890123457");
+        // The caret: the first column of the box's text area that is dark from 7 rows below its top
+        // to 9 above its bottom (the frame and the clear button left out).
+        let xs = (r.x + 8)..(r.right() - 48);
+        let dark = |x: i32| ((r.y + scale.len(4))..(r.bottom() - scale.len(5))).all(|y| a.get(x, y) & 0xFF_FFFF == 0);
+        let caret = xs.clone().find(|&x| dark(x)).expect("the caret");
+        let last = xs.clone().filter(|&x| (r.y..r.bottom()).any(|y| a.get(x, y) != b.get(x, y))).max().expect("the last digit");
+        assert!(last < caret, "at {scale}: the last digit's ink to {last}, the caret at {caret}");
+        let ink = xs.filter(|&x| x < caret && ((r.y + scale.len(4))..(r.bottom() - scale.len(5))).any(|y| a.get(x, y) & 0xFF_FFFF != 0xFF_FFFF)).max().unwrap();
+        assert!(caret - ink <= scale.len(2), "at {scale}: the caret {caret} close after the letters' ink {ink}");
+    }
+}
