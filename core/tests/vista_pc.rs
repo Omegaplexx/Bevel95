@@ -498,6 +498,9 @@ fn vista_bar_matches_the_reference_pc() {
     }
     let _ = ICON;
     println!("{} parts differ:\n{}", wrong.len(), wrong.join("\n"));
+    // Today's count (2026-12-16: the clock's letters, the stand-in Segoe UI): never more; lower the
+    // number when a repair brings it down.
+    assert!(wrong.len() <= 8, "{} parts differ, 8 known", wrong.len());
 }
 
 // ---- the bar's menus, the group's list and the tooltips ----
@@ -865,6 +868,9 @@ fn vista_start_matches_the_reference_pc() {
     let (at, n, all) = best_place(&capture("sm-arrow-menu"), &fb, &|_, _| false, (396, 394), 8);
     println!("arrow-menu: at {at:?}, {}x{}: {n} of {all} differ", l.width, l.height);
     println!("{} parts differ:\n{}", wrong.len(), wrong.join("\n"));
+    // Today's counts (2026-12-16): never more; lower them when a repair brings them down.
+    assert!(wrong.len() <= 46, "{} parts differ, 46 known", wrong.len());
+    assert!(n <= 26072, "the arrow button's menu: {n} pixels differ, 26072 known");
 }
 
 /// Preview pictures of the Vista style for looking at (lossless PNG, size 1), written into
