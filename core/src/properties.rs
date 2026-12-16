@@ -328,6 +328,36 @@ impl Sheet {
     pub fn style_chosen(self, shown: Values, opened: Values) -> bool {
         self == Sheet::Bevel95 && (shown.era, shown.bar_style) != (opened.era, opened.bar_style)
     }
+
+    /// Whether the size was chosen in this window: only Bevel95 Settings offers it (its Size list),
+    /// and only a change from what it showed counts.
+    pub fn size_chosen(self, shown: Values, opened: Values) -> bool {
+        self == Sheet::Bevel95 && shown.scale.quarters() != opened.scale.quarters()
+    }
+}
+
+/// Each bar style keeps its own size (settings.txt's `scale`, `scale_xp`, `scale_vista`, `scale_7`).
+/// Which style an Apply's size goes to, and when: an Apply that changes the style takes the new
+/// style's own size, and a size chosen in that same Apply is the new style's, set after the switch
+/// (an outside review of 2026-12-16: it was saved to the style left, then the new style's stored
+/// size was loaded over it); without a change of style the size goes to the style in use as before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SizeGoes {
+    /// Set before anything else, to the style in use.
+    ToCurrent,
+    /// Set after the style changed, to the new style.
+    ToNewStyle,
+    /// Not set: the new style's own size stands.
+    Nowhere,
+}
+
+/// `SizeGoes` for an Apply: whether it changes the style, and whether the size was chosen in it.
+pub fn size_goes(style_changes: bool, size_chosen: bool) -> SizeGoes {
+    match (style_changes, size_chosen) {
+        (false, _) => SizeGoes::ToCurrent,
+        (true, true) => SizeGoes::ToNewStyle,
+        (true, false) => SizeGoes::Nowhere,
+    }
 }
 
 /// The parts of the window that the mouse and the keyboard act on.
@@ -3987,6 +4017,29 @@ mod tests {
         era_only.follow_look(&two_thousand);
         assert_eq!(era_only.values.era, Era::Win2000);
         assert!(!Sheet::Bevel95.style_chosen(era_only.values, era_only.opened), "not chosen in this window");
+    }
+
+    /// An outside review of 2026-12-16: 7 at size 1 with Vista's own size 2 stored; Vista and 1.5
+    /// chosen in one Apply. The size goes to Vista, after the switch (not to 7, with Vista's 2 loaded
+    /// over it); Vista chosen alone takes Vista's own 2; a size alone is the style in use's.
+    #[test]
+    fn a_size_chosen_with_a_style_belongs_to_that_style() {
+        use crate::theme::BarStyle;
+        let opened = Values { era: Era::Win2000, bar_style: BarStyle::Seven, scale: Scale::ONE, ..values() };
+        let both = Values { bar_style: BarStyle::Vista, scale: Scale::from_quarters(6), ..opened };
+        let sheet = Sheet::Bevel95;
+        assert!(sheet.style_chosen(both, opened) && sheet.size_chosen(both, opened));
+        assert_eq!(size_goes(sheet.style_chosen(both, opened), sheet.size_chosen(both, opened)), SizeGoes::ToNewStyle);
+        let style_only = Values { bar_style: BarStyle::Vista, ..opened };
+        assert!(!sheet.size_chosen(style_only, opened));
+        assert_eq!(size_goes(true, sheet.size_chosen(style_only, opened)), SizeGoes::Nowhere, "Vista's own size stands");
+        let size_only = Values { scale: Scale::whole(2), ..opened };
+        assert_eq!(size_goes(sheet.style_chosen(size_only, opened), sheet.size_chosen(size_only, opened)), SizeGoes::ToCurrent);
+        // Only the way of drawing changed: no size chosen.
+        let way_only = Values { scale: Scale::ONE.with_way(crate::scale::Way::Smooth), ..opened };
+        assert!(!sheet.size_chosen(way_only, opened));
+        // Taskbar Properties offers no size.
+        assert!(!Sheet::Taskbar.size_chosen(both, opened));
     }
 
     /// The review of brief 112, finding 1: Bevel95 Settings open while the bar is switched from

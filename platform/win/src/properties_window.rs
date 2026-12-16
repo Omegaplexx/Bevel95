@@ -642,7 +642,9 @@ fn apply(p: &Properties) {
         // What the window offers but the person did not change goes in as it is in effect now (an
         // outside review of 2026-12-12, findings 22 and 23).
         let chosen = p.sheet.style_chosen(p.values, p.opened);
-        bar::apply_properties(p.sheet.merge_changed(p.values, p.opened, in_effect), chosen);
+        // (a size chosen in the same Apply as a style is that style's: an outside review of 2026-12-16)
+        let size = p.sheet.size_chosen(p.values, p.opened);
+        bar::apply_properties(p.sheet.merge_changed(p.values, p.opened, in_effect), chosen, size);
     }
 }
 

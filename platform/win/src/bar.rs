@@ -4255,8 +4255,10 @@ pub fn set_programs_shown(shown: Shown) {
 /// (`values`: that window's own settings, the rest as they are in effect: `Sheet::merge_changed`).
 /// `style_chosen`: the person chose the look or style in that window (`Sheet::style_chosen`); only
 /// then is a style differing from the saved one written (a 3.1 fallback's classic look is for one
-/// run: an outside review of 2026-12-12, finding 22).
-pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bool) {
+/// run: an outside review of 2026-12-12, finding 22). `size_chosen`: the person chose the size in
+/// that window (`Sheet::size_chosen`): with a change of style it is the new style's
+/// (`properties::size_goes`).
+pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bool, size_chosen: bool) {
     let bar = BAR_HWND.load(Ordering::SeqCst) as HWND;
     if values.start_with_windows != autostart::is_on() {
         autostart::set(values.start_with_windows);
@@ -4454,12 +4456,21 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
     if with_app(|app| app.scaling != values.scale.way).unwrap_or(false) {
         set_scaling(bar, values.scale.way);
     }
-    if with_app(|app| app.scale.quarters() != values.scale.quarters()).unwrap_or(false) {
+    // Each style its own size: a change of style takes the new style's, and a size chosen in the
+    // same Apply goes to the new style after the switch (`properties::size_goes`).
+    let style_changes = with_app(|app| app.era != values.era || app.bar_style != values.bar_style || (style_chosen && app.saved_style != values.bar_style))
+        .unwrap_or(false);
+    let size_differs = || with_app(|app| app.scale.quarters() != values.scale.quarters()).unwrap_or(false);
+    let goes = bevel_core::properties::size_goes(style_changes, size_chosen);
+    if goes == bevel_core::properties::SizeGoes::ToCurrent && size_differs() {
         set_size(bar, values.scale);
     }
-    if with_app(|app| app.era != values.era || app.bar_style != values.bar_style || (style_chosen && app.saved_style != values.bar_style)).unwrap_or(false) {
+    if style_changes {
         crate::failsafe::clear();
         set_era(bar, values.era, values.bar_style);
+        if goes == bevel_core::properties::SizeGoes::ToNewStyle && size_differs() {
+            set_size(bar, values.scale);
+        }
     }
     if with_app(|app| app.colors != values.colors).unwrap_or(false) {
         set_colors(bar, values.colors);
