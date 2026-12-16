@@ -168,7 +168,7 @@ fn band_master() -> Vec<u8> {
 
 /// For each of `n` screen pixels the two 1x pixels (of `len`) it lies between and the second's
 /// share of 256: bilinear, the centres aligned, the edges repeated.
-fn bilinear_taps(n: i32, len: i32, scale: Scale) -> Vec<(usize, usize, u32)> {
+pub(super) fn bilinear_taps(n: i32, len: i32, scale: Scale) -> Vec<(usize, usize, u32)> {
     let q = f64::from(scale.quarters());
     (0..n)
         .map(|i| {
@@ -182,7 +182,7 @@ fn bilinear_taps(n: i32, len: i32, scale: Scale) -> Vec<(usize, usize, u32)> {
 
 /// Two opaque pixels mixed, `t` of 256 of the way to `b` (red and blue in one word, then green).
 #[inline]
-fn lerp(a: u32, b: u32, t: u32) -> u32 {
+pub(super) fn lerp(a: u32, b: u32, t: u32) -> u32 {
     let u = 256 - t;
     let rb = (((a & 0x00FF_00FF) * u + (b & 0x00FF_00FF) * t + 0x0080_0080) >> 8) & 0x00FF_00FF;
     let g = (((a & 0x0000_FF00) * u + (b & 0x0000_FF00) * t + 0x0000_8000) >> 8) & 0x0000_FF00;
@@ -219,8 +219,8 @@ thread_local! {
 type PlaneKey = (i32, i32, i32, i32, i32, i32, bool);
 
 /// The glass (the 1x glass enlarged smoothly) and over it the zones, the band with its fades and
-/// Show desktop, from their masters, into `fb` (the final picture).
-fn glass_and_band(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, scale: Scale) {
+/// Show desktop, from their masters, into `fb` (the final picture), in its columns `cx0..cx1`.
+fn glass_and_band(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, scale: Scale, (cx0, cx1): (usize, usize)) {
     let (w, h) = (fb.width, fb.height);
     let glass = bar.glass.as_ref().filter(|g| g.width > 0 && g.height > 0);
     let basic = glass.is_none();
@@ -241,26 +241,29 @@ fn glass_and_band(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, scale: Scale
     match glass {
         // Basic: the plane over the opaque body.
         None => {
-            for (o, &ov) in fb.pixels.iter_mut().zip(plane.iter()) {
-                *o = over_fast(BASIC_BODY, ov);
+            for y in 0..hu {
+                let (out, ov) = (&mut fb.pixels[y * wu + cx0..y * wu + cx1], &plane[y * wu + cx0..y * wu + cx1]);
+                for (o, &ov) in out.iter_mut().zip(ov) {
+                    *o = over_fast(BASIC_BODY, ov);
+                }
             }
         }
         Some(g) => {
             let (xt, yt) = (bilinear_taps(w, g.width, scale), bilinear_taps(h, g.height, scale));
-            // Each glass row enlarged across once, then the rows mixed down.
+            // Each glass row enlarged across once (the columns drawn), then the rows mixed down.
             let gw = g.width as usize;
             let rows: Vec<Vec<u32>> = (0..g.height as usize)
                 .map(|j| {
                     let r = &g.pixels[j * gw..(j + 1) * gw];
-                    xt.iter().map(|&(x0, x1, tx)| lerp(r[x0], r[x1], tx)).collect()
+                    xt[cx0..cx1].iter().map(|&(x0, x1, tx)| lerp(r[x0], r[x1], tx)).collect()
                 })
                 .collect();
             for y in 0..hu {
                 let (y0, y1, ty) = yt[y];
                 let (r0, r1) = (&rows[y0], &rows[y1]);
-                let out = &mut fb.pixels[y * wu..(y + 1) * wu];
-                let ov = &plane[y * wu..(y + 1) * wu];
-                for x in 0..wu {
+                let out = &mut fb.pixels[y * wu + cx0..y * wu + cx1];
+                let ov = &plane[y * wu + cx0..y * wu + cx1];
+                for x in 0..cx1 - cx0 {
                     out[x] = over_fast(lerp(r0[x], r1[x], ty), ov[x]);
                 }
             }
@@ -335,9 +338,12 @@ fn mix(a: u32, b: u32, n: u8) -> u32 {
     [24, 16, 8, 0].iter().fold(0, |acc, &s| acc | ((((a >> s) & 255) * (255 - n) + ((b >> s) & 255) * n + 127) / 255) << s)
 }
 
-fn paint_orb(fb: &mut Framebuffer, orb: Orb, l: &Layout, scale: Scale) {
+fn paint_orb(fb: &mut Framebuffer, orb: Orb, l: &Layout, scale: Scale, clip: Rect) {
     // The 100% orb is 54 wide at the bar's left, its centre on column 27; its box the left zone.
     let w = scale.at(l.dpi.left_zone_end() + 1);
+    if clip.x >= w {
+        return;
+    }
     let states = orb_states(w, fb.height, 27 * scale.quarters());
     let (state, glow) = match orb {
         Orb::Normal => (0, None),
@@ -347,7 +353,7 @@ fn paint_orb(fb: &mut Framebuffer, orb: Orb, l: &Layout, scale: Scale) {
     };
     let pic = &states[state];
     for y in 0..pic.h.min(fb.height) {
-        for x in 0..pic.w.min(fb.width) {
+        for x in clip.x.max(0)..pic.w.min(fb.width).min(clip.right()) {
             let c = pic.get(x, y);
             let c = glow.map_or(c, |n| mix(c, states[1].get(x, y), n));
             if c != 0 {
@@ -359,18 +365,27 @@ fn paint_orb(fb: &mut Framebuffer, orb: Orb, l: &Layout, scale: Scale) {
 
 /// The task button's frame `index` (0..9: running, under the pointer, pressed, in front, ..., the
 /// pinned program's two) laid into the 1x frame `r` (margins 3, its 4x 12), `share` of it.
-fn lay_button(fb: &mut Framebuffer, index: i32, r: Rect, scale: Scale, share: u8) {
+fn lay_button(fb: &mut Framebuffer, index: i32, r: Rect, scale: Scale, share: u8, clip: Rect) {
     let xs = snapped_edges(scale, r.x, r.w, 3, 3);
+    if xs[3] <= clip.x || xs[0] >= clip.right() {
+        return;
+    }
     let ys = snapped_edges(scale, r.y, r.h, 3, 3);
     let pic = framed(M::Button, BUTTON.bytes(), 240, Rect::new(0, index * 160, 240, 160), (12, 12, 12, 12), xs, ys);
-    lay(fb, &pic, xs[0], ys[0], share, Rect::new(0, 0, fb.width, fb.height));
+    lay(fb, &pic, xs[0], ys[0], share, clip);
+}
+
+/// The columns `x0..x1` of the screen that `clip` lets through, as a rectangle as tall as `fb`.
+fn columns(clip: Rect, r: Rect) -> Rect {
+    let (x0, x1) = (clip.x.max(r.x), clip.right().min(r.right()));
+    Rect::new(x0, r.y, (x1 - x0).max(0), r.h)
 }
 
 /// A program's progress over its frame (1x `x0`, `w` wide), at the final size: the fill's width
 /// rounded at the screen's pixels, at least 4 1x pixels; a fill narrower than the picture's two
 /// side margins is them, its right end at the fill's end, cut at the frame's left; the marquee as
 /// wide as the frame, crossing it every 1500 ms.
-fn paint_progress(fb: &mut Framebuffer, progress: Progress, x0: i32, w: i32, scale: Scale) {
+fn paint_progress(fb: &mut Framebuffer, progress: Progress, x0: i32, w: i32, scale: Scale, clip: Rect) {
     let (m, pic, left, right, done) = match progress {
         Progress::Normal(v) => (M::Green, PROGRESS_GREEN, 2, 3, v),
         Progress::Error(v) => (M::Red, PROGRESS_RED, 2, 3, v),
@@ -396,13 +411,13 @@ fn paint_progress(fb: &mut Framebuffer, progress: Progress, x0: i32, w: i32, sca
     let xs = [at, at + l, at + fill - r, at + fill];
     let ys = snapped_edges(scale, 0, seven::HEIGHT, 2, 2);
     let p = framed(m, pic.bytes(), 168, Rect::new(0, 0, 168, 20), (4 * left, 4 * right, 8, 8), xs, ys);
-    lay(fb, &p, at, 0, 255, Rect::new(fx0, 0, fw, fb.height));
+    lay(fb, &p, at, 0, 255, columns(clip, Rect::new(fx0, 0, fw, fb.height)));
 }
 
 /// Windows 7's coloured light under the pointer over a frame (1x `x0`, `w` wide), at the final size:
 /// the light measured at 100% (`seven::LIGHT_PIC`), looked up by each screen pixel's place in 1x
 /// pixels, interpolated across.
-fn paint_light(fb: &mut Framebuffer, light: Light, x0: i32, w: i32, scale: Scale) {
+fn paint_light(fb: &mut Framebuffer, light: Light, x0: i32, w: i32, scale: Scale, clip: Rect) {
     let table = seven::LIGHT_PIC.bytes();
     let s = f64::from(scale.quarters()) / 4.0;
     let h = seven::HEIGHT;
@@ -422,7 +437,7 @@ fn paint_light(fb: &mut Framebuffer, light: Light, x0: i32, w: i32, scale: Scale
         } else {
             3 + (y - 3) * 33 / (h - 7).max(1)
         };
-        for fx in scale.at(x0)..scale.at(x0 + w) {
+        for fx in scale.at(x0).max(clip.x)..scale.at(x0 + w).min(clip.right()) {
             let u = (f64::from(fx) + 0.5) / s - f64::from(x0);
             let x = u.floor() as i32;
             if x < 1 || x >= w - 1 || ((x == 1 || x == w - 2) && (y == 1 || y == h - 2)) {
@@ -448,14 +463,17 @@ fn paint_light(fb: &mut Framebuffer, light: Light, x0: i32, w: i32, scale: Scale
 /// A box under the pointer (a notification icon's, the clock's, the language button's), state
 /// `press`, `lit` of it, laid into the 1x rectangle `r`.
 #[allow(clippy::too_many_arguments)]
-fn lay_box(fb: &mut Framebuffer, m: M, pic: Pic, stride: i32, m1: super::Margins, press: Press, lit: u8, r: Rect, scale: Scale) {
+fn lay_box(fb: &mut Framebuffer, m: M, pic: Pic, stride: i32, m1: super::Margins, press: Press, lit: u8, r: Rect, scale: Scale, clip: Rect) {
     if press == Press::Normal || r.w <= 0 || r.h <= 0 {
         return;
     }
     let xs = snapped_edges(scale, r.x, r.w, m1.0, m1.1);
+    if xs[3] <= clip.x || xs[0] >= clip.right() {
+        return;
+    }
     let ys = snapped_edges(scale, r.y, r.h, m1.2, m1.3);
     let p = framed(m, pic.bytes(), stride, Rect::new(0, press.index() * 116, stride, 116), (4 * m1.0, 4 * m1.1, 4 * m1.2, 4 * m1.3), xs, ys);
-    lay(fb, &p, xs[0], ys[0], lit, Rect::new(0, 0, fb.width, fb.height));
+    lay(fb, &p, xs[0], ys[0], lit, clip);
 }
 
 /// The letters for the bar at `scale`: the font their coverage comes from and how much it is
@@ -476,17 +494,40 @@ pub fn letters_for(scale: Scale, letters: Letters) -> (&'static Font, f64) {
 /// two levels by share). Enlarged: bilinear in the levels, but nearest at a whole factor of the 100%
 /// letters (`nearest`), exactly as the 1x picture enlarged.
 #[allow(clippy::too_many_arguments)]
-fn draw_letters(fb: &mut Framebuffer, font: &Font, f: f64, nearest: bool, text: &str, x: i32, y: i32, color: u32) {
+fn draw_letters(fb: &mut Framebuffer, font: &Font, f: f64, nearest: bool, text: &str, (x, y): (i32, i32), color: u32, clip: Rect) {
+    draw_letters_as(fb, font, f, nearest, text, (x, y), color, clip, false);
+}
+
+/// `draw_letters`, or with `composited` as Windows 7 draws letters onto glass (one share of the
+/// colour a pixel, `Font::draw_composited`'s table read between its steps).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_letters_as(fb: &mut Framebuffer, font: &Font, f: f64, nearest: bool, text: &str, (x, y): (i32, i32), color: u32, clip: Rect, composited: bool) {
     let cover = font.coverage(text);
     if cover.is_empty() {
+        return;
+    }
+    // (on glass: one share of the colour a pixel, the alpha kept)
+    let lay = |fb: &mut Framebuffer, px: i32, py: i32, k: [f64; 3]| {
+        let back = fb.get(px, py);
+        let a = crate::text::composited_share(k[0] + 2.0 * k[1] + k[2]);
+        let mix = |s: u32| ((f64::from((back >> s) & 255) * (255.0 - a) + f64::from((color >> s) & 255) * a) / 255.0).round() as u32;
+        fb.set(px, py, (back & 0xFF00_0000) | mix(16) << 16 | mix(8) << 8 | mix(0));
+    };
+    if f == 1.0 && !composited {
+        for ((cx, cy), k) in cover {
+            let (px, py) = (x + cx, y + cy);
+            if px >= clip.x.max(0) && py >= 0 && px < fb.width.min(clip.right()) && py < fb.height.min(clip.bottom()) {
+                let back = fb.get(px, py);
+                fb.set(px, py, crate::cleartype::blend(back, color, k));
+            }
+        }
         return;
     }
     if f == 1.0 {
         for ((cx, cy), k) in cover {
             let (px, py) = (x + cx, y + cy);
-            if px >= 0 && py >= 0 && px < fb.width && py < fb.height {
-                let back = fb.get(px, py);
-                fb.set(px, py, crate::cleartype::blend(back, color, k));
+            if px >= clip.x.max(0) && py >= clip.y.max(0) && px < fb.width.min(clip.right()) && py < fb.height.min(clip.bottom()) {
+                lay(fb, px, py, k.map(f64::from));
             }
         }
         return;
@@ -506,8 +547,8 @@ fn draw_letters(fb: &mut Framebuffer, font: &Font, f: f64, nearest: bool, text: 
     let fy0 = y + (f64::from(y0) * f).floor() as i32 - 1;
     let fy1 = y + (f64::from(y1 + 1) * f).ceil() as i32 + 1;
     let ink = |shift: u32| ((color >> shift) & 0xFF) as u8;
-    for py in fy0.max(0)..fy1.min(fb.height) {
-        for px in fx0.max(0)..fx1.min(fb.width) {
+    for py in fy0.max(0).max(clip.y)..fy1.min(fb.height).min(clip.bottom()) {
+        for px in fx0.max(0).max(clip.x)..fx1.min(fb.width).min(clip.right()) {
             let (u, v) = ((f64::from(px - x) + 0.5) / f - 0.5 - f64::from(x0), (f64::from(py - y) + 0.5) / f - 0.5 - f64::from(y0));
             let k = if nearest {
                 level((u + 0.5).floor() as i32, (v + 0.5).floor() as i32)
@@ -518,6 +559,10 @@ fn draw_letters(fb: &mut Framebuffer, font: &Font, f: f64, nearest: bool, text: 
                 [0, 1, 2].map(|i| (a[i] * (1.0 - tu) + b[i] * tu) * (1.0 - tv) + (c[i] * (1.0 - tu) + d[i] * tu) * tv)
             };
             if k.iter().all(|&l| l < 0.02) {
+                continue;
+            }
+            if composited {
+                lay(fb, px, py, k);
                 continue;
             }
             let back = fb.get(px, py);
@@ -538,45 +583,109 @@ fn draw_letters(fb: &mut Framebuffer, font: &Font, f: f64, nearest: bool, text: 
 /// picture, as large as the 1x picture enlarged (`Scale::len` of its width and height).
 pub fn upscale(rec: &Recorded, scale: Scale, letters: Letters) -> Framebuffer {
     let (bar, l) = (&rec.bar, &rec.layout);
-    let mut fb = Framebuffer::new(scale.len(l.width), scale.len(l.height), 0xFF00_0000);
-    let full = Rect::new(0, 0, fb.width, fb.height);
-    glass_and_band(&mut fb, bar, l, scale);
-    paint_orb(&mut fb, bar.orb, l, scale);
+    let (w, h) = (scale.len(l.width), scale.len(l.height));
+    // A bar that differs from the last one drawn only in its glass (a window moved behind it) is
+    // drawn again only in the columns the glass changed under, over the last picture: every step
+    // below is pixel by pixel, so those columns come out as a whole drawing would make them
+    // (`drawing_again_where_the_glass_changed_is_the_whole_drawing`).
+    let again = LAST.with(|last| {
+        let last = last.borrow();
+        let (r, s, lt, pic) = last.as_ref()?;
+        let fits = *s == scale && *lt == letters && (pic.width, pic.height) == (w, h) && r.layout == *l && same_but_glass(&r.bar, bar);
+        if !fits {
+            return None;
+        }
+        let (Some(g0), Some(g1)) = (r.bar.glass.as_ref(), bar.glass.as_ref()) else {
+            return Some((pic.clone(), None));
+        };
+        let cols = crate::seven::glass::changed_columns(g0, g1);
+        // (bilinear: a screen column mixes two 1x columns; a column more on each side)
+        Some((pic.clone(), cols.map(|(c0, c1)| (scale.at((c0 - 2).max(0)).max(0), scale.at(c1 + 2).min(w)))))
+    });
+    let fb = match again {
+        Some((pic, None)) => pic,
+        Some((mut pic, Some((x0, x1)))) => {
+            draw(&mut pic, rec, scale, letters, Rect::new(x0, 0, x1 - x0, h));
+            pic
+        }
+        None => {
+            let mut fb = Framebuffer::new(w, h, 0xFF00_0000);
+            draw(&mut fb, rec, scale, letters, Rect::new(0, 0, w, h));
+            fb
+        }
+    };
+    LAST.with(|last| *last.borrow_mut() = Some((rec.clone(), scale, letters, fb.clone())));
+    fb
+}
+
+thread_local! {
+    /// The last bar drawn from the masters: what it was drawn from and the picture.
+    static LAST: RefCell<Option<(Recorded, Scale, Letters, Framebuffer)>> = const { RefCell::new(None) };
+}
+
+/// Whether two bars differ at most in their glass's pixels (Aero or Basic alike, the glass as large).
+fn same_but_glass(a: &SevenBar, b: &SevenBar) -> bool {
+    let SevenBar { orb, slots, tray_icons, arrow, arrow_open, show_desktop, pages, tray_boxes, clock_box, time, date, clock_space, glass, language, language_box } = a;
+    let size = |g: &Option<Framebuffer>| g.as_ref().map(|g| (g.width, g.height));
+    *orb == b.orb
+        && *slots == b.slots
+        && *tray_icons == b.tray_icons
+        && *arrow == b.arrow
+        && *arrow_open == b.arrow_open
+        && *show_desktop == b.show_desktop
+        && *pages == b.pages
+        && *tray_boxes == b.tray_boxes
+        && *clock_box == b.clock_box
+        && *time == b.time
+        && *date == b.date
+        && *clock_space == b.clock_space
+        && size(glass) == size(&b.glass)
+        && *language == b.language
+        && *language_box == b.language_box
+}
+
+/// The bar drawn from `rec` into `fb` (the final picture), in the columns of `clip` only.
+fn draw(fb: &mut Framebuffer, rec: &Recorded, scale: Scale, letters: Letters, clip: Rect) {
+    let (bar, l) = (&rec.bar, &rec.layout);
+    glass_and_band(fb, bar, l, scale, (clip.x.max(0) as usize, clip.right().min(fb.width).max(clip.x.max(0)) as usize));
+    paint_orb(fb, bar.orb, l, scale, clip);
     for (slot, r) in bar.slots.iter().zip(&l.slots) {
         let fw = seven::frame_w(r.w, slot.windows);
         let frame = Rect::new(r.x, 0, fw, l.height);
         if let Some(progress) = slot.progress {
-            paint_progress(&mut fb, progress, r.x, fw, scale);
+            paint_progress(fb, progress, r.x, fw, scale, clip);
         }
         if let Some((orange, lit)) = slot.flash.map(seven::flash_look) {
-            lay_button(&mut fb, 6, frame, scale, orange);
-            paint_light(&mut fb, Light { x: r.x + fw / 2 - 1, colour: seven::FLASH_LIGHT, lit }, r.x, fw, scale);
+            lay_button(fb, 6, frame, scale, orange, clip);
+            paint_light(fb, Light { x: r.x + fw / 2 - 1, colour: seven::FLASH_LIGHT, lit }, r.x, fw, scale, clip);
         } else if let Some(light) = slot.light {
-            paint_light(&mut fb, light, r.x, fw, scale);
+            paint_light(fb, light, r.x, fw, scale, clip);
         }
         if let Some(state) = slot.frame_state() {
-            lay_button(&mut fb, state - 1, frame, scale, 255);
+            lay_button(fb, state - 1, frame, scale, 255, clip);
         } else if slot.launch > 0 {
-            lay_button(&mut fb, 3, frame, scale, slot.launch);
+            lay_button(fb, 3, frame, scale, slot.launch, clip);
         }
         if slot.windows >= 2 {
             let edge = if slot.windows == 2 { 1 } else { 2 };
             let (m, pic) = if slot.kind == SlotKind::Front || slot.hot { (M::EdgeFront, EDGE_FRONT) } else { (M::Edge, EDGE) };
             let xs = snapped_edges(scale, r.x + fw, seven::STACK_EDGE_W, 0, 0);
-            let p = framed(m, pic.bytes(), 32, Rect::new(0, edge * 160, 32, 160), (0, 0, 0, 0), xs, [0, 0, fb.height, fb.height]);
-            lay(&mut fb, &p, xs[0], 0, 255, full);
+            if xs[3] > clip.x && xs[0] < clip.right() {
+                let p = framed(m, pic.bytes(), 32, Rect::new(0, edge * 160, 32, 160), (0, 0, 0, 0), xs, [0, 0, fb.height, fb.height]);
+                lay(fb, &p, xs[0], 0, 255, clip);
+            }
         }
         if let Some(icon) = &slot.icon {
             let side = l.dpi.icon();
             let b = scale.rect(Rect::new(r.x + seven::icon_x(l.dpi, r.w, slot.windows), (l.height - side) / 2, side, side));
-            draw_final(&mut fb, icon, b);
+            draw_final(fb, icon, b, clip);
         }
     }
     if let Some(p) = l.pages {
         let frame = if bar.pages == Press::Normal { 0 } else { 1 };
         let xs = snapped_edges(scale, p.x, p.w, 0, 0);
         let pic = framed(M::Pages, PAGES.bytes(), 68, Rect::new(0, frame * 160, 68, 160), (0, 0, 0, 0), xs, [0, 0, fb.height, fb.height]);
-        lay(&mut fb, &pic, xs[0], 0, 255, full);
+        lay(fb, &pic, xs[0], 0, 255, clip);
     }
     if l.arrow_shown {
         // Aero: the open box's own picture (the arrow down). Basic keeps the arrow up while the box is
@@ -589,27 +698,27 @@ pub fn upscale(rec: &Recorded, scale: Scale, letters: Letters) -> Framebuffer {
         let r = Rect::new(l.arrow.x - 6, l.arrow.y - 7, 21, 20);
         let (xs, ys) = (snapped_edges(scale, r.x, r.w, 0, 0), snapped_edges(scale, r.y, r.h, 0, 0));
         let p = framed(m, pic.bytes(), 84, Rect::new(0, state * 80, 84, 80), (0, 0, 0, 0), xs, ys);
-        lay(&mut fb, &p, xs[0], ys[0], 255, full);
+        lay(fb, &p, xs[0], ys[0], 255, clip);
     }
     let top = l.dpi.quarters() / 2;
     for (&(press, lit), r) in bar.tray_boxes.iter().zip(&l.tray_icons) {
-        lay_box(&mut fb, M::TrayBox, TRAY_BOX, 124, (2, 2, 14, 14), press, lit, Rect::new(r.x - r.w / 4, top, r.w * 3 / 2, l.height - top), scale);
+        lay_box(fb, M::TrayBox, TRAY_BOX, 124, (2, 2, 14, 14), press, lit, Rect::new(r.x - r.w / 4, top, r.w * 3 / 2, l.height - top), scale, clip);
     }
-    lay_box(&mut fb, M::ClockBox, CLOCK_BOX, 220, (2, 2, 14, 14), bar.clock_box, 255, Rect::new(l.clock.0, top, l.clock.1 - l.clock.0 + 1, l.height - top), scale);
+    lay_box(fb, M::ClockBox, CLOCK_BOX, 220, (2, 2, 14, 14), bar.clock_box, 255, Rect::new(l.clock.0, top, l.clock.1 - l.clock.0 + 1, l.height - top), scale, clip);
     let font1 = l.dpi.letters(false);
     let (font, f) = letters_for(scale, letters);
     let nearest = letters == Letters::Original && scale.is_whole();
     let s = f64::from(scale.quarters()) / 4.0;
     if l.language.w > 0 {
         let b = l.language;
-        lay_box(&mut fb, M::LanguageBox, LANGUAGE_BOX, 52, (6, 6, 15, 13), bar.language_box, 255, seven::language_box(l.dpi, font1, &bar.language, b), scale);
+        lay_box(fb, M::LanguageBox, LANGUAGE_BOX, 52, (6, 6, 15, 13), bar.language_box, 255, seven::language_box(l.dpi, font1, &bar.language, b), scale, clip);
         let (ink_x, ink_top) = seven::language_ink_place(l.dpi);
         let x = f64::from(scale.at(b.x)) + f64::from(ink_x) * s - f64::from(seven::ink(font, &bar.language).0) * f;
         let y = f64::from(ink_top) * s - f64::from(seven::ink_top(font, &bar.language)) * f;
-        draw_letters(&mut fb, font, f, nearest, &bar.language, x.round() as i32, y.round() as i32, seven::CLOCK_COLOR);
+        draw_letters(fb, font, f, nearest, &bar.language, (x.round() as i32, y.round() as i32), seven::CLOCK_COLOR, clip);
     }
     for (icon, r) in bar.tray_icons.iter().zip(&l.tray_icons) {
-        draw_final(&mut fb, icon, scale.rect(*r));
+        draw_final(fb, icon, scale.rect(*r), clip);
     }
     // The clock's two lines: their digits' tops on the 1x rows times the size, each line centred in
     // the clock's space on the screen.
@@ -620,20 +729,27 @@ pub fn upscale(rec: &Recorded, scale: Scale, letters: Letters) -> Framebuffer {
         let w = f64::from(font.measure(text)) * f;
         let x = (f64::from(x0) + (f64::from(x1 - x0) - w) / 2.0).floor() as i32;
         let y = (f64::from(row) * s - digit).round() as i32;
-        draw_letters(&mut fb, font, f, nearest, text, x, y, seven::CLOCK_COLOR);
+        draw_letters(fb, font, f, nearest, text, (x, y), seven::CLOCK_COLOR, clip);
     }
-    fb
 }
 
 /// `icon` drawn at its final size in the screen rectangle `r` (square): shrunk (or grown) by area
-/// to the box, centred.
-fn draw_final(fb: &mut Framebuffer, icon: &Icon, r: Rect) {
+/// to the box, centred; only its columns within `clip`.
+fn draw_final(fb: &mut Framebuffer, icon: &Icon, r: Rect, clip: Rect) {
     let side = r.w.min(r.h);
-    if side <= 0 || icon.width <= 0 {
+    if side <= 0 || icon.width <= 0 || r.x >= clip.right() || r.right() <= clip.x {
         return;
     }
     let pic = if icon.width == side && icon.height == side { icon.clone() } else { icon.downscaled(side) };
-    fb.draw_icon(&pic, r.x + (r.w - pic.width) / 2, r.y + (r.h - pic.height) / 2);
+    let (x, y) = (r.x + (r.w - pic.width) / 2, r.y + (r.h - pic.height) / 2);
+    let (c0, c1) = ((clip.x - x).clamp(0, pic.width), (clip.right() - x).clamp(0, pic.width));
+    if (c0, c1) == (0, pic.width) {
+        fb.draw_icon(&pic, x, y);
+    } else if c1 > c0 {
+        // The columns let through, drawn as the whole picture draws them (pixel by pixel).
+        let pixels = pic.pixels.chunks_exact(pic.width as usize).flat_map(|row| row[c0 as usize..c1 as usize].iter().copied()).collect();
+        fb.draw_icon(&Icon { width: c1 - c0, height: pic.height, pixels }, x + c0, y);
+    }
 }
 
 /// The bytes the kept pictures take now (for the cost's report).
@@ -682,6 +798,63 @@ mod tests {
         assert_eq!(lerp(0xFF10_2030, 0xFF90_A0B0, 0), 0xFF10_2030);
         assert_eq!(lerp(0xFF10_2030, 0xFF90_A0B0, 256), 0xFF90_A0B0);
         assert_eq!(lerp(0xFF00_0000, 0xFFFF_FFFF, 128), 0xFF80_8080);
+    }
+
+    /// A bar whose glass changed in a few columns (a window moving behind it) drawn again over the
+    /// last picture is the whole drawing of the new bar, pixel for pixel, at quarter and whole
+    /// sizes, with pictures, a stack, a light and the clock over the columns that change; an equal
+    /// bar is the last picture.
+    #[test]
+    fn drawing_again_where_the_glass_changed_is_the_whole_drawing() {
+        use crate::paint::{self, Bar, Pinned, Task, TaskState};
+        let font = crate::text::stored("Tahoma", 11, false).unwrap();
+        let fonts = crate::text::Fonts { regular: &font, bold: &font };
+        let icon = |side: i32, seed: u32| Icon { width: side, height: side, pixels: (0..side * side).map(|k| 0xFF00_0000 | ((k as u32 ^ seed).wrapping_mul(2_654_435_761) & 0x00FF_FFFF)).collect() };
+        let glass = |seed: u32, w: i32| {
+            let mut g = Framebuffer::new(w, 40, 0);
+            for (k, p) in g.pixels.iter_mut().enumerate() {
+                *p = 0xFF00_0000 | ((k as u32 ^ seed).wrapping_mul(2_654_435_761) & 0x00FF_FFFF);
+            }
+            g
+        };
+        for q in [6, 8, 13] {
+            let s = Scale::from_quarters(q);
+            let w1 = 900;
+            let mut bar = Bar {
+                clock: "3:45 PM".into(),
+                date: "12/15/2026".into(),
+                tray: (0..3).map(|k| Some(icon(s.len(16), k))).collect(),
+                tasks: (0..4).map(|k| Task { title: format!("Task {k}"), icon: Some(icon(16, k)), state: TaskState::Normal }).collect(),
+                pinned: (0..3).map(|k| Pinned { icon: Some(icon(32, 10 + k)), task: (k < 2).then_some(k as usize) }).collect(),
+                big_icons: (0..4).map(|k| Some(icon(32, 30 + k))).collect(),
+                task_windows: vec![1, 3, 1, 2],
+                seven_glass: Some(glass(1, w1)),
+                ..Bar::default()
+            };
+            let record = |bar: &Bar| {
+                let mut fb = Framebuffer::new(w1, 40, 0);
+                crate::seven4::bar::record(|| paint::paint_bar(&mut fb, &crate::theme::WIN7, &fonts, bar)).1.unwrap()
+            };
+            LAST.with(|l| *l.borrow_mut() = None);
+            let first = upscale(&record(&bar), s, Letters::Smooth);
+            // The same bar again: the last picture.
+            assert_eq!(upscale(&record(&bar), s, Letters::Smooth), first);
+            // A window's width of glass changed across the slots, then at the bar's right (the clock).
+            for (x0, x1) in [(60, 180), (820, 900), (0, 3)] {
+                let mut g = bar.seven_glass.clone().unwrap();
+                for y in 0..40 {
+                    for x in x0..x1 {
+                        g.set(x, y, g.get(x, y) ^ 0x0033_CC77);
+                    }
+                }
+                bar.seven_glass = Some(g);
+                let rec = record(&bar);
+                let again = upscale(&rec, s, Letters::Smooth);
+                LAST.with(|l| *l.borrow_mut() = None);
+                let whole = upscale(&rec, s, Letters::Smooth);
+                assert!(again == whole, "size {s}, columns {x0}..{x1}: drawn again differs from the whole drawing");
+            }
+        }
     }
 
     #[test]

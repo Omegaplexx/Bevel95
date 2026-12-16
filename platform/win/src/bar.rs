@@ -5264,6 +5264,7 @@ fn paint_bar(bar: HWND) {
             perf::record(Metric::BarPaint, elapsed.saturating_sub(layout));
         }
         let present = perf::timer(Metric::BarPresent);
+        let upscale_time = perf::timer(Metric::BarUpscale);
         let mut screen = if upscaled {
             bevel_core::xp4::upscale(&fb, &ops, bar_scale)
         } else if let Some(rec) = &seven_record {
@@ -5272,6 +5273,7 @@ fn paint_bar(bar: HWND) {
         } else {
             bar_scale.enlarge(&fb)
         };
+        drop(upscale_time);
         // XP's and 7's live pictures at their final size over the enlarged bar (the owner,
         // 2026-11-25: a deliberate exception to "paint at 1x and enlarge").
         if final_scale == bar_scale {
@@ -5279,7 +5281,9 @@ fn paint_bar(bar: HWND) {
                 paint::draw_final_icon(&mut screen, bar_scale, *r, icon);
             }
         }
+        let blit_time = perf::timer(Metric::BarBlit);
         blit(hdc, &screen, width);
+        drop(blit_time);
         drop(present);
         // Where the icons and the well are on the screen: for programs that ask where their
         // icon is, and for the stand-in windows (only moved when that changed).

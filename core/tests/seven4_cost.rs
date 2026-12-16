@@ -35,6 +35,97 @@ fn median(n: usize, mut f: impl FnMut()) -> u128 {
     t[n / 2]
 }
 
+/// Where one new glass frame's time goes on the bar's two threads, at 100%, 2 and 4 (2560 wide):
+/// the glass's thread reduces the screen read to the bar's 1x pixels, blurs and tints them and lays
+/// the reflection; the bar's thread paints the 1x bar (recorded) and, above size 1, draws it anew
+/// from the masters (or enlarges it).
+#[test]
+#[ignore = "timings, by hand"]
+fn where_a_glass_frame_goes() {
+    let sky = glass::Colorization::default();
+    let screen_w = 2560;
+    let theme = &bevel_core::theme::WIN7;
+    let font = bevel_core::text::stored("Tahoma", 11, false).unwrap();
+    let fonts = Fonts { regular: &font, bold: &font };
+    for q in [4, 8, 16] {
+        let s = Scale::from_quarters(q);
+        let (rx, ry) = glass::reach_on_screen(s);
+        let h = s.len(40);
+        let around = backdrop(screen_w + 2 * rx, h + ry);
+        let w1 = s.old_cover(screen_w);
+        let origin = (4 * rx - glass::REACH_X * q, 4 * ry - glass::REACH_Y * q);
+        let reduce_us = if q == 4 {
+            0
+        } else {
+            median(21, || {
+                std::hint::black_box(glass::reduce(&around, s, origin, w1 + 2 * glass::REACH_X, 40 + 2 * glass::REACH_Y));
+            })
+        };
+        let small = if q == 4 { around.clone() } else { glass::reduce(&around, s, origin, w1 + 2 * glass::REACH_X, 40 + 2 * glass::REACH_Y) };
+        let (gx, gy) = if q == 4 { (rx, ry) } else { (glass::REACH_X, glass::REACH_Y) };
+        let blur_us = median(21, || {
+            std::hint::black_box(glass::glass(&small, gx, gy, w1, 40, &sky));
+        });
+        let mut g = glass::glass(&small, gx, gy, w1, 40, &sky);
+        let reflect_us = median(21, || {
+            glass::reflect(&mut g, 0, 1400 / q * 4, w1, 1440 * 4 / q);
+        });
+        // A day's bar: five pinned programs, three of them running, two more running, five
+        // notification icons at their final size (16 x the size).
+        let icon = |side: i32, seed: u32| {
+            let pixels = (0..side * side).map(|k| 0xFF00_0000 | ((k as u32 ^ seed).wrapping_mul(2_654_435_761) & 0x00FF_FFFF)).collect();
+            bevel_core::fb::Icon { width: side, height: side, pixels }
+        };
+        let tasks: Vec<paint::Task> = (0..5).map(|k| paint::Task { title: format!("Task {k}"), icon: Some(icon(16, k)), state: bevel_core::paint::TaskState::Normal }).collect();
+        let pinned = (0..5).map(|k| paint::Pinned { icon: Some(icon(32, 10 + k)), task: (k < 3).then_some(k as usize) }).collect();
+        let tray_side = s.len(16);
+        let bar = Bar {
+            clock: "3:45 PM".into(),
+            date: "12/15/2026".into(),
+            tray: (0..5).map(|k| Some(icon(tray_side, 20 + k))).collect(),
+            tasks,
+            pinned,
+            big_icons: (0..5).map(|k| Some(icon(32, 30 + k))).collect(),
+            task_windows: vec![1, 2, 1, 1, 3],
+            seven_glass: Some(g),
+            ..Bar::default()
+        };
+        let mut fb = Framebuffer::new(w1, 40, 0);
+        let paint_us = median(21, || {
+            let (_, rec) = bevel_core::seven4::bar::record(|| paint::paint_bar(&mut fb, theme, &fonts, &bar));
+            std::hint::black_box(rec);
+        });
+        let (_, rec) = bevel_core::seven4::bar::record(|| paint::paint_bar(&mut fb, theme, &fonts, &bar));
+        let rec = rec.unwrap();
+        let _ = bevel_core::seven4::bar::upscale(&rec, s, bevel_core::seven4::bar::Letters::Smooth);
+        let draw_us = if q == 4 {
+            0
+        } else {
+            median(21, || {
+                std::hint::black_box(bevel_core::seven4::bar::upscale(&rec, s, bevel_core::seven4::bar::Letters::Smooth));
+            })
+        };
+        // The same bar without its pictures: what drawing the pictures costs.
+        let bare = Bar { tray: vec![None; 5], pinned: (0..5).map(|k| paint::Pinned { icon: None, task: (k < 3).then_some(k as usize) }).collect(), big_icons: vec![None; 5], tasks: (0..5).map(|k| paint::Task { title: format!("Task {k}"), icon: None, state: bevel_core::paint::TaskState::Normal }).collect(), ..bar.clone() };
+        let (_, rec_bare) = bevel_core::seven4::bar::record(|| paint::paint_bar(&mut fb, theme, &fonts, &bare));
+        let rec_bare = rec_bare.unwrap();
+        let bare_us = if q == 4 {
+            0
+        } else {
+            median(21, || {
+                std::hint::black_box(bevel_core::seven4::bar::upscale(&rec_bare, s, bevel_core::seven4::bar::Letters::Smooth));
+            })
+        };
+        println!("size {s}: drawn from the masters without the pictures {bare_us} us");
+        println!(
+            "size {s}: screen read {}x{} ({} px); reduce {reduce_us} us; blur and tint {w1}x40 {blur_us} us; reflection {reflect_us} us; the 1x bar painted {paint_us} us; drawn from the masters {draw_us} us",
+            around.width,
+            around.height,
+            around.width * around.height
+        );
+    }
+}
+
 #[test]
 #[ignore = "timings, by hand"]
 fn the_glass_before_and_after() {

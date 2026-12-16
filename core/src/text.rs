@@ -71,6 +71,15 @@ const STORED: [(&str, i32, bool, crate::art::Pic); 19] = [
 const COMPOSITED: [u8; 25] =
     [0, 18, 39, 56, 72, 86, 101, 114, 127, 138, 149, 159, 170, 177, 184, 193, 202, 205, 212, 219, 224, 230, 240, 245, 255];
 
+/// `COMPOSITED` between its steps: the share (0..255) for levels summing `r + 2g + b` = `sum`
+/// (0..24; levels between whole ones, as letters drawn at another size give).
+pub(crate) fn composited_share(sum: f64) -> f64 {
+    let s = sum.clamp(0.0, 24.0);
+    let (k, t) = (s.floor() as usize, s - s.floor());
+    let at = |i: usize| f64::from(COMPOSITED[i.min(24)]);
+    at(k) * (1.0 - t) + at(k + 1) * t
+}
+
 /// Windows 7's own letters (brief 120): Segoe UI 9 pt with ClearType at 100, 125, 150, 175 and
 /// 200% (12, 15, 18, 21, 24 px), drawn by the owner's Windows 7 Reference PC itself and stored with
 /// their coverage levels (`Font::new_smooth`; made by `core/tests/seven_letters.rs`), and the
