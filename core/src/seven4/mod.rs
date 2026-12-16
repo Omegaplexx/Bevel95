@@ -16,10 +16,15 @@
 //! - [`bar`]: the taskbar and the orb, Aero and Basic (stage 2).
 //! - [`menu`]: the Start menu (stage 3).
 //! - [`popup`]: popup menus, a stack's list and tooltips (stage 4).
+//! - [`frame`]: DWM's glass frame from the new 8-coefficient material; [`flyout`]: the box of hidden
+//!   icons and the Jump List; [`peek`]: Aero Peek's sheets (stage 5).
 
 pub mod bar;
+pub mod flyout;
+pub mod frame;
 pub mod menu;
 pub mod orb;
+pub mod peek;
 pub mod popup;
 
 use crate::fb::Rect;

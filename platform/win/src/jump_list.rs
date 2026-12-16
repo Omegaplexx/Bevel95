@@ -99,6 +99,9 @@ struct Open {
     sunk: i32,
     /// The picture over black and its coverage (painted again when the light moves).
     picture: Option<(Framebuffer, Vec<u8>)>,
+    /// Drawn sharp at the size (stage 5, `seven4::flyout::jump`): the letters' way; None: the 100%
+    /// picture enlarged.
+    hd: Option<bevel_core::seven4::bar::Letters>,
 }
 
 /// The list's motion timer and its tick.
@@ -640,12 +643,15 @@ fn build(owner: HWND, program: Program, places: Vec<Place>, previous: HWND, moti
         return;
     };
     let screen = Rect::new(monitor.left, monitor.top, monitor.right - monitor.left, monitor.bottom - monitor.top);
+    let hd = crate::tray_box::sharp_letters(factor);
     let (tasks, words): (Vec<Entry>, Vec<String>) = entries_of(&program).into_iter().unzip();
     let entries: Vec<Entry> = (0..places.len()).map(Entry::Place).chain(tasks).collect();
     let lines_of = |l: &JumpLayout| {
         let tasks = words.iter().enumerate().map(|(i, w)| {
             let k = places.len() + i;
-            (if i == 0 { program.icon.clone() } else { entry_icon(entries[k], l.icons[k].w) }, w.clone())
+            // (drawn sharp: the glyphs from their masters at their final size)
+            let n = if hd.is_some() { factor.len(l.icons[k].w) } else { l.icons[k].w };
+            (if i == 0 { program.icon.clone() } else { entry_icon(entries[k], n, hd.is_some()) }, w.clone())
         });
         let own = places.iter().map(|p| (p.icon.clone().or_else(|| (!p.name.is_empty()).then(|| program.icon.clone()).flatten()), p.name.clone()));
         own.chain(tasks).collect::<Vec<_>>()
@@ -724,6 +730,7 @@ fn build(owner: HWND, program: Program, places: Vec<Place>, previous: HWND, moti
             motion,
             sunk,
             picture: None,
+            hd,
         })
     });
     present((shown * 255.0).round() as u8);
@@ -739,14 +746,15 @@ fn build(owner: HWND, program: Program, places: Vec<Place>, previous: HWND, moti
 }
 
 /// The picture of an entry that is not the program's own: the pin, the unpin, the close.
-fn entry_icon(entry: Entry, n: i32) -> Option<Icon> {
+/// `sharp`: from its master (the list drawn sharp above size 1), else Windows 7's own picture.
+fn entry_icon(entry: Entry, n: i32, sharp: bool) -> Option<Icon> {
     let which = match entry {
         Entry::Unpin => 0,
         Entry::Pin => 1,
         Entry::Close => 2,
         Entry::Start | Entry::Place(_) => return None,
     };
-    Some(bevel_core::style_pictures::seven_jump(which, n))
+    Some(if sharp { bevel_core::seven4::flyout::jump_glyph(which, n) } else { bevel_core::style_pictures::seven_jump(which, n) })
 }
 
 /// The layered window of a list at `rect`: under Aero DWM's shadow round it (enlarged by `factor`
@@ -846,6 +854,12 @@ fn present(alpha: u8) {
 /// (`layered::coverage_of`), at its 1x pixels and enlarged by the factor (above size 2), under Basic
 /// the face enlarged by the factor, wholly the window's.
 fn picture(o: &Open) -> (Framebuffer, Vec<u8>) {
+    // Drawn sharp at the size (stage 5): the frame from the new material over the 1x glass enlarged
+    // smoothly, the face and its entries from their masters.
+    if let Some(letters) = o.hd {
+        let behind = o.aero.as_ref().map(|(glass, screen)| bevel_core::seven4::frame::Behind { glass, at: (o.rect.x - screen.x, o.rect.y - screen.y), screen: (screen.w, screen.h) });
+        return bevel_core::seven4::flyout::jump(&o.layout, o.factor, letters, &o.lines, o.hot, o.pin_hot, behind);
+    }
     match &o.aero {
         Some((glass, screen)) => {
             let f = o.factor;

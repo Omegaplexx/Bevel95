@@ -3801,7 +3801,161 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
             image: seven_hd_tooltip_scene(q),
         });
     }
+    // 2026-12-15, stage 5: DWM's frame from the new material, the box of hidden icons, the Jump
+    // List and Aero Peek's sheets drawn sharp at the size.
+    for (q, label) in [(6, "1-5"), (8, "2"), (16, "4")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-box-aero-{label}"),
+            caption: "7's box of hidden icons with Aero drawn from Bevel95's own masters (2026-12-15): DWM's frame and shadow from the new 8-coefficient material over the 1x glass of a made-up backdrop enlarged smoothly, the corners' glow and the band, the face, the middle cell under the pointer (1061), the Customize band and link; one icon given large (sharp), two small",
+            image: seven_hd_box_scene(q, true),
+        });
+    }
+    scenes.push(Scene {
+        section,
+        name: "win7-hd-box-basic-2".into(),
+        caption: "The same box at 2 in Windows 7 Basic: its one-pixel frame (646464) two pixels, no glass, the cells plain",
+        image: seven_hd_box_scene(8, false),
+    });
+    for (q, label) in [(6, "1-5"), (8, "2"), (16, "4")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-jump-aero-{label}"),
+            caption: "7's Jump List with Aero from Bevel95's own masters: DWM's frame from the new material, the face (779), two categories' titles and lines, a pinned place under the pointer with its unpin glyph (jump-unpin-16), the tasks' band, the program's picture, the unpin and close glyphs at their final size, the letters smoothed in grey",
+            image: seven_hd_jump_scene(q, true),
+        });
+    }
+    scenes.push(Scene {
+        section,
+        name: "win7-hd-jump-basic-2".into(),
+        caption: "The same Jump List at 2 in Windows 7 Basic (its one-pixel frame, PROVISIONAL as at 1x)",
+        image: seven_hd_jump_scene(8, false),
+    });
+    for (q, label) in [(8, "2"), (16, "4")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-peek-{label}"),
+            caption: "Aero Peek's sheets from the new 4-byte material: an inactive window's sheet behind the active one's over a made-up backdrop, the reflection once over both, the outline, the shadow and the glow a pixel times the size",
+            image: seven_hd_peek_scene(q),
+        });
+    }
     scenes
+}
+
+/// The made-up backdrop of the stage 5 and 6 scenes at a point given in 1x pixels: tilted bands of
+/// four colours.
+fn hd_backdrop(x: f64, y: f64) -> u32 {
+    let k = ((x + y / 2.0) / 37.0).floor() as i64;
+    [rgb(0x3A6EA5), rgb(0xE8C547), rgb(0x2D8A4E), rgb(0xB03A48)][k.rem_euclid(4) as usize]
+}
+
+/// A layered window's picture (over black, its shares) laid over the made-up backdrop at `scale`,
+/// its top-left at the final pixel (x, y) of a canvas `w` x `h`.
+fn hd_over_backdrop(pic: &Framebuffer, shares: &[u8], scale: Scale, (x0, y0): (i32, i32), (w, h): (i32, i32)) -> Framebuffer {
+    let s = f64::from(scale.quarters()) / 4.0;
+    let mut out = Framebuffer::new(w, h, 0);
+    for y in 0..h {
+        for x in 0..w {
+            let b = hd_backdrop((f64::from(x) + 0.5) / s, (f64::from(y) + 0.5) / s);
+            let (u, v) = (x - x0, y - y0);
+            let inside = u >= 0 && v >= 0 && u < pic.width && v < pic.height;
+            let (p, a) = if inside { (pic.get(u, v), u32::from(shares[(v * pic.width + u) as usize])) } else { (0, 0) };
+            let ch = |sh: u32| (((p >> sh) & 255).min(a) + (((b >> sh) & 255) * (255 - a) + 127) / 255).min(255);
+            out.set(x, y, 0xFF00_0000 | ch(16) << 16 | ch(8) << 8 | ch(0));
+        }
+    }
+    out
+}
+
+/// The 1x glass of the made-up backdrop behind a window `w` x `h` whose top-left is at the 1x point
+/// (x, y), as the platform reads it (`glass::bare_glass_at`: blurred and tinted, Sky; no reflection).
+fn hd_glass(x: i32, y: i32, w: i32, h: i32) -> Framebuffer {
+    use bevel_core::seven::glass;
+    let (rx, ry) = (glass::REACH_X, glass::REACH_Y);
+    let mut around = Framebuffer::new(w + 2 * rx, h + 2 * ry, 0);
+    for v in 0..around.height {
+        for u in 0..around.width {
+            around.set(u, v, hd_backdrop(f64::from(x + u - rx) + 0.5, f64::from(y + v - ry) + 0.5));
+        }
+    }
+    glass::glass(&around, rx, ry, w, h, &glass::Colorization::default())
+}
+
+/// 7's box of three hidden icons at Bevel95's size `quarters` from its masters, with Aero (on the
+/// made-up backdrop's glass) or Basic, the middle cell under the pointer.
+fn seven_hd_box_scene(quarters: i32, aero: bool) -> Framebuffer {
+    use bevel_core::seven::{Dpi, Press, overflow};
+    let scale = Scale::from_quarters(quarters);
+    let l = overflow::layout(Dpi::P100, 3, aero);
+    let icons = [Some(icon(&COMPUTER, 4)), Some(icon(&FOLDER, 1)), Some(icon(&MAIL, 1))];
+    let boxes = if aero { vec![(Press::Normal, 0), (Press::Hot, 255), (Press::Normal, 0)] } else { vec![(Press::Normal, 0); 3] };
+    let (x1, y1) = (60, 40);
+    let glass = hd_glass(x1, y1, l.width, l.height);
+    let behind = aero.then(|| bevel_core::seven4::frame::Behind { glass: &glass, at: (scale.len(x1), scale.len(y1)), screen: (scale.len(1280), scale.len(1024)) });
+    let (pic, shares) = bevel_core::seven4::flyout::tray_box(&l, scale, bevel_core::seven4::bar::Letters::Smooth, &icons, &boxes, behind);
+    let [sl, st, ..] = bevel_core::seven4::frame::shadow(scale);
+    let at = if aero { (scale.len(x1) - sl, scale.len(y1) - st) } else { (scale.len(x1), scale.len(y1)) };
+    hd_over_backdrop(&pic, &shares, scale, at, (scale.len(x1 + l.width + 40), scale.len(y1 + l.height + 40)))
+}
+
+/// 7's Jump List of Windows Explorer at Bevel95's size `quarters` from its masters, with Aero or
+/// Basic: two pinned and frequent places (made-up), the first place under the pointer, its tasks.
+fn seven_hd_jump_scene(quarters: i32, aero: bool) -> Framebuffer {
+    use bevel_core::seven::{Dpi, flyout, jump};
+    let scale = Scale::from_quarters(quarters);
+    let places = [("Pinned", "Downloads", Some(true)), ("Frequent", "Projects", Some(false)), ("Frequent", "Pictures", Some(false))];
+    let tasks = ["Windows Explorer", jump::UNPIN, jump::CLOSE_ONE];
+    let edge = if aero { flyout::border(Dpi::P100) } else { 1 };
+    let l = jump::layout_with(Dpi::P100, &places, &tasks, edge);
+    let n = bevel_core::seven4::flyout::final_side(Dpi::P100, scale);
+    let sharp = |w: usize| Some(bevel_core::seven4::flyout::jump_glyph(w, n));
+    let entries: Vec<(Option<Icon>, String)> = places
+        .iter()
+        .map(|p| (Some(icon(&FOLDER, 1)), p.1.to_string()))
+        .chain([(Some(icon(&FOLDER, 2)), tasks[0].to_string()), (sharp(0), tasks[1].to_string()), (sharp(2), tasks[2].to_string())])
+        .collect();
+    let (x1, y1) = (40, 30);
+    let glass = hd_glass(x1, y1, l.width, l.height);
+    let behind = aero.then(|| bevel_core::seven4::frame::Behind { glass: &glass, at: (scale.len(x1), scale.len(y1)), screen: (scale.len(1280), scale.len(1024)) });
+    let (pic, shares) = bevel_core::seven4::flyout::jump(&l, scale, bevel_core::seven4::bar::Letters::Smooth, &entries, Some(0), false, behind);
+    let [sl, st, ..] = bevel_core::seven4::frame::shadow(scale);
+    let at = if aero { (scale.len(x1) - sl, scale.len(y1) - st) } else { (scale.len(x1), scale.len(y1)) };
+    hd_over_backdrop(&pic, &shares, scale, at, (scale.len(x1 + l.width + 40), scale.len(y1 + l.height + 40)))
+}
+
+/// Aero Peek's sheets at Bevel95's size `quarters` from the new material over the made-up backdrop:
+/// an inactive window's behind the active one's (screen pixels of a 1x region 520 x 340 times the
+/// size).
+fn seven_hd_peek_scene(quarters: i32) -> Framebuffer {
+    use bevel_core::seven::peek::Sheet;
+    let scale = Scale::from_quarters(quarters);
+    let screen = Rect::new(0, 0, scale.len(520), scale.len(340));
+    let sheets = [
+        Sheet { rect: scale.rect(Rect::new(40, 30, 260, 180)), active: false, maximized: false },
+        Sheet { rect: scale.rect(Rect::new(180, 110, 290, 190)), active: true, maximized: false },
+    ];
+    let (pic, shares) = bevel_core::seven4::peek::paint(screen, screen, &sheets, scale);
+    hd_over_backdrop(&pic, &shares, scale, (0, 0), (screen.w, screen.h))
+}
+
+/// 2026-12-15, stage 5: the box and the Jump List drawn from their masters are as large as their
+/// windows (with DWM's shadow under Aero) at every quarter size, and the frame's client shows the
+/// face (the frame is laid round it, never over it).
+#[test]
+fn the_sharp_flyouts_are_as_large_as_their_windows() {
+    use bevel_core::seven::{Dpi, Press, overflow};
+    let l = overflow::layout(Dpi::P100, 2, true);
+    let glass = Framebuffer::new(l.width, l.height, rgb(0x335577));
+    for q in [5, 6, 7, 8, 10, 12, 16] {
+        let s = Scale::from_quarters(q);
+        let behind = bevel_core::seven4::frame::Behind { glass: &glass, at: (100, 100), screen: (1920, 1080) };
+        let (pic, shares) = bevel_core::seven4::flyout::tray_box(&l, s, bevel_core::seven4::bar::Letters::Smooth, &[None, None], &[(Press::Normal, 0); 2], Some(behind));
+        let [a, b, c, d] = bevel_core::seven4::frame::shadow(s);
+        assert_eq!((pic.width, pic.height), (a + s.len(l.width) + c, b + s.len(l.height) + d), "q {q}");
+        assert_eq!(shares.len(), (pic.width * pic.height) as usize);
+        let cell = s.rect(l.cells[0]);
+        assert_eq!(pic.get(a + cell.x + 1, b + cell.y + 1) & 0xFF_FFFF, 0xFF_FFFF, "q {q}: the white face in the client");
+    }
 }
 
 /// 7's popup menu at Bevel95's size `quarters` drawn from its masters (`seven4::popup`): the bar's

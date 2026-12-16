@@ -39,7 +39,7 @@ pub const SHOWN_OTHERS: usize = 0;
 pub const FRAME: u32 = 0xFF64_6464;
 pub const FACE: u32 = 0xFFFF_FFFF;
 /// The Customize band: its fading first rows, its colour, the link's colour and words.
-const BAND_FADE: [u32; 5] = [0xFFCC_D9EA, 0xFFD9_E3F0, 0xFFE8_EEF7, 0xFFED_F2F9, 0xFFF0_F4FA];
+pub(crate) const BAND_FADE: [u32; 5] = [0xFFCC_D9EA, 0xFFD9_E3F0, 0xFFE8_EEF7, 0xFFED_F2F9, 0xFFF0_F4FA];
 pub const BAND: u32 = 0xFFF1_F5FB;
 pub const LINK: u32 = 0xFF00_66CC;
 pub const CUSTOMIZE: &str = "Customize...";

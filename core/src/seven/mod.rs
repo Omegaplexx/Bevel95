@@ -154,7 +154,7 @@ impl Dpi {
     }
 
     /// A value measured at 100..200% (`table[q - 4]`), carried on past 200% by its last step.
-    const fn measured(self, table: [i32; 5]) -> i32 {
+    pub(crate) const fn measured(self, table: [i32; 5]) -> i32 {
         let q = self.quarters;
         if q <= 8 { table[(q - 4) as usize] } else { table[4] + (table[4] - table[3]) * (q - 8) }
     }

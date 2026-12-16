@@ -85,12 +85,12 @@ const FIRST_ROW: [i32; 5] = [6, 5, 5, 5, 5];
 const STEP2: [i32; 5] = [44, 53, 63, 73, 77];
 /// A category title's letters' cell, from its row's top and from the face's left (the capitals'
 /// ink from face column 8 or 9, their tops 7 rows under the title's row at 96 DPI; 192 not measured).
-const TITLE_CELL: [i32; 5] = [3, 4, 5, 6, 7];
+pub(crate) const TITLE_CELL: [i32; 5] = [3, 4, 5, 6, 7];
 const TITLE_X: [i32; 5] = [7, 7, 8, 8, 9];
 
 /// The part of a line Windows 7 keeps: its first 63 characters; when it cut more, it draws "..."
 /// after them, past the width it gave them (names of 80 characters at 144 and 192 DPI).
-fn kept(line: &str) -> (&str, bool) {
+pub(crate) fn kept(line: &str) -> (&str, bool) {
     match line.char_indices().nth(63) {
         Some((i, _)) => (&line[..i], true),
         None => (line, false),
@@ -237,8 +237,8 @@ pub fn paint(fb: &mut Framebuffer, l: &JumpLayout, entries: &[(Option<Icon>, Str
 }
 
 /// The categories' titles' ink, and their line's: 003399 at alpha 77, premultiplied.
-const TITLE_INK: u32 = 0xFF00_3399;
-const LINE: u32 = 0x4D00_0F2E;
+pub(crate) const TITLE_INK: u32 = 0xFF00_3399;
+pub(crate) const LINE: u32 = 0x4D00_0F2E;
 
 /// Paints the Aero list into `fb`, the window's picture with DWM's shadow round it (`flyout::SHADOW`
 /// wider and higher than the layout): DWM's frame over `glass`, the glass behind the window without

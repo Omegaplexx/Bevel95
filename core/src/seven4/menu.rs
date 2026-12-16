@@ -407,7 +407,12 @@ pub(super) fn letters(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &
 /// `letters`, and with `fit` Windows 7's own letters made a little smaller where they would be wider
 /// than the 1x line times the size (a box that hugs its text, as a tooltip: its margin kept).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn letters_fit(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, (x1, y1): (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect, fit: bool) {
+pub(super) fn letters_fit(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, cell: (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect, fit: bool) {
+    letters_in(fb, scale, how, font1, px1, |p| crate::text::segoe(p, italic), cell, text, color, on_glass, clip, fit);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn letters_in(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, stored: impl Fn(i32) -> &'static Font, (x1, y1): (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect, fit: bool) {
     if text.is_empty() {
         return;
     }
@@ -417,7 +422,7 @@ pub(super) fn letters_fit(fb: &mut Framebuffer, scale: Scale, how: Letters, font
         Letters::Smooth => {
             let want = f64::from(px1) * s;
             let base = [24, 21, 18, 15, 12].into_iter().find(|&p| f64::from(p) <= want + 1e-9).unwrap_or(12);
-            let font = crate::text::segoe(base, italic);
+            let font = stored(base);
             let mut f = want / f64::from(base);
             let (wide, room) = (f64::from(font.measure(text)) * f, f64::from(font1.measure(text)) * s);
             if fit && wide > room && wide > 0.0 {
