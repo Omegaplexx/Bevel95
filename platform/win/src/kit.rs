@@ -20,7 +20,9 @@ fn bar_look() -> Option<Look> {
 /// What the property sheets paint with: the bar's look; under the 7 style's Aero look Windows 7's
 /// dialog colours and controls (`WIN7_DIALOGS`; the sheets put Windows 7's frame round
 /// themselves). Windows 7 Basic keeps the sheets as they were before Aero came (the bar's look);
-/// Aero is on as the bar has it (`bar::aero_now`: at 100% only).
+/// Aero is on as the bar has it (`bar::aero_now`: at every size since 2026-12-12). Above size 1 with
+/// `seven_drawn = upscaled` the host lays the 7 skin's parts again from their masters (stage 8,
+/// `aero_controls::upscaled`, winkit's `kit/paint.rs`).
 fn sheet_look() -> Option<Look> {
     let look = bar_look()?;
     if !crate::bar::aero_now() {

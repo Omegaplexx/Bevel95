@@ -6144,8 +6144,9 @@ fn set_scaling(bar: HWND, way: bevel_core::scale::Way) {
 fn size_changed(bar: HWND) {
     reposition_anew(bar);
     refresh(bar);
-    // Aero is drawn at 100% only: the new size may have turned it off (the sheets follow in
-    // `look_changed` below).
+    // Aero is on at every size (since 2026-12-12); the check stays for the other ways it turns off
+    // (the sheets follow in `look_changed` below, drawn from the masters above size 1 with
+    // `seven_drawn = upscaled`).
     aero_check(true);
     // Bevel95's other programs take the new size too: they read settings.txt again.
     kit::tell_programs_look_changed();
