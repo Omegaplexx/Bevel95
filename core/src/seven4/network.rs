@@ -180,7 +180,7 @@ fn paint_wifi(fb: &mut Framebuffer, l: &NetworkLayout, w: &WifiLayout, wifi: &[I
     let signal = sn::SIGNAL;
     let line = (rp(4) + font.height).max(signal);
     let content = rp(24).max(line);
-    for (k, n) in wifi.iter().enumerate().take(w.shown) {
+    for (k, n) in wifi.iter().enumerate().skip(w.first).take(w.shown) {
         let r = sn::wifi_row(l, w, k);
         let selected = w.selected == Some(k);
         let hot = s.wifi_hot == Some(k);

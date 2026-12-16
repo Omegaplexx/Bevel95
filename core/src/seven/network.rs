@@ -293,11 +293,14 @@ pub struct WifiList<'a> {
     pub denied: bool,
 }
 
-/// The Wi-Fi list's places: its adapter's entry's top, how many of its networks show (as many as
-/// fit), the selected one (opened under its row), its box with its words and its button.
+/// The Wi-Fi list's places: its adapter's entry's top, which of its networks show (`shown` of them
+/// from `first`: as many as fit, the selected one always among them), the selected one (opened under
+/// its row), its box with its words and its button. Every network index here is the network's own
+/// (in `WifiList::networks`), whichever row it stands in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WifiLayout {
     pub top: i32,
+    pub first: usize,
     pub shown: usize,
     pub selected: Option<usize>,
     pub auto: Rect,
@@ -355,19 +358,23 @@ pub fn layout(dpi: Dpi, edge: i32, rows: usize, wifi: Option<WifiList>, room: i3
     let list = PITCH * rows.max(1) as i32;
     let font = dpi.letters(false);
     // shortcut: networks past the room are left out (Windows 7 scrolls them); upgrade with a scroll bar.
+    // The selected network always stays in sight, opened with its Connect button: rows go from the
+    // end, and when it would be one of them the rows shown start later so that it is the last shown
+    // (an outside review of 2026-12-16: at size 2 with ten networks, selecting the tenth dropped it
+    // and cleared the selection, and with it the button).
     let (entry, row, opened) = wifi_heights(dpi);
     let off_h = 2 * font.height + 2 * rp(8) + rp(4);
     let wifi = wifi.filter(|w| !w.networks.is_empty() || w.radio_off || w.denied).map(|w| {
-        let (networks, selected) = (w.networks, w.selected.filter(|_| !w.folded));
+        let (networks, selected) = (w.networks, w.selected.filter(|&s| !w.folded && s < w.networks.len()));
         let fixed = LIST_TOP + list + BAND_H + entry;
         let mut shown = if w.folded { 0 } else { networks.len() };
-        let height = |shown: usize| fixed + row * shown as i32 + if selected.is_some_and(|s| s < shown) { opened } else { 0 };
+        let height = |shown: usize| fixed + row * shown as i32 + if selected.is_some() { opened } else { 0 };
         while shown > 1 && height(shown) > room {
             shown -= 1;
         }
-        let selected = selected.filter(|&s| s < shown);
+        let first = selected.map_or(0, |s| (s + 1).saturating_sub(shown));
         let top = edge + LIST_TOP + list;
-        let block = selected.map_or(0, |s| top + entry + row * (s as i32 + 1) + rp(3));
+        let block = selected.map_or(0, |s| top + entry + row * ((s - first) as i32 + 1) + rp(3));
         let label = if selected.is_some_and(|s| networks[s].connected) { DISCONNECT } else { CONNECT };
         let bw = font.measure(label) + 2 * rp(8) + 2 * rp(4);
         let ch = CHECK.max(font.height);
@@ -379,6 +386,7 @@ pub fn layout(dpi: Dpi, edge: i32, rows: usize, wifi: Option<WifiList>, room: i3
             .then(|| Rect::new(name_x, top + entry + rp(8) + font.height + rp(4), font.measure(words), font.height));
         WifiLayout {
             top,
+            first,
             shown,
             selected,
             auto: Rect::new(auto_x, block + rp(3), CHECK + rp(3) + font.measure(AUTO), ch),
@@ -412,12 +420,18 @@ pub fn layout(dpi: Dpi, edge: i32, rows: usize, wifi: Option<WifiList>, room: i3
     }
 }
 
-/// The Wi-Fi network `k`'s row (with what it opens when selected).
+/// The Wi-Fi network `k`'s row (with what it opens when selected): `k` the network's own index, one
+/// of `shown_rows`.
 pub fn wifi_row(l: &NetworkLayout, w: &WifiLayout, k: usize) -> Rect {
     let (entry, row, opened) = wifi_heights(l.dpi);
     let below = w.selected.is_some_and(|s| s < k);
-    let y = w.top + entry + row * k as i32 + if below { opened } else { 0 };
+    let y = w.top + entry + row * k.saturating_sub(w.first) as i32 + if below { opened } else { 0 };
     Rect::new(l.edge, y, FACE_W, row + if w.selected == Some(k) { opened } else { 0 })
+}
+
+/// The networks the list shows, by their own indices.
+pub fn shown_rows(w: &WifiLayout) -> std::ops::Range<usize> {
+    w.first..w.first + w.shown
 }
 
 /// Where a stretched theme picture's pixel `k` of `d` comes from in its `n`: the 3-pixel edges kept,
@@ -482,7 +496,7 @@ pub fn part_at(l: &NetworkLayout, x: i32, y: i32) -> Option<Part> {
     if w.selected.is_some() && w.auto.contains(x, y) {
         return Some(Part::AutoConnect);
     }
-    (0..w.shown).find(|&k| wifi_row(l, &w, k).contains(x, y)).map(Part::Wifi)
+    shown_rows(&w).find(|&k| wifi_row(l, &w, k).contains(x, y)).map(Part::Wifi)
 }
 
 /// What the flyout shows besides its networks: the refresh button's box (as
@@ -601,7 +615,7 @@ fn paint_wifi(fb: &mut Framebuffer, l: &NetworkLayout, w: &WifiLayout, wifi: &[I
     }
     let line = (rp(4) + font.height).max(SIGNAL);
     let content = rp(24).max(line);
-    for (k, n) in wifi.iter().enumerate().take(w.shown) {
+    for (k, n) in wifi.iter().enumerate().skip(w.first).take(w.shown) {
         let r = wifi_row(l, w, k);
         let selected = w.selected == Some(k);
         let hot = s.wifi_hot == Some(k);
@@ -749,10 +763,14 @@ mod tests {
         assert_eq!(part_at(&l, w.auto.x + 2, w.auto.y + 2), Some(Part::AutoConnect));
         assert_eq!(part_at(&l, 5, wifi_row(&l, &w, 2).y + 5), Some(Part::Wifi(2)));
         assert_eq!(part_at(&l, 5, w.top + 5), Some(Part::Adapter), "the adapter's entry");
-        // The room: as many networks as fit, the opened one dropped with its row.
+        // The room: as many networks as fit; the selected one always among them, opened, its rows
+        // starting later when it would be dropped (an outside review of 2026-12-16).
         let room = layout(Dpi::P100, 0, 1, list(&three[..2], None), i32::MAX).height;
         assert_eq!(layout(Dpi::P100, 0, 1, list(&three, None), room).wifi.unwrap().shown, 2);
-        assert_eq!(layout(Dpi::P100, 0, 1, list(&three, Some(2)), room).wifi.unwrap().selected, None);
+        let l = layout(Dpi::P100, 0, 1, list(&three, Some(2)), room);
+        let w = l.wifi.unwrap();
+        assert_eq!((w.selected, shown_rows(&w)), (Some(2), 2..3));
+        assert_eq!(part_at(&l, w.button.x + 2, w.button.y + 2), Some(Part::Connect));
     }
 
     /// Folded, only the adapter's entry stays (the selection put away); the radio off, the entry

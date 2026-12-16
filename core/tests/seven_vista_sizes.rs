@@ -7,7 +7,7 @@ use bevel_core::fb::Rect;
 use bevel_core::layout;
 use bevel_core::paint::{Menu, MenuStyle};
 use bevel_core::scale::Scale;
-use bevel_core::seven::{Dpi, flyout, jump, overflow, popup};
+use bevel_core::seven::{Dpi, flyout, jump, network, overflow, popup};
 use bevel_core::start;
 use bevel_core::text::{self, Fonts};
 use bevel_core::theme::{BarStyle, Era, WIN2000};
@@ -130,4 +130,44 @@ fn explorers_jump_list_fits_above_the_bar_with_its_first_pins() {
             }
         }
     }
+}
+
+/// Point 4 of the review: the network flyout at 2 on a 1080-row screen with one connected network
+/// and ten Wi-Fi networks in range. Selecting any of them (the tenth, which needs the room of the
+/// opened row) keeps it selected, in sight and opened with its Connect button; a press on the
+/// button is on the network chosen; a reading that brings the list in another order keeps the
+/// choice by its name (`network::list_read`) and the button still acts on that network.
+#[test]
+fn a_chosen_wifi_network_keeps_its_connect_button() {
+    let s = Scale::whole(2);
+    let dpi = Dpi::P100;
+    let edge = flyout::border(dpi);
+    let room = s.old(1080 - s.len(40) - s.len(overflow::aero_gap(dpi))) - 2 * edge;
+    let networks: Vec<network::InRange> =
+        (0..10).map(|i| network::InRange { name: format!("Network {i}"), bars: 4, secured: true, connected: false }).collect();
+    let lay = |networks: &[network::InRange], selected| {
+        let list = network::WifiList { networks, selected, ..Default::default() };
+        network::layout(dpi, edge, 1, Some(list), room)
+    };
+    assert_eq!(lay(&networks, None).wifi.unwrap().shown, 10, "the review's case: all ten fit unselected");
+    for chosen in 0..networks.len() {
+        let l = lay(&networks, Some(chosen));
+        let w = l.wifi.unwrap();
+        assert_eq!(w.selected, Some(chosen), "chosen {chosen}: still selected");
+        assert!(network::shown_rows(&w).contains(&chosen), "chosen {chosen}: in sight");
+        assert!(l.height <= room + 2 * edge, "chosen {chosen}: within the room");
+        let b = w.button;
+        assert_eq!(network::part_at(&l, b.x + 2, b.y + 2), Some(network::Part::Connect), "chosen {chosen}: its button");
+        // Its row is the one a press on it reaches.
+        let r = network::wifi_row(&l, &w, chosen);
+        assert_eq!(network::part_at(&l, r.x + 4, r.y + 4), Some(network::Part::Wifi(chosen)));
+    }
+    // A reading in another order: the choice follows its name, and is laid in sight there.
+    let mut again = networks.clone();
+    again.reverse();
+    let (_, kept) = network::list_read(&networks, (false, false), Some(9), &again, (false, false));
+    assert_eq!(kept.map(|k| again[k].name.as_str()), Some("Network 9"));
+    let l = lay(&again, kept);
+    let w = l.wifi.unwrap();
+    assert_eq!(w.selected.map(|k| again[k].name.as_str()), Some("Network 9"), "the button acts on the network chosen");
 }
