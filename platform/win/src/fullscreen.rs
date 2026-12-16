@@ -78,6 +78,26 @@ impl Fullscreen {
         changed
     }
 
+    /// The bar takes over from Windows' taskbar (`bar::show_ours`): what is fullscreen NOW, judged
+    /// before Windows' taskbar hides and the bar's strip is reserved (both change the work area, and
+    /// Windows grows maximized windows with it), by the rule as always, never the settling moment's
+    /// (`takeover`). True when the bar is behind a fullscreen app from the start. An outside review of
+    /// 2026-12-16: the switch forgot what was fullscreen and the moment after the place changed then
+    /// took a video or game in a maximized window without a title bar for an ordinary maximized
+    /// window, so the bar came over it and `fit_maximized` could shrink it.
+    pub fn taken_over(&mut self, screen: &RECT) -> bool {
+        *self = Fullscreen::default();
+        // SAFETY: read-only queries; all accept any window handle.
+        let now = unsafe {
+            let front = GetForegroundWindow();
+            let elsewhere =
+                front.is_null() || !on_main_screen(front) || GetWindowLongPtrW(front, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
+            takeover(front as usize, elsewhere, |w, settling| self.counts(w as HWND, screen, settling))
+        };
+        self.behind = now;
+        now.is_some()
+    }
+
     /// Whether `window` is a fullscreen app on the main screen.
     ///
     /// # Safety
@@ -110,6 +130,12 @@ fn behind_after(behind: Option<usize>, front: usize, elsewhere: bool, settling: 
     } else {
         behind.filter(|&w| elsewhere && counts(w, settling_for(w)))
     }
+}
+
+/// The window the bar is behind as it takes over from Windows' taskbar (`Fullscreen::taken_over`):
+/// the window in front if it counts by the rule as always (not the settling moment's).
+fn takeover(front: usize, elsewhere: bool, counts: impl Fn(usize, bool) -> bool) -> Option<usize> {
+    behind_after(None, front, elsewhere, false, counts)
 }
 
 /// # Safety
@@ -235,5 +261,41 @@ mod tests {
         assert_eq!(behind_after(Some(v), 0x3000, false, true, counts), None);
         // Behind, with an overlay in front (above every window): still behind, in the moment too.
         assert_eq!(behind_after(Some(v), 0x3000, true, true, counts), Some(v));
+    }
+
+    /// An outside review of 2026-12-16: a video in a maximized window without a title bar (not
+    /// announced: the switch forgets Windows' announcements) already covers the whole 1920x1080
+    /// screen while Windows' taskbar is in charge. Switching to Bevel95 judges it before the strip is
+    /// reserved, by the rule as always: the bar is behind it from the start, stays behind through the
+    /// whole moment after its place changed, and the window is never fitted to the bar's top. Judged
+    /// only once the moment began (the fault), it was an ordinary maximized window and was shrunk.
+    #[test]
+    fn a_window_fullscreen_before_the_switch_is_never_shrunk() {
+        let screen = Edges { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let work = Edges { bottom: 1000, ..screen };
+        let video = Seen { zoomed: true, caption: false, outline: screen, inside: screen, reported: false };
+        let v = 0x1000usize;
+        let seen = |w: usize| if w == v { video } else { Seen::default() };
+        let counts = |w: usize, settling: bool| fullscreen_settling(seen(w), screen, settling);
+
+        let mut behind = takeover(v, false, counts);
+        assert_eq!(behind, Some(v), "judged before the strip: fullscreen");
+        let mut settle = Settle::default();
+        settle.begin(bevel_core::bar_place::Stand::Reserves);
+        for _ in 0..SETTLE_MOST {
+            behind = behind_after(behind, v, false, settle.active(), counts);
+            assert_eq!(behind, Some(v), "behind it through the moment");
+            assert_eq!(refit_maximized(screen, work, screen, behind.is_some(), settle.active()), None, "never shrunk");
+            settle.tick();
+        }
+        // The fault: judged only in the moment, from nothing, it did not count and was fitted.
+        let mut settle = Settle::default();
+        settle.begin(bevel_core::bar_place::Stand::Reserves);
+        let late = behind_after(None, v, false, settle.active(), counts);
+        assert_eq!(late, None);
+        assert!(refit_maximized(screen, work, screen, late.is_some(), settle.active()).is_some(), "what the review found");
+        // A window that does not cover the screen is not taken for one at the switch either.
+        let small = Seen { zoomed: true, caption: false, outline: work, inside: work, reported: false };
+        assert_eq!(takeover(v, false, |_, s| fullscreen_settling(small, screen, s)), None);
     }
 }

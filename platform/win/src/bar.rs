@@ -1829,6 +1829,12 @@ fn same_rect(a: &RECT, b: &RECT) -> bool {
 
 /// Shows our bar: hides the Windows taskbar, reserves the screen edge, appears.
 fn show_ours(bar: HWND) {
+    // What is fullscreen now, before anything changes the work area (Windows' taskbar hidden, the
+    // strip reserved: Windows grows maximized windows with it): a window that already covers the
+    // whole screen is one the bar stays behind, and never one the settle fits to the bar's top (an
+    // outside review of 2026-12-16; `Fullscreen::taken_over`).
+    let (screen_now, _) = primary_monitor();
+    let behind = with_app(|app| app.fullscreen.taken_over(&screen_now)).unwrap_or(false);
     // Bevel95's own notification icon leaves Windows' taskbar first: once the stand-in below
     // is up, it would be taken for an icon of Bevel95's own notification area.
     own_icon::hide(bar);
@@ -1836,10 +1842,7 @@ fn show_ours(bar: HWND) {
     OWED.with(|o| o.set(Owed::default()));
     hide_windows_taskbar();
     appbar::register(bar, WM_APPBAR.id());
-    with_app(|app| {
-        app.ours = true;
-        app.fullscreen = Fullscreen::default();
-    });
+    with_app(|app| app.ours = true);
     keys::set_active(true);
     reposition_anew(bar);
     refresh(bar);
@@ -1848,6 +1851,13 @@ fn show_ours(bar: HWND) {
     if !bar_less {
         // SAFETY: our own window.
         unsafe { ShowWindow(bar, SW_SHOWNA) };
+        if behind {
+            log("a fullscreen app was showing as the bar came; behind it");
+            let options = with_app(|app| app.options).unwrap_or_default();
+            // SAFETY: our own window.
+            unsafe { SetWindowPos(bar, z_order(true, options), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+            sync_lines();
+        }
     }
     // The notification area: programs are asked for their icons once the bar is in place (under
     // 3.1 the stand-in takes them and shows none, as 3.1 had none: its strip of no height).
@@ -7789,6 +7799,20 @@ mod tests {
         assert!(release.contains("click_task(bar, index, seen)"), "the snapshot goes to the click");
         let click_body = source.split("fn click_task(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
         assert!(!click_body.contains("press_front"), "the click never reads what the capture's end may have cleared");
+    }
+
+    /// An outside review of 2026-12-16: taking over from Windows' taskbar judges what is fullscreen
+    /// (`Fullscreen::taken_over`, its rule tested in fullscreen.rs) BEFORE Windows' taskbar hides and
+    /// the strip is reserved, and the switch no longer forgets it afterwards. Read in the source: the
+    /// switch needs a desktop.
+    #[test]
+    fn the_switch_judges_fullscreen_before_the_work_area_changes() {
+        let source = include_str!("bar.rs");
+        let body = source.split("fn show_ours(bar: HWND) {").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        let judged = body.find("app.fullscreen.taken_over(").expect("judged");
+        assert!(judged < body.find("hide_windows_taskbar();").unwrap(), "before Windows' taskbar hides");
+        assert!(judged < body.find("reposition_anew(bar)").unwrap(), "before the strip is reserved");
+        assert!(!body.contains("Fullscreen::default()"), "not forgotten afterwards");
     }
 
     /// An outside review of 2026-12-12, finding 38: switching only XP's drawing way (upscaled or
