@@ -23,7 +23,7 @@ use crate::seven::menu::{self as sm, Hot, MenuLayout, RightEntry, SevenMenu};
 use crate::seven4::Margins;
 use crate::seven4::bar::Letters;
 use crate::seven4::menu::{
-    ALL_ARROW, BACK_ARROW, Master, SEARCH_BOX, fb_icon, fill, letters, master, paint_list, picture, put,
+    ALL_ARROW, BACK_ARROW, Master, SEARCH_BOX, fb_icon, fill, letters, master, paint_list, picture, put, search_focus,
 };
 use crate::vista_start as vs;
 
@@ -198,6 +198,7 @@ pub fn upscale(
         scale,
         full,
     );
+    search_focus(&mut fb, menu, l, scale, full);
     let coverage = fb.pixels.iter().map(|p| (p >> 24) as u8).collect();
     for p in &mut fb.pixels {
         *p |= 0xFF00_0000;

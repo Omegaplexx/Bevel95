@@ -3,11 +3,12 @@
 //! within their room). All inputs are made up: no window, file or network of anyone's.
 
 use bevel_core::bar_menu;
-use bevel_core::fb::Rect;
+use bevel_core::fb::{Framebuffer, Rect};
 use bevel_core::layout;
 use bevel_core::paint::{Menu, MenuStyle};
 use bevel_core::scale::Scale;
 use bevel_core::seven::{Dpi, flyout, jump, network, overflow, popup};
+use bevel_core::seven_start;
 use bevel_core::start;
 use bevel_core::text::{self, Fonts};
 use bevel_core::theme::{BarStyle, Era, WIN2000};
@@ -170,4 +171,43 @@ fn a_chosen_wifi_network_keeps_its_connect_button() {
     let l = lay(&again, kept);
     let w = l.wifi.unwrap();
     assert_eq!(w.selected.map(|k| again[k].name.as_str()), Some("Network 9"), "the button acts on the network chosen");
+}
+
+/// A Start menu (7's or Vista's) painted at 1x and drawn from its masters at `s` (Windows 7's own
+/// letters), as the platform draws it: the 1x painting recorded, then drawn again at the size.
+fn start_menu_at(m: &Menu, s: Scale) -> (Framebuffer, Framebuffer, Vec<u8>) {
+    use bevel_core::seven4::{self, bar::Letters};
+    let l = seven_start::layout(m);
+    let size = (l.width, l.height);
+    let mut fb = Framebuffer::new(l.width, l.height, 0);
+    let (up, shares) = if m.seven.as_ref().is_some_and(|x| x.vista) {
+        let (_, rec) = bevel_core::vista4::menu::record(|| seven_start::paint(&mut fb, &fonts(), m, &l));
+        bevel_core::vista4::menu::upscale(&rec.expect("recorded"), s, Letters::Smooth, size, &[])
+    } else {
+        let (_, rec) = seven4::menu::record(|| seven_start::paint(&mut fb, &fonts(), m, &l));
+        seven4::menu::upscale(&rec.expect("recorded"), s, Letters::Smooth, size, &[], None)
+    };
+    (fb, up, shares)
+}
+
+/// Point 5 of the review: Down from All Programs chooses the search box; its keyboard frame shows
+/// at 1x and in the picture drawn at 1.5, 2 and 3, in 7's menu and in Vista's.
+#[test]
+fn the_search_box_chosen_by_the_keys_shows_at_every_size() {
+    for vista in [false, true] {
+        let menu = || if vista { seven_start::vista_menu("User", &[], 900, false) } else { seven_start::menu("User", &[], 900, Dpi::P100) };
+        let mut chosen = menu();
+        chosen.hover = (0..chosen.entries.len()).find(|&i| seven_start::item_at(&chosen, i) == Some(seven_start::Item::Search));
+        assert!(chosen.hover.is_some());
+        for q in [6, 8, 12] {
+            let s = Scale::from_quarters(q);
+            let (one, big, _) = start_menu_at(&menu(), s);
+            let (one_chosen, big_chosen, _) = start_menu_at(&chosen, s);
+            assert!(one.pixels != one_chosen.pixels, "vista {vista}: the frame at 1x");
+            assert!(big.pixels != big_chosen.pixels, "vista {vista} at {s}: the frame in the final picture");
+            // It is the frame's colour, on the search box's edge times the size.
+            let r = s.rect(seven_start::layout(&chosen).rects[chosen.hover.unwrap()]);
+            assert_eq!(big_chosen.get(r.x + r.w / 2, r.y) & 0xFF_FFFF, seven_start::HOT_FRAME & 0xFF_FFFF, "vista {vista} at {s}");
+        }
+    }
 }

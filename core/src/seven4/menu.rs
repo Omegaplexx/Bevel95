@@ -568,11 +568,27 @@ pub fn upscale(rec: &Recorded, scale: Scale, how: Letters, size: (i32, i32), fin
         None => normal(&mut fb, menu, l, scale, how, finals, full),
     }
     shut_down(&mut fb, menu, l, scale, how, full);
+    search_focus(&mut fb, menu, l, scale, full);
     let coverage = fb.pixels.iter().map(|p| (p >> 24) as u8).collect();
     for p in &mut fb.pixels {
         *p |= 0xFF00_0000;
     }
     (fb, coverage)
+}
+
+/// The search box chosen by the keys (`Hot::Search`): the 1x painting's one-pixel frame
+/// (`seven_start::HOT_FRAME`, drawn there after the recording), a pixel times the size, in the final
+/// picture too (an outside review of 2026-12-16: above size 1 the keyboard's place did not show).
+/// 7's and Vista's menus alike.
+pub(crate) fn search_focus(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scale, clip: Rect) {
+    let r = l.search_box;
+    if menu.hot != Some(Hot::Search) || r.w <= 0 || r.h <= 0 {
+        return;
+    }
+    let c = crate::seven_start::HOT_FRAME;
+    for e in [Rect::new(r.x, r.y, r.w, 1), Rect::new(r.x, r.bottom() - 1, r.w, 1), Rect::new(r.x, r.y, 1, r.h), Rect::new(r.right() - 1, r.y, 1, r.h)] {
+        fill(fb, e, scale, c, clip);
+    }
 }
 
 fn normal(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scale, how: Letters, finals: &[(Rect, Icon)], full: Rect) {
