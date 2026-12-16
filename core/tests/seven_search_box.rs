@@ -282,6 +282,19 @@ fn vistas_menu_searches_in_itself() {
     }
     let (one, _) = drawn_vista(&vista);
     assert_eq!(one.width, bevel_core::vista_start::W);
+    // A second group starts at the foot of the last row's box above it (the Vista PC: "Favorites
+    // and History" after six Programs rows).
+    let hit = |n: &str| Hit { name: n.into(), icon: None, target: n.into() };
+    let groups = vec![
+        Group { kind: Kind::Programs, total: 6, hits: (0..6).map(|i| hit(&format!("p{i}"))).collect() },
+        Group { kind: Kind::Documents, total: 1, hits: vec![hit("d")] },
+    ];
+    let mut two = seven_start::vista_menu("User", &[], 900, false);
+    seven_start::set_search(&mut two, Some(Search { text: "n".into(), groups, pointer: false }));
+    let l = seven_start::search_layout(&two).unwrap();
+    let at = |s: Spot| l.spots.iter().find(|(p, _)| *p == s).map(|(_, r)| *r).unwrap();
+    assert_eq!(at(Spot::Row(0, 5)).bottom(), 34 + 5 * 20 + 19);
+    assert_eq!(at(Spot::Row(1, 0)).y, at(Spot::Row(0, 5)).bottom() + 25, "the second block from the last row's foot");
 }
 
 fn drawn_vista(m: &Menu) -> (Framebuffer, ()) {

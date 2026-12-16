@@ -213,7 +213,9 @@ pub fn layout(menu: &SevenMenu, bar_top: i32) -> MenuLayout {
 // 22 apart, each with its magnifier; the row chosen by the keys Vista's own picture 565, under the
 // pointer 567 (as the program rows); the typed text in the box (Windows 7's rule: 6 in), the
 // magnifier replaced by Vista's blue cross.
-// PROVISIONAL (one group only was seen): a second group's header starts right after the rows above it.
+// A second group (the capture `vista-dlg-search-n2`, "n" typed: Programs, then Favorites and History)
+// starts at the foot of the last row's box above it. PROVISIONAL: its line's colour (B2C1E0 there, read at
+// one column) is drawn as the first's.
 
 /// The typed text's cell top below the box's top (measured: "note"'s x-height from row 9 of the box).
 const BOX_TEXT_DOWN: i32 = 5;
@@ -288,6 +290,9 @@ pub fn search_layout(h: i32, search: &crate::seven::search::Search) -> crate::se
             out.spots.push((Spot::Row(k, i), r));
             y += ROW;
         }
+        // The next group's block starts at the last row's box's foot (the Vista PC's `vista-dlg-search-n2`:
+        // "Favorites and History" capitals at 162 after six Programs rows from 34).
+        y -= ROW - ROW_BOX;
     }
     out.spots.push((Spot::More, all));
     out.spots.push((Spot::Internet, internet));
