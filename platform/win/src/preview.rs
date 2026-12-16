@@ -339,14 +339,23 @@ fn slide_to(task: usize) {
     o.alpha = old.alpha;
     o.fading_out = old.fading_out;
     o.fade_at = old.fade_at;
-    o.slide = Some(Slide { from, thumbs: old.thumbs, client_only: old.client_only, at: Instant::now() });
+    // Laid at another size (a stack's row fitting only at 1x, a single window at 4): no slide
+    // between the two; the new previews at once, the old pictures let go (`preview::slides`).
+    let slides = preview::slides(&from, &o.layout);
+    if slides {
+        o.slide = Some(Slide { from, thumbs: old.thumbs, client_only: old.client_only, at: Instant::now() });
+    } else {
+        unregister(&old.thumbs);
+    }
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.pending = None;
         s.open = Some(o);
     });
     paint(hwnd);
-    crate::frame::start(hwnd, SLIDE);
+    if slides {
+        crate::frame::start(hwnd, SLIDE);
+    }
 }
 
 /// The previews of `windows` (task button `task`'s) laid out and their thumbnails made, shown at
@@ -514,6 +523,11 @@ fn paint(hwnd: HWND) {
             .collect();
         let (now, _) = o.now();
         let (w, h) = (now.window.w, now.window.h);
+        // Never a picture without pixels (`preview::drawable`): such a frame is skipped, the last
+        // one stays on the screen.
+        if !preview::drawable(&now) {
+            return None;
+        }
         let pointer = if o.slide.is_some() { Pointer::default() } else { o.pointer() };
         // The glass behind the frame where it stands now (inside what was read: `prepare`).
         let at = Rect::new(now.window.x + now.frame.x - o.glass_at.x, now.window.y + now.frame.y - o.glass_at.y, now.frame.w, now.frame.h);
@@ -763,10 +777,16 @@ pub fn windows_changed() {
     o.on_button = old.on_button;
     o.on_previews = old.on_previews;
     o.tracking = old.tracking;
-    o.regroup = Some((from, was, Instant::now()));
+    // Laid at another size than before (the row now fits at another size): the new row at once.
+    let slides = preview::slides(&from, &o.layout);
+    if slides {
+        o.regroup = Some((from, was, Instant::now()));
+    }
     STATE.with(|s| s.borrow_mut().open = Some(o));
     paint(hwnd);
-    crate::frame::start(hwnd, SLIDE);
+    if slides {
+        crate::frame::start(hwnd, SLIDE);
+    }
 }
 
 /// The previews' window procedure.

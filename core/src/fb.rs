@@ -97,15 +97,20 @@ pub struct Framebuffer {
 }
 
 impl Framebuffer {
+    /// A canvas `width` x `height` filled with `color`. A negative side is taken as 0 (an empty
+    /// canvas that draws nothing): a layout fault must never end the program (an outside review of
+    /// 2026-12-16: a preview's negative height ended the taskbar here). The callers check their
+    /// sizes first; this is the last guard.
     pub fn new(width: i32, height: i32, color: u32) -> Framebuffer {
-        assert!(width >= 0 && height >= 0, "negative framebuffer size");
-        Framebuffer { width, height, pixels: vec![color; (width * height) as usize] }
+        let (width, height) = (width.max(0), height.max(0));
+        Framebuffer { width, height, pixels: vec![color; (width as usize) * (height as usize)] }
     }
 
-    /// Start a fresh canvas, keeping the allocation when it is large enough.
+    /// Start a fresh canvas, keeping the allocation when it is large enough (a negative side: 0,
+    /// as `new`).
     pub fn reset(&mut self, width: i32, height: i32, color: u32) {
-        assert!(width >= 0 && height >= 0, "negative framebuffer size");
-        let len = (width * height) as usize;
+        let (width, height) = (width.max(0), height.max(0));
+        let len = (width as usize) * (height as usize);
         self.pixels.clear();
         self.pixels.reserve_exact(len);
         self.pixels.resize(len, color);
@@ -290,6 +295,19 @@ mod tests {
 
     /// A picture laid over black and over white gives back its own see-through share and its
     /// premultiplied colour: opaque, see-through and half see-through pixels (brief 125).
+    /// A negative size asked by a faulty layout gives an empty canvas, never a panic (a panic on
+    /// the bar's thread ends the taskbar: an outside review of 2026-12-16); drawing on it does
+    /// nothing.
+    #[test]
+    fn a_negative_size_is_an_empty_canvas_not_an_end() {
+        let mut fb = Framebuffer::new(1600, -17, 0);
+        assert_eq!((fb.width, fb.height, fb.pixels.len()), (1600, 0, 0));
+        fb.set(3, 3, 1);
+        fb.fill(Rect::new(0, 0, 10, 10), 1);
+        fb.reset(-4, 9, 0);
+        assert_eq!((fb.width, fb.height, fb.pixels.len()), (0, 9, 0));
+    }
+
     #[test]
     fn coverage_comes_back_from_black_and_white() {
         let pic = [0xFF12_3456, 0x0000_0000, 0x8040_2010];

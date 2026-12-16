@@ -427,10 +427,29 @@ pub fn regrouped(ms: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Whether previews laid as `from` can slide or regroup to `to`'s: only when both are laid at the
+/// same size. Between two sizes (a stack whose row fits only at 1x, then a single window laid at 4)
+/// the shadow, frame and entries of one cannot be mixed with the other's (an outside review of
+/// 2026-12-16: the first frame of such a slide took the new 120-row shadow from a 103-row window, a
+/// negative height); the platform shows the new previews at once and lets the old pictures go.
+pub fn slides(from: &Layout, to: &Layout) -> bool {
+    from.scale.quarters() == to.scale.quarters()
+}
+
+/// Whether `l` can be drawn: its window and its frame have pixels. The platform paints no frame
+/// that is not (a guard beside `slides`; `Framebuffer::new` itself takes a negative side as 0).
+pub fn drawable(l: &Layout) -> bool {
+    l.window.w > 0 && l.window.h > 0 && l.frame.w > 0 && l.frame.h > 0
+}
+
 /// The previews `p` of the way from `from` to `to` (the same button's after a window closed or
 /// opened): the window as `between`, each entry of `to` from where `from` showed it (`was[i]`, its
-/// index there) to its place; a new entry stays with the frame's right edge.
+/// index there) to its place; a new entry stays with the frame's right edge. `to` itself when the
+/// two are laid at different sizes (`slides`).
 pub fn regroup(from: &Layout, to: &Layout, was: &[Option<usize>], p: f32) -> Layout {
+    if !slides(from, to) {
+        return to.clone();
+    }
     let mut now = between(from, to, p);
     let (dx, _) = shift(to, now.frame);
     for (i, e) in now.entries.iter_mut().enumerate() {
@@ -457,8 +476,12 @@ fn shift(l: &Layout, frame: Rect) -> (i32, i32) {
 }
 
 /// The previews `p` of the way (`slid`) from `from`'s place to `to`'s: the window's place and size
-/// in between (its bottom too), `to`'s entries in its frame (`shift`); `to` itself at 1.
+/// in between (its bottom too), `to`'s entries in its frame (`shift`); `to` itself at 1, and at
+/// once when the two are laid at different sizes (`slides`).
 pub fn between(from: &Layout, to: &Layout, p: f32) -> Layout {
+    if !slides(from, to) {
+        return to.clone();
+    }
     let mix = |a: i32, b: i32| a + ((b - a) as f32 * p).round() as i32;
     let (a, b) = (from.window, to.window);
     let (w, h) = (mix(a.w, b.w), mix(a.h, b.h));
@@ -533,6 +556,40 @@ mod tests {
         assert_eq!(half.entries[0].entry.y - half.frame.y - (half.frame.h - two.frame.h), two.entries[0].entry.y - two.frame.y);
         assert_eq!((slid(0.0), slid(SLIDE_MS), slid(1000.0)), (0.0, 1.0, 1.0));
         assert!(slid(SLIDE_MS / 2.0) > 0.7, "quick at first");
+    }
+
+    /// An outside review of 2026-12-16: at size 4 on a 1920 x 1080 screen a stack of seven wide,
+    /// low windows fits only at 1x and a single large window fits at 4. Going from one to the other
+    /// (both ways, sliding or regrouping) every frame on the way can be drawn, and since the two are
+    /// laid at different sizes the new previews show at once: no frame mixes the two.
+    #[test]
+    fn previews_at_two_sizes_go_to_the_new_ones_at_once() {
+        let screen = Rect::new(0, 0, 1920, 1080);
+        let button = Rect::new(800, 920, 240, 160);
+        let lay = |sizes: &[(i32, i32)]| layout_at(Scale::whole(4), sizes, button, 920, screen).unwrap();
+        let stack = lay(&[(1600, 120); 7]);
+        let single = lay(&[(1600, 900)]);
+        assert_eq!((stack.scale.quarters(), single.scale.quarters()), (4, 16), "the two sizes of the case");
+        assert!(!slides(&stack, &single) && !slides(&single, &stack));
+        for (from, to) in [(&stack, &single), (&single, &stack)] {
+            for ms in 0..=SLIDE_MS as i32 {
+                let now = between(from, to, slid(ms as f32));
+                assert!(drawable(&now), "at {ms} ms: {:?} {:?}", now.window, now.frame);
+                assert_eq!(&now, to, "at {ms} ms: the new previews at once");
+            }
+            let was: Vec<Option<usize>> = (0..to.entries.len()).map(|i| (i < from.entries.len()).then_some(i)).collect();
+            for ms in 0..=REGROUP_MS as i32 {
+                let now = regroup(from, to, &was, regrouped(ms as f32));
+                assert!(drawable(&now) && &now == to, "regrouped at {ms} ms");
+            }
+        }
+        // At one size they still slide (and every frame of it can be drawn).
+        let other = layout_at(Scale::whole(4), &[(1200, 900)], Rect::new(200, 920, 240, 160), 920, screen).unwrap();
+        assert!(slides(&single, &other));
+        assert_ne!(between(&single, &other, 0.5), other);
+        for ms in 0..=SLIDE_MS as i32 {
+            assert!(drawable(&between(&single, &other, slid(ms as f32))), "{ms} ms");
+        }
     }
 
     /// The previews rise 16 pixels at 100% as they fade in and sink as they fade out (the VM's films).
