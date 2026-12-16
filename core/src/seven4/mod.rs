@@ -22,10 +22,13 @@
 pub mod bar;
 pub mod flyout;
 pub mod frame;
+pub mod icons;
 pub mod menu;
+pub mod network;
 pub mod orb;
 pub mod peek;
 pub mod popup;
+pub mod volume;
 
 use crate::fb::Rect;
 use crate::scale::Scale;

@@ -51,51 +51,51 @@ use crate::art::{Look, Pic};
 use crate::fb::{Framebuffer, Rect};
 
 /// The face's width, the rows above the first network, a network's rows, the band's rows.
-const FACE_W: [i32; 5] = [264, 331, 397, 464, 530];
-const LIST_TOP: [i32; 5] = [25, 32, 38, 44, 50];
-const PITCH: [i32; 5] = [48, 68, 74, 88, 96];
+pub(crate) const FACE_W: [i32; 5] = [264, 331, 397, 464, 530];
+pub(crate) const LIST_TOP: [i32; 5] = [25, 32, 38, 44, 50];
+pub(crate) const PITCH: [i32; 5] = [48, 68, 74, 88, 96];
 const BAND_H: [i32; 5] = [41, 54, 65, 78, 86];
 /// The header's ink (its left column and top row).
-const HEADER_INK: [(i32, i32); 5] = [(12, 12), (15, 16), (18, 18), (21, 22), (24, 25)];
+pub(crate) const HEADER_INK: [(i32, i32); 5] = [(12, 12), (15, 16), (18, 18), (21, 22), (24, 25)];
 /// The refresh button's box (left column, top row; 24 rp square) and its icon's size.
 const REFRESH_AT: [(i32, i32); 5] = [(237, 2), (297, 3), (356, 3), (417, 4), (476, 4)];
 /// A network's picture (left column and top row from the row's top), and its name's and access's
 /// ink (left column, top row from the row's top).
-const PICTURE_AT: [(i32, i32); 5] = [(10, 8), (13, 10), (15, 13), (18, 20), (20, 24)];
-const NAME_INK: [(i32, i32); 5] = [(50, 12), (71, 19), (76, 18), (81, 22), (85, 24)];
-const ACCESS_INK: [(i32, i32); 5] = [(50, 27), (71, 39), (75, 44), (80, 53), (84, 57)];
+pub(crate) const PICTURE_AT: [(i32, i32); 5] = [(10, 8), (13, 10), (15, 13), (18, 20), (20, 24)];
+pub(crate) const NAME_INK: [(i32, i32); 5] = [(50, 12), (71, 19), (76, 18), (81, 22), (85, 24)];
+pub(crate) const ACCESS_INK: [(i32, i32); 5] = [(50, 27), (71, 39), (75, 44), (80, 53), (84, 57)];
 /// The link's ink's top row and the underline's row, down the band.
 const LINK_INK: [i32; 5] = [17, 23, 27, 33, 36];
 const UNDERLINE: [i32; 5] = [27, 35, 43, 51, 56];
 /// The words, as van.dll.mui has them (strings 2004 and 2100).
 pub const HEADER: &str = "Currently connected to:";
 pub const LINK: &str = "Open Network and Sharing Center";
-const INK: u32 = 0xFF00_0000;
+pub(crate) const INK: u32 = 0xFF00_0000;
 /// No network connected: the header and its line (van.dll.mui 2005, 2002, 2001).
-const NOT_CONNECTED: &str = "Not connected";
-const AVAILABLE: &str = "Connections are available";
-const NONE_AVAILABLE: &str = "No connections are available";
+pub(crate) const NOT_CONNECTED: &str = "Not connected";
+pub(crate) const AVAILABLE: &str = "Connections are available";
+pub(crate) const NONE_AVAILABLE: &str = "No connections are available";
 /// The Wi-Fi list's words: Windows 7's name of the first Wi-Fi connection, the connected network's
 /// status (WlanMM.dll 208), the expanded row's (van.dll.mui 3003, 3001, 3002).
-const ADAPTER: &str = "Wireless Network Connection";
-const CONNECTED: &str = "Connected";
-const AUTO: &str = "Connect automatically";
-const CONNECT: &str = "Connect";
-const DISCONNECT: &str = "Disconnect";
+pub(crate) const ADAPTER: &str = "Wireless Network Connection";
+pub(crate) const CONNECTED: &str = "Connected";
+pub(crate) const AUTO: &str = "Connect automatically";
+pub(crate) const CONNECT: &str = "Connect";
+pub(crate) const DISCONNECT: &str = "Disconnect";
 /// The radio off: Network Diagnostics' problem and repair (WLanHC.dll.mui 1009, 1608).
-const TURNED_OFF: &str = "Wireless capability is turned off";
+pub(crate) const TURNED_OFF: &str = "Wireless capability is turned off";
 pub const TURN_ON: &str = "Turn on wireless capability";
 /// Location access denied (Windows 11 counts the list as location use): why the list is empty, and
 /// the link to Windows' own list (Bevel95's words, no Windows 7 counterpart).
-const DENIED: &str = "No list: location access is off";
+pub(crate) const DENIED: &str = "No list: location access is off";
 pub const OPEN_LIST: &str = "Open Windows' network list";
 /// The adapter's line (gtc(CONTROLPANEL, 17, 0)) and name (gtc(Flyout, 2, 0)) colours.
-const ADAPTER_LINE: u32 = 0xFFCC_CCCC;
-const ADAPTER_INK: u32 = 0xFF57_5757;
+pub(crate) const ADAPTER_LINE: u32 = 0xFFCC_CCCC;
+pub(crate) const ADAPTER_INK: u32 = 0xFF57_5757;
 /// The pictures' sizes Windows 7 drew per scale: the expando button, the check box, the signal.
-const EXPANDO: [i32; 5] = [15, 19, 23, 23, 23];
-const CHECK: [i32; 5] = [13, 16, 20, 20, 20];
-const SIGNAL: [i32; 5] = [24, 32, 32, 48, 48];
+pub(crate) const EXPANDO: [i32; 5] = [15, 19, 23, 23, 23];
+pub(crate) const CHECK: [i32; 5] = [13, 16, 20, 20, 20];
+pub(crate) const SIGNAL: [i32; 5] = [24, 32, 32, 48, 48];
 /// The Connect button's size, as its pictures were drawn.
 const BUTTON: [(i32, i32); 5] = [(69, 23), (84, 30), (101, 37), (119, 44), (137, 48)];
 
@@ -354,12 +354,12 @@ pub struct NetworkLayout {
 }
 
 /// The tables' column for `dpi`.
-fn col(dpi: Dpi) -> usize {
+pub(crate) fn col(dpi: Dpi) -> usize {
     (dpi.quarters() - 4).clamp(0, 4) as usize
 }
 
 /// van.dll's relative pixels at the column's scale: MulDiv(n, dpi, 96).
-fn rp(i: usize, n: i32) -> i32 {
+pub(crate) fn rp(i: usize, n: i32) -> i32 {
     (n * (96 + 24 * i as i32) + 48) / 96
 }
 
@@ -471,7 +471,7 @@ fn draw_stretched(fb: &mut Framebuffer, pic: &[u8], (pw, ph): (i32, i32), r: Rec
 }
 
 /// `text` cut to `w` pixels with "..." at its end, as DT_END_ELLIPSIS.
-fn ellipsized(font: &crate::text::Font, text: &str, w: i32) -> String {
+pub(crate) fn ellipsized(font: &crate::text::Font, text: &str, w: i32) -> String {
     if font.measure(text) <= w {
         return text.to_string();
     }

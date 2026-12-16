@@ -53,15 +53,15 @@ const UNDERLINE: [i32; 5] = [27, 33, 42, 48, 55];
 pub const MIXER: &str = "Mixer";
 
 /// The channel's colours (TrackBar's 924): its corners, sides and inside.
-const CHANNEL_TOP: [u32; 3] = [0xFF9B_9C9C, 0xFFB0_B0B0, 0xFFEE_EFEF];
-const CHANNEL_MIDDLE: [u32; 3] = [0xFFB0_B0B0, 0xFFE7_EAEA, 0xFFFD_FDFD];
-const CHANNEL_BOTTOM: [u32; 3] = [0xFFEE_EFEF, 0xFFFC_FCFC, 0xFFFD_FDFD];
+pub(crate) const CHANNEL_TOP: [u32; 3] = [0xFF9B_9C9C, 0xFFB0_B0B0, 0xFFEE_EFEF];
+pub(crate) const CHANNEL_MIDDLE: [u32; 3] = [0xFFB0_B0B0, 0xFFE7_EAEA, 0xFFFD_FDFD];
+pub(crate) const CHANNEL_BOTTOM: [u32; 3] = [0xFFEE_EFEF, 0xFFFC_FCFC, 0xFFFD_FDFD];
 /// The meter: the greyed rows' left, middle and right columns; the green bar's top and bottom
 /// green; its bottom row (on the channel's bottom row).
-const GREYED: [u32; 3] = [0xFFD5_D7D7, 0xFFC3_C5C5, 0xFFE6_E6E6];
-const GREEN_TOP: i32 = 0xCC;
-const GREEN_BOTTOM: i32 = 0x9A;
-const GREEN_FOOT: [u32; 3] = [0xFFC1_DAC1, 0xFF8C_BF8C, 0xFFC2_DBC2];
+pub(crate) const GREYED: [u32; 3] = [0xFFD5_D7D7, 0xFFC3_C5C5, 0xFFE6_E6E6];
+pub(crate) const GREEN_TOP: i32 = 0xCC;
+pub(crate) const GREEN_BOTTOM: i32 = 0x9A;
+pub(crate) const GREEN_FOOT: [u32; 3] = [0xFFC1_DAC1, 0xFF8C_BF8C, 0xFFC2_DBC2];
 
 /// The thumbs, premultiplied: focused, hot, then muted (a column wider and a row higher from 120 DPI).
 const THUMBS: [Pic; 3] = [

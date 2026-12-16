@@ -180,12 +180,48 @@ pub struct Behind<'a> {
 /// `behind`: the picture over black (its colours already times their share) and each pixel's share,
 /// as a layered window takes them, as large as `layered::shadowed` makes the window.
 pub fn paint(w1: i32, h1: i32, scale: Scale, face: &Framebuffer, behind: Behind<'_>) -> (Framebuffer, Vec<u8>) {
+    // The same window over the same glass as last time (only its face changed: a meter, a part under
+    // the pointer): the last picture again, only the pixels the client reaches drawn anew (every
+    // pixel's drawing is its own, so this equals the whole drawing: `drawing_only_the_client_again_
+    // is_the_whole_drawing`).
+    let key: LastKey = (w1, h1, scale.quarters(), behind.at, behind.screen, behind.glass.clone());
+    let again = LAST.with(|l| l.borrow().as_ref().filter(|(k, ..)| *k == key).map(|(_, out, shares)| (out.clone(), shares.clone())));
+    let (out, shares) = match again {
+        Some((mut out, mut shares)) => {
+            draw(w1, h1, scale, face, behind, &mut out, &mut shares, true);
+            (out, shares)
+        }
+        None => {
+            let f = field(w1, h1, scale);
+            let mut out = Framebuffer::new(f.w, f.h, 0xFF00_0000);
+            let mut shares = vec![0u8; (f.w * f.h) as usize];
+            draw(w1, h1, scale, face, behind, &mut out, &mut shares, false);
+            (out, shares)
+        }
+    };
+    LAST.with(|l| *l.borrow_mut() = Some((key, out.clone(), shares.clone())));
+    (out, shares)
+}
+
+/// What the last picture was drawn for: the window's size, the size, its place, its screen, its glass.
+type LastKey = (i32, i32, i32, (i32, i32), (i32, i32), Framebuffer);
+
+thread_local! {
+    static LAST: RefCell<Option<(LastKey, Framebuffer, Vec<u8>)>> = const { RefCell::new(None) };
+}
+
+/// Forgets the last picture (the next one is drawn whole).
+pub fn forget() {
+    LAST.with(|l| *l.borrow_mut() = None);
+}
+
+/// Draws the picture into `out` and `shares` (`client_only`: only the pixels the client reaches).
+#[allow(clippy::too_many_arguments)]
+fn draw(w1: i32, h1: i32, scale: Scale, face: &Framebuffer, behind: Behind<'_>, out: &mut Framebuffer, shares: &mut [u8], client_only: bool) {
     let f = field(w1, h1, scale);
     let [sl, st, ..] = shadow(scale);
     let (ww, wh) = (scale.len(w1), scale.len(h1));
     let s = f64::from(scale.quarters()) / 4.0;
-    let mut out = Framebuffer::new(f.w, f.h, 0xFF00_0000);
-    let mut shares = vec![0u8; (f.w * f.h) as usize];
     let (gw, gh) = (behind.glass.width, behind.glass.height);
     let xt = bilinear_taps(ww, gw.max(1), scale);
     let yt = bilinear_taps(wh, gh.max(1), scale);
@@ -206,6 +242,9 @@ pub fn paint(w1: i32, h1: i32, scale: Scale, face: &Framebuffer, behind: Behind<
             let i = (y * f.w + x) as usize;
             let c = &f.data[i * 8..i * 8 + 8];
             let (b, g0, a0, g1, a1, l, k) = (c[0], c[1], c[2], c[3], c[4], c[5], c[7]);
+            if client_only && k == 0 {
+                continue;
+            }
             let u = x - sl;
             let inside = (0..ww).contains(&u) && (0..wh).contains(&v);
             if b == 255 && g0 == 0 && a0 == 0 && g1 == 0 && a1 == 0 && l == 0 && k == 0 {
@@ -240,7 +279,6 @@ pub fn paint(w1: i32, h1: i32, scale: Scale, face: &Framebuffer, behind: Behind<
             shares[i] = share as u8;
         }
     }
-    (out, shares)
 }
 
 #[cfg(test)]
@@ -278,6 +316,32 @@ mod tests {
             let edge = pic.get(l + s.len(4), cy);
             assert_ne!(edge, 0xFFFF_0000, "q {q}");
             assert_eq!(shares[(cy * pic.width + l + s.len(4)) as usize], 255, "q {q}");
+        }
+    }
+
+    /// The same window over the same glass with another face: the picture drawn again only where the
+    /// client reaches equals the whole drawing.
+    #[test]
+    fn drawing_only_the_client_again_is_the_whole_drawing() {
+        let (w1, h1) = (68 + 16, 289 + 16);
+        let mut glass = Framebuffer::new(w1, h1, 0);
+        for (i, p) in glass.pixels.iter_mut().enumerate() {
+            *p = 0xFF00_0000 | ((i as u32).wrapping_mul(2_654_435_761) & 0x00FF_FFFF);
+        }
+        for q in [6, 8, 13] {
+            let s = Scale::from_quarters(q);
+            let behind = Behind { glass: &glass, at: (500, 300), screen: (1920, 1080) };
+            let first = Framebuffer::new(s.len(w1), s.len(h1), 0xFF11_2233);
+            let mut second = first.clone();
+            for (i, p) in second.pixels.iter_mut().enumerate() {
+                *p = 0xFF00_0000 | (i as u32 * 7919) & 0xFF_FFFF;
+            }
+            forget();
+            paint(w1, h1, s, &first, behind);
+            let again = paint(w1, h1, s, &second, behind);
+            forget();
+            let whole = paint(w1, h1, s, &second, behind);
+            assert!(again == whole, "q {q}");
         }
     }
 

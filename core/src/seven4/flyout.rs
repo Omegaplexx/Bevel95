@@ -82,7 +82,7 @@ fn fill_over(fb: &mut Framebuffer, r: Rect, scale: Scale, color: u32) {
 
 /// A flyout's link band (the box's, a Jump List's tasks') over the 1x rectangle `band`: its five
 /// fading first rows, then its colour.
-fn paint_band(fb: &mut Framebuffer, band: Rect, scale: Scale) {
+pub(super) fn paint_band(fb: &mut Framebuffer, band: Rect, scale: Scale) {
     let clip = Rect::new(0, 0, fb.width, fb.height);
     fill(fb, band, scale, so::BAND, clip);
     for (k, &c) in so::BAND_FADE.iter().enumerate() {
@@ -91,7 +91,7 @@ fn paint_band(fb: &mut Framebuffer, band: Rect, scale: Scale) {
 }
 
 /// A one-coloured 1x frame a pixel wide round `r`, each line a pixel times the size.
-fn frame_line(fb: &mut Framebuffer, r: Rect, scale: Scale, color: u32) {
+pub(super) fn frame_line(fb: &mut Framebuffer, r: Rect, scale: Scale, color: u32) {
     let clip = Rect::new(0, 0, fb.width, fb.height);
     for e in [Rect::new(r.x, r.y, r.w, 1), Rect::new(r.x, r.bottom() - 1, r.w, 1), Rect::new(r.x, r.y, 1, r.h), Rect::new(r.right() - 1, r.y, 1, r.h)] {
         fill(fb, e, scale, color, clip);
@@ -115,7 +115,7 @@ fn icon_in(fb: &mut Framebuffer, icon: &Icon, r: Rect, scale: Scale) {
 
 /// The face, or the whole window under Basic, laid in its picture: with `behind`, DWM's frame and
 /// shadow round it (`frame::paint`); without, the picture as it is, wholly the window's.
-fn framed_window(w1: i32, h1: i32, scale: Scale, face: Framebuffer, behind: Option<Behind<'_>>) -> (Framebuffer, Vec<u8>) {
+pub(super) fn framed_window(w1: i32, h1: i32, scale: Scale, face: Framebuffer, behind: Option<Behind<'_>>) -> (Framebuffer, Vec<u8>) {
     match behind {
         Some(b) => frame::paint(w1, h1, scale, &face, b),
         None => {

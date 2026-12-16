@@ -411,6 +411,12 @@ pub(super) fn letters_fit(fb: &mut Framebuffer, scale: Scale, how: Letters, font
     letters_in(fb, scale, how, font1, px1, |p| crate::text::segoe(p, italic), cell, text, color, on_glass, clip, fit);
 }
 
+/// `letters` in Segoe UI Bold (a network's name in the network flyout).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn letters_bold(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, cell: (i32, i32), text: &str, color: u32, clip: Rect) {
+    letters_in(fb, scale, how, font1, px1, crate::text::segoe_bold, cell, text, color, false, clip, false);
+}
+
 #[allow(clippy::too_many_arguments)]
 fn letters_in(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, stored: impl Fn(i32) -> &'static Font, (x1, y1): (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect, fit: bool) {
     if text.is_empty() {

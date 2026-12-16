@@ -146,7 +146,7 @@ pub fn layout(dpi: Dpi, n: usize, aero: bool) -> BoxLayout {
 }
 
 /// Where the first ink of `text` drawn at (0, 0) is: its leftmost column and its top row.
-pub(super) fn ink_offset(font: &crate::text::Font, text: &str) -> (i32, i32) {
+pub(crate) fn ink_offset(font: &crate::text::Font, text: &str) -> (i32, i32) {
     let mut fb = Framebuffer::new(font.measure(text) + 4, font.height + 4, 0);
     font.draw(&mut fb, 0, 0, text, LINK);
     let ink = |x: i32, y: i32| fb.get(x, y) != 0;

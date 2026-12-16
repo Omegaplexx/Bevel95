@@ -3487,6 +3487,34 @@ dark one (6 x 9, 8 columns and 7 rows into the arrow part) over the masters' lig
 the delivery's proof and Windows 7 Basic's capture show it so; no Aero capture of it). Letters as the bar's,
 the header's from the 15 px sheet; on the right column's glass as Windows 7 draws letters there.
 
+Popup menus, a stack's list and tooltips drawn from their masters (stage 4, `core/src/seven4/popup.rs`): the 100%
+layout times the size; slice margins (1x; the masters' four times): the border 975 (1 each side), the face 974 and
+the separator 981 (6 rows, one row below the entry's top) stretched, the gutter 979 (0, 2, 0, 0), the entry under
+the pointer 980 frame 1 (3 each side; grayed 3), the check's background 978 (3 each side; frame 1, grayed 0) in the
+22-pixel square, the check or bullet (the 96 DPI design, 16 square) centred in it, the arrow 982 (9 x 9, 19 in from
+the right), the window menu's pictures 983..986 (11 x 10 centred in the gutter); the list's face 1045 (2 each side)
+and its entry under the pointer 1034 frame 3 (3, 3, 3, 6); the tooltip 881 (4 each side), its edge's coverage the
+layered window's share, its letters kept within the 1x line times the size.
+
+The DWM frame from the new material (stage 5, `core/src/seven4/frame.rs`): the 316 x 320 field of eight bytes a
+pixel (4x of the 79 x 80 nine-grid: shadow 52, 48, 68, 76, the window's corners 96), its slices 148 / 4 / 164 across
+and 144 / 4 / 172 down, put at the final size as the shadow and corner times the size, each coefficient resampled
+by itself; per pixel the colour G0 G + A0 + (G1 R + A1)(1 - white) + L white + K face and the share 255 - B, white =
+1 - (1 - 0.75 glow)(1 - band), the glow field 912 x 700 from each top corner, the band's 472 shares laid by the 1x
+rule (from row 7 to entry 115 at row (h + 11) / 4, its last two under; PROVISIONAL past about 250 rows), R the
+glass with DWM's reflection at 0.9. Peek's sheets: 316 x 640 (inactive, active), four bytes (P, A, C, L), the rim's
+opacity 153 or 204, the glow 0.375, 0.75, none maximized. The box of hidden icons: its face, band and link as at
+1x, the cell's box 1061 (2, 2, 14, 14); the Jump List: its face 779 (0, 0, 9, 9), the row 795 frame 2 (3 each side),
+the pin, unpin and close glyphs (16 square).
+
+The volume and network flyouts (stage 6): the device box (39 x 36) and mute box (32 x 30) whole, hover and pressed;
+the thumb (19 x 11: focused, hot, muted at 128 of 255); the wedge (17 x 125); the speaker (16) at 2 q, 2 q - 1 in
+the mute box; the channel and meter drawn at the final size, their one-pixel edges a pixel times the size; the
+refresh symbol (16) a quarter in and its boxes (24) whole; the list's highlights (7 x 74, 3 each side), the expando
+(15), the check (13), the Connect button (69 x 23, 3 each side), the signal (24). Not in the art, from their native
+sizes: the device (32..64), the networks' kinds (32, 48). The bar's own notification pictures from their 64-pixel
+masters (the battery's 43 cells side by side, the warning's cell over the level's).
+
 Letters (`seven_letters = smooth`): Segoe UI 9 pt at 3 px a quarter (15, 18, 21, 24 px stored for 1.25 to 2);
 above 2 the 24 px letters' ClearType levels enlarged bilinearly by 3 x quarters / 24 (PROVISIONAL until those
 sizes are captured); the clock's digits' tops on the 1x rows (8, 25) times the size, each line centred in the

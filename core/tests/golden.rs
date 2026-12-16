@@ -3839,7 +3839,117 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
             image: seven_hd_peek_scene(q),
         });
     }
+    // 2026-12-15, stage 6: the volume and network flyouts and the bar's own notification pictures.
+    for (q, label) in [(6, "1-5"), (8, "2"), (16, "4")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-volume-aero-{label}"),
+            caption: "7's volume flyout with Aero drawn from Bevel95's own masters (2026-12-15): DWM's frame from the new material, the device's box under the pointer (its picture from its native sizes), the wedge, the channel and the meter at the final size (a sound at 60% playing, the volume at 70%), the thumb, the speaker in the mute button, Mixer",
+            image: seven_hd_volume_scene(q, true),
+        });
+    }
+    scenes.push(Scene {
+        section,
+        name: "win7-hd-volume-basic-2".into(),
+        caption: "The same flyout at 2 without glass (its one-pixel frame), muted: the muted thumb at half its strength, the muted speaker",
+        image: seven_hd_volume_scene(8, false),
+    });
+    for (q, label) in [(6, "1-5"), (8, "2"), (16, "4")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-network-aero-{label}"),
+            caption: "7's network flyout with Aero from Bevel95's own masters: a connected home network (its picture from the native 32 and 48), the refresh button under the pointer, the Wi-Fi list (made-up names): the connected one in bold with its bars, one under the pointer, one selected with Connect automatically and Connect, an open network's shield",
+            image: seven_hd_network_scene(q, true),
+        });
+    }
+    scenes.push(Scene {
+        section,
+        name: "win7-hd-network-basic-2".into(),
+        caption: "The same flyout at 2 without glass (its one-pixel frame)",
+        image: seven_hd_network_scene(8, false),
+    });
+    for (q, label) in [(6, "1-5"), (8, "2"), (16, "4")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-tray-icons-{label}"),
+            caption: "The bar's own notification pictures under the 7 style from their 64-pixel masters at the final size: the speaker silent, low, middle, loud and muted; the cable connected and not, the wireless bars 0 to 5 and not connected; the battery at 90, 50 and 8% (the warning over it), 4% (the cross), on mains at 60%, no reading",
+            image: seven_hd_tray_icons_scene(q),
+        });
+    }
     scenes
+}
+
+/// 7's volume flyout at Bevel95's size `quarters` from its masters, with Aero on the made-up
+/// backdrop's glass (a sound playing, the device's box under the pointer) or Basic (muted).
+fn seven_hd_volume_scene(quarters: i32, aero: bool) -> Framebuffer {
+    use bevel_core::seven::{Dpi, Press, flyout, volume};
+    let scale = Scale::from_quarters(quarters);
+    let l = volume::layout(Dpi::P100, if aero { flyout::border(Dpi::P100) } else { 1 });
+    let state = if aero {
+        volume::State { level: 0.7, peak: 0.6, device: (Press::Hot, 255), ..volume::State::default() }
+    } else {
+        volume::State { level: 0.4, muted: true, mute: (Press::Hot, 255), mixer_hot: true, ..volume::State::default() }
+    };
+    let (x1, y1) = (30, 20);
+    let glass = hd_glass(x1, y1, l.width, l.height);
+    let behind = aero.then(|| bevel_core::seven4::frame::Behind { glass: &glass, at: (scale.len(x1), scale.len(y1)), screen: (scale.len(1280), scale.len(1024)) });
+    bevel_core::seven4::frame::forget();
+    let (pic, shares) = bevel_core::seven4::volume::paint(&l, &state, scale, bevel_core::seven4::bar::Letters::Smooth, behind);
+    let [sl, st, ..] = bevel_core::seven4::frame::shadow(scale);
+    let at = if aero { (scale.len(x1) - sl, scale.len(y1) - st) } else { (scale.len(x1), scale.len(y1)) };
+    hd_over_backdrop(&pic, &shares, scale, at, (scale.len(x1 + l.width + 30), scale.len(y1 + l.height + 30)))
+}
+
+/// 7's network flyout at Bevel95's size `quarters` from its masters (made-up network names), with
+/// Aero or Basic.
+fn seven_hd_network_scene(quarters: i32, aero: bool) -> Framebuffer {
+    use bevel_core::seven::network::{self, Access, Connected, InRange, Kind, WifiList};
+    use bevel_core::seven::{Dpi, Press, flyout};
+    let scale = Scale::from_quarters(quarters);
+    let networks = [Connected { name: "Home Network".into(), kind: Kind::Home, access: Access::Internet }];
+    let wifi = [
+        InRange { name: "Home Network".into(), bars: 5, secured: true, connected: true },
+        InRange { name: "Library Guest".into(), bars: 3, secured: false, connected: false },
+        InRange { name: "Neighbour 5G".into(), bars: 2, secured: true, connected: false },
+    ];
+    let list = WifiList { networks: &wifi, selected: Some(2), ..WifiList::default() };
+    let l = network::layout(Dpi::P100, if aero { flyout::border(Dpi::P100) } else { 1 }, 1, Some(list), i32::MAX);
+    let state = network::State { refresh: (Press::Hot, 255), wifi_hot: Some(1), auto: true, button: Press::Hot, ..network::State::default() };
+    let (x1, y1) = (30, 20);
+    let glass = hd_glass(x1, y1, l.width, l.height);
+    let behind = aero.then(|| bevel_core::seven4::frame::Behind { glass: &glass, at: (scale.len(x1), scale.len(y1)), screen: (scale.len(1280), scale.len(1024)) });
+    bevel_core::seven4::frame::forget();
+    let (pic, shares) = bevel_core::seven4::network::paint(&l, &networks, &wifi, &state, scale, bevel_core::seven4::bar::Letters::Smooth, behind);
+    let [sl, st, ..] = bevel_core::seven4::frame::shadow(scale);
+    let at = if aero { (scale.len(x1) - sl, scale.len(y1) - st) } else { (scale.len(x1), scale.len(y1)) };
+    hd_over_backdrop(&pic, &shares, scale, at, (scale.len(x1 + l.width + 30), scale.len(y1 + l.height + 30)))
+}
+
+/// The bar's own notification pictures under the 7 style at the final size of `quarters` (16 x the
+/// size), in rows over the bar's dark glass colour: speakers, networks, batteries.
+fn seven_hd_tray_icons_scene(quarters: i32) -> Framebuffer {
+    use bevel_core::seven4::icons;
+    use bevel_core::status::{Network, Power};
+    let scale = Scale::from_quarters(quarters);
+    let px = scale.len(16);
+    let speakers: Vec<Icon> = [(0.0, false), (0.2, false), (0.5, false), (0.9, false), (0.5, true)].iter().map(|&(v, m)| icons::speaker(v, m, px)).collect();
+    let net = |connected: bool, cable: bool, signal: Option<u8>| Network { connected, cable, signal, name: "x".into(), ..Network::default() };
+    let mut networks = vec![icons::network(&net(true, true, None), px), icons::network(&net(false, true, None), px)];
+    networks.extend([0u8, 10, 30, 50, 70, 90].iter().map(|&q| icons::network(&net(true, false, Some(q)), px)));
+    networks.push(icons::network(&net(false, false, None), px));
+    let battery = |on_ac: Option<bool>, percent: Option<u8>| Power { battery: true, on_ac, percent, ..Power::default() };
+    let batteries: Vec<Icon> =
+        [battery(Some(false), Some(90)), battery(Some(false), Some(50)), battery(Some(false), Some(8)), battery(Some(false), Some(4)), battery(Some(true), Some(60)), battery(None, None)].iter().map(|p| icons::power(p, px)).collect();
+    let cell = px + scale.len(8);
+    let rows = [speakers, networks, batteries];
+    let cols = rows.iter().map(Vec::len).max().unwrap_or(0) as i32;
+    let mut out = Framebuffer::new(cols * cell + scale.len(8), 3 * cell + scale.len(8), rgb(0x1C3A5C));
+    for (r, row) in rows.iter().enumerate() {
+        for (c, icon) in row.iter().enumerate() {
+            out.draw_icon(icon, scale.len(8) + c as i32 * cell, scale.len(8) + r as i32 * cell);
+        }
+    }
+    out
 }
 
 /// The made-up backdrop of the stage 5 and 6 scenes at a point given in 1x pixels: tilted bands of

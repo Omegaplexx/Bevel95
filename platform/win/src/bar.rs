@@ -282,6 +282,11 @@ const MONITOR_LINES_PAUSE_SECS: u64 = 60;
 /// is no other PowerShell-hosted icon's); every other icon is left alone. Kept as any choice
 /// (`tray_choice::set`); 0 takes the test icon's line away again.
 pub static WM_TEST_ICON_CHOICE: Private = Private::new("Bevel95.Bar.TestIconChoice");
+/// Live tests (2026-12-15, the 7 style drawn from its masters): opens one of the bar's surfaces as
+/// its click or right-click would, without the real pointer (wparam: 1 the box of hidden icons, 2
+/// the volume flyout, 3 the network flyout, 4 the bar's right-click menu at the bar's middle, 5 the
+/// clock's tooltip, 6 the Jump List of the slot holding the window `lparam`; 0 closes them all).
+pub static WM_TEST_OPEN: Private = Private::new("Bevel95.Bar.TestOpen");
 /// The first-launch welcome (`welcome_window`): wParam 0 opens it at a first start (the bar posts
 /// it to itself; it does nothing when no first start is held), 1 opens the owner's trial over the
 /// settings in force (`bevel95.exe --welcome`: nothing is saved unless its OK is pressed). It had
@@ -331,11 +336,53 @@ fn register_messages() {
     WM_TEST_MONITOR_LINES.id();
     WM_PAUSE_MONITOR_LINES.id();
     WM_TEST_ICON_CHOICE.id();
+    WM_TEST_OPEN.id();
     WM_BAR_WELCOME.id();
     WM_APPWIZ.id();
     bevel_winkit::on_top::WM_RAISE_LINES.id();
     // Posted by the keyboard hook's thread at Win+E (2026-12-09): registered before the hook runs.
     keys::WM_EXPLORE.id();
+}
+
+/// `WM_TEST_OPEN`: one of the bar's surfaces opened as its click would open it (live tests).
+fn test_open(bar: HWND, what: usize, lparam: LPARAM) {
+    let placed = with_app(|app| app.placed).unwrap_or_default();
+    match what {
+        0 => {
+            crate::tray_box::close(false);
+            crate::seven_volume::close(false);
+            crate::seven_network::close(false);
+            crate::jump_list::close();
+            popup::close(false);
+            hide_tip(bar);
+        }
+        1 => crate::tray_box::open(bar),
+        2 => {
+            let _ = crate::seven_volume::open(bar);
+        }
+        3 => {
+            let _ = crate::seven_network::open(bar);
+        }
+        4 => popup::open(bar, (placed.left + placed.right) / 2, placed.top + (placed.bottom - placed.top) / 2, false),
+        5 => {
+            let text = long_date(with_app(|app| app.clock_offset).unwrap_or(0));
+            let tool = Rect::new(placed.right - 120, placed.top, 120, placed.bottom - placed.top);
+            tip::show(bar, &text, POINT { x: placed.right - 60, y: placed.top + 4 }, tool);
+        }
+        6 => {
+            let slot = with_app(|app| {
+                let index = app.groups.iter().position(|g| g.windows.contains(&(lparam as u64)))?;
+                app.button_rect(index)
+            })
+            .flatten();
+            if let Some(r) = slot
+                && let Some(program) = jump_program(r.x + r.w / 2 - placed.left, r.y + r.h / 2 - placed.top)
+            {
+                crate::jump_list::open(bar, program);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// `WM_TEST_ICON_CHOICE`: the test icon's choice set; answers how many icons it was set for.
@@ -4903,6 +4950,11 @@ fn paint_bar(bar: HWND) {
             match app.bar_style {
                 theme::BarStyle::Xp => (sp::xp_network(&app.network), bevel_core::status::power_icon(app.era, &app.power), sp::xp_speaker(app.volume_muted)),
                 // Vista (2026-12-09): 7's pictures at 16, borrowed (Vista's own not cut yet).
+                // (drawn from the masters above size 1, 2026-12-15, stage 6: `seven4::icons`)
+                theme::BarStyle::Seven if app.seven_upscaled_now() => {
+                    use bevel_core::seven4::icons;
+                    (icons::network(&app.network, seven_px), icons::power(&app.power, seven_px), icons::speaker(app.volume_level, app.volume_muted, seven_px))
+                }
                 theme::BarStyle::Seven | theme::BarStyle::Vista => (
                     sp::seven_network(&app.network, seven_px),
                     sp::seven_power(&app.power, seven_px),
@@ -7066,6 +7118,10 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             return 0;
         }
         m if m == WM_TEST_ICON_CHOICE.id() => return test_icon_choice(wparam),
+        m if m == WM_TEST_OPEN.id() => {
+            test_open(bar, wparam, lparam);
+            return 0;
+        }
         // Paint's Set As Wallpaper wrote background.txt: read it again and show it.
         m if m == WM_WALLPAPER.id() => {
             crate::display_window::load();
