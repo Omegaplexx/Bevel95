@@ -285,7 +285,10 @@ pub static WM_TEST_ICON_CHOICE: Private = Private::new("Bevel95.Bar.TestIconChoi
 /// Live tests (2026-12-15, the 7 style drawn from its masters): opens one of the bar's surfaces as
 /// its click or right-click would, without the real pointer (wparam: 1 the box of hidden icons, 2
 /// the volume flyout, 3 the network flyout, 4 the bar's right-click menu at the bar's middle, 5 the
-/// clock's tooltip, 6 the Jump List of the slot holding the window `lparam`; 0 closes them all).
+/// clock's tooltip, 6 the Jump List of the slot holding the window `lparam`, 7 the previews of that
+/// slot's windows (Aero only); 0 closes them all). Registered by name; it can only open or close
+/// Bevel95's own surfaces, as a click would: nothing it opens acts on anything of the person's
+/// until the person clicks in it (checked 2026-12-15, stage 9's small item).
 pub static WM_TEST_OPEN: Private = Private::new("Bevel95.Bar.TestOpen");
 /// The first-launch welcome (`welcome_window`): wParam 0 opens it at a first start (the bar posts
 /// it to itself; it does nothing when no first start is held), 1 opens the owner's trial over the
@@ -353,8 +356,14 @@ fn test_open(bar: HWND, what: usize, lparam: LPARAM) {
             crate::seven_volume::close(false);
             crate::seven_network::close(false);
             crate::jump_list::close();
+            crate::preview::close();
             popup::close(false);
             hide_tip(bar);
+        }
+        7 => {
+            if let Some(index) = with_app(|app| app.groups.iter().position(|g| g.windows.contains(&(lparam as u64)))).flatten() {
+                crate::preview::show(index);
+            }
         }
         1 => crate::tray_box::open(bar),
         2 => {
@@ -1250,6 +1259,8 @@ pub fn run() -> u32 {
     let shell_font = font::letters("MS Sans Serif", 11, false);
     audio::init();
     let (volume_muted, volume_level) = audio::Volume::open().map_or((false, 1.0), |v| (v.muted(), v.level()));
+    // The 7 skin's windows of this process lay their parts from the masters by `seven_drawn` (stage 8).
+    bevel_core::aero_controls::set_upscaled(settings.seven_upscaled);
     APP.with(|cell| {
         *cell.borrow_mut() = Some(App {
             era: settings.era,
@@ -4315,6 +4326,9 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
             save_setting("seven_letters", if smooth { "smooth" } else { "original" });
         }
         log(&format!("7 above size 1: {}, {} letters", if up { "upscaled" } else { "exact" }, if smooth { "smooth" } else { "original" }));
+        // The 7 skin's windows (the property sheets, Connect to a Network) lay their parts from the
+        // masters by the same choice (stage 8).
+        bevel_core::aero_controls::set_upscaled(up);
         // SAFETY: our own window.
         unsafe { InvalidateRect(bar, null(), 0) };
     }

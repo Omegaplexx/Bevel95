@@ -38,6 +38,23 @@ impl Drop for Buffers {
     }
 }
 
+/// The parts a window's painting noted for the masters (`luna::parts`); for a window that holds a
+/// secret, what each was laid over is wiped when they go.
+struct Noted {
+    ops: Vec<luna::Op>,
+    secret: bool,
+}
+
+impl Drop for Noted {
+    fn drop(&mut self) {
+        if self.secret {
+            for op in &mut self.ops {
+                scrub(&mut op.under);
+            }
+        }
+    }
+}
+
 fn whole(fb: &Framebuffer) -> Rect {
     Rect::new(0, 0, fb.width, fb.height)
 }
@@ -135,7 +152,11 @@ impl<H: Hosted> Host<H> {
         let s = self.look.scale;
         let q = s.quarters();
         let factor = if self.luna && q > 4 && q % 4 == 0 { q / 4 } else { 1 };
-        let masters = self.luna && q > 4 && luna::upscaled();
+        // XP's frame and parts in XP's upscaled way; the 7 skin's (Windows 7's dialog look,
+        // `aero_controls`) in the 7 style's upscaled way (stage 8 of the 7 style from its masters).
+        let seven = self.look.theme.colors.aero && q > 4 && bevel_core::aero_controls::upscaled();
+        let masters = (self.luna && q > 4 && luna::upscaled()) || seven;
+        let secret = buffers.secret;
         let fb = &mut buffers.logical;
         release_excess(fb, w, h);
         release_excess(&mut buffers.scaled, s.len(self.extent.0), s.len(self.extent.1));
@@ -157,7 +178,9 @@ impl<H: Hosted> Host<H> {
             })
         });
         let (ox, mut oy) = self.origin;
-        let mut ops: Vec<_> = form_ops.into_iter().map(|op| op.moved(ox, oy)).collect();
+        // (a window holding a secret: what each part was laid over is wiped when they go)
+        let mut ops = Noted { ops: form_ops.into_iter().map(|op| op.moved(ox, oy)).collect(), secret };
+        let ops = &mut ops.ops;
         let mut frame_icons = Vec::new();
         if self.luna {
             let rec = luna::window_frame(recs, (w, h));
@@ -220,7 +243,7 @@ impl<H: Hosted> Host<H> {
         }
         s.enlarge_into(fb, big);
         if masters && !ops.is_empty() {
-            luna::lay_masters(big, fb, &ops, s);
+            luna::lay_masters_of(big, fb, ops, s, secret);
         }
         if !icons.is_empty() {
             luna::lay_icons(big, &icons, factor, (ox, self.origin.1));

@@ -3885,7 +3885,78 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
             image: seven_hd_preview_scene(q),
         });
     }
+    // 2026-12-15, stage 8: Bevel95's own windows in the 7 look, their parts from the masters.
+    for (q, label) in [(6, "1-5"), (8, "2")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-settings-theme-{label}"),
+            caption: "Bevel95 Settings' Theme page in Windows 7's dialog look at the size, the upscaled way (2026-12-15): the 1x window enlarged, then every part of the 7 skin laid again from Bevel95's own masters at the size (the tabs, the group boxes, the check boxes and option buttons, the drop-down lists, the push buttons, the caption's X); the letters, the drop-down glyph, the pane's line and DWM's glass frame as enlarged",
+            image: seven_hd_sheet_scene(q, properties::Sheet::Bevel95, 1, false, None),
+        });
+    }
+    scenes.push(Scene {
+        section,
+        name: "win7-hd-taskbar-properties-2".into(),
+        caption: "Taskbar Properties' first page in Windows 7's dialog look at 2 from the masters, the pointer on the caption's X (its glow and hot state)",
+        image: seven_hd_sheet_scene(8, properties::Sheet::Taskbar, 0, false, Some((330, 8))),
+    });
+    scenes.push(Scene {
+        section,
+        name: "win7-hd-basic-frame-2".into(),
+        caption: "The same window under Windows 7 Basic at 2 (as Connect to a Network has it): Basic's caption, frame strips, close button and its X and the sheet's icon from the Basic delivery's chrome masters",
+        image: seven_hd_sheet_scene(8, properties::Sheet::Taskbar, 0, true, None),
+    });
     scenes
+}
+
+/// Page `page` of `sheet` in Windows 7's dialog look (`WIN7_DIALOGS`, Aero or Basic's frame over one
+/// glass colour) at Bevel95's size `quarters` drawn the upscaled way, as the kit's host does: the 1x
+/// window painted while its parts are noted, enlarged, the parts laid again from their masters.
+fn seven_hd_sheet_scene(quarters: i32, sheet: properties::Sheet, page: usize, basic: bool, hot: Option<(i32, i32)>) -> Framebuffer {
+    use bevel_core::aero_controls::Glass;
+    use bevel_core::kit::Form;
+    let scale = Scale::from_quarters(quarters);
+    let f = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
+    let values = properties::Values { bar_style: bevel_core::theme::BarStyle::Seven, seven_aero: !basic, ..settings_values(&WIN2000, Era::Win2000) };
+    let mut p = properties::Properties::new(sheet, Era::Win2000, values);
+    p.show_page(page);
+    let mut w = properties::PropertiesWindow::new(p, &f);
+    w.layout(&f);
+    let glass = |fb: Framebuffer| Glass { glass: fb, at: (100, 100), screen: (1920, 1080), basic, active: true };
+    w.seven = Some(glass(Framebuffer::new(1, 1, 0)));
+    let (width, height) = w.size();
+    w.seven = Some(glass(Framebuffer::new(width, height, rgb(0x6F8DB4))));
+    let mut one = Framebuffer::new(width, height, 0xFF00_0000);
+    bevel_core::aero_controls::set_upscaled(true);
+    let ((), ops) = bevel_core::luna::parts(true, || bevel_core::luna_controls::with_hot(hot, || w.paint(&mut one, &bevel_core::theme::WIN7_DIALOGS, &f)));
+    let mut big = scale.enlarge(&one);
+    bevel_core::luna::lay_masters_of(&mut big, &one, &ops, scale, false);
+    big
+}
+
+/// Stage 8: the 7 skin's parts are noted while a window paints (one for each control and the
+/// caption's X), laid again only above size 1, and noting them does not change the 1x picture.
+#[test]
+fn the_seven_skin_is_noted_without_changing_its_painting() {
+    use bevel_core::aero_controls::Glass;
+    use bevel_core::kit::Form;
+    let f = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
+    let values = properties::Values { bar_style: bevel_core::theme::BarStyle::Seven, ..settings_values(&WIN2000, Era::Win2000) };
+    let mut w = properties::PropertiesWindow::new(properties::Properties::new(properties::Sheet::Taskbar, Era::Win2000, values), &f);
+    w.layout(&f);
+    let (width, height) = w.size();
+    w.seven = Some(Glass { glass: Framebuffer::new(width, height, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic: false, active: true });
+    let mut plain = Framebuffer::new(width, height, 0xFF00_0000);
+    w.paint(&mut plain, &bevel_core::theme::WIN7_DIALOGS, &f);
+    let mut noted = Framebuffer::new(width, height, 0xFF00_0000);
+    let ((), ops) = bevel_core::luna::parts(true, || w.paint(&mut noted, &bevel_core::theme::WIN7_DIALOGS, &f));
+    assert!(plain == noted, "noting the parts changes nothing at 1x");
+    let sevens = ops.iter().filter(|op| matches!(op.part, bevel_core::luna::Part::Seven(_))).count();
+    assert!(sevens >= 8, "{sevens} parts noted");
+    // At size 1 nothing is laid again.
+    let mut same = plain.clone();
+    bevel_core::luna::lay_masters_of(&mut same, &plain, &ops, Scale::ONE, false);
+    assert!(same == plain);
 }
 
 /// 7's previews of two windows at Bevel95's size `quarters` from their masters over the made-up

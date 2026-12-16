@@ -49,6 +49,110 @@ pub struct Row {
     /// aero.msstyles' own pictures hold their colours premultiplied (measured: the drop-down
     /// list's half-seen corners over white); the DWM atlas's are straight.
     pub premultiplied: bool,
+    /// Its master above size 1 (an index into `HD`; stage 8).
+    pub hd: u8,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Above size 1, the upscaled way (2026-12-15, stage 8 of the 7 style from its masters): every part
+// of this table is noted while a window paints at 1x (`luna_masters`, as XP's window parts) and laid
+// again over the enlarged picture from its 4x master (`art` `seven4/...`, the hand-off's `caption`,
+// `dialog`, `checks`, `scroll` and Basic's `chrome`), sampled straight to the part's final size and
+// its slices (`seven4::nine_slice_px`), premultiplied over the picture; the 1x pixels the parts do not
+// explain (letters, the drop-down glyph, the pane's line, DWM's glass frame) stay as the exact way
+// enlarged them. Size 1, `seven_drawn = exact` and Vista never come here.
+
+/// One part's 4x master: its art, one state's size in the master's pixels, how many states, and its
+/// slice margins at 1x (the master's are four times them).
+#[derive(Clone, Copy, Debug)]
+pub struct Hd {
+    pub key: &'static str,
+    pub pic: crate::art::Pic,
+    pub w: i32,
+    pub h: i32,
+    pub states: i32,
+    pub margins: (i32, i32, i32, i32),
+}
+
+macro_rules! hd {
+    ($key:literal, $w:literal, $h:literal, $states:literal, $m:expr) => {
+        Hd { key: $key, pic: crate::art::pic_exactly::<{ $w * $h * $states * 4 }>($key, Look::Win7), w: $w, h: $h, states: $states, margins: $m }
+    };
+}
+
+/// No master (a row of the table every look has).
+const NO_HD: u8 = u8::MAX;
+const H_PUSH: u8 = 0;
+const H_CHECK: u8 = 1;
+const H_RADIO: u8 = 2;
+const H_GROUP: u8 = 3;
+const H_DROP: u8 = 4;
+const H_TAB: u8 = 5;
+const H_SCROLL_ARROW: u8 = 6;
+const H_SCROLL_GLYPH: u8 = 7;
+const H_SCROLL_THUMB: u8 = 8;
+const H_SCROLL_GRIPPER: u8 = 9;
+const H_SCROLL_TRACK: u8 = 10;
+const H_CLOSE: u8 = 11;
+const H_CLOSE_INACTIVE: u8 = 12;
+const H_CLOSE_GLYPH: u8 = 13;
+const H_CLOSE_GLOW: u8 = 14;
+const H_BASIC_CAPTION: u8 = 15;
+const H_BASIC_LEFT: u8 = 16;
+const H_BASIC_RIGHT: u8 = 17;
+const H_BASIC_BOTTOM: u8 = 18;
+const H_BASIC_CLOSE: u8 = 19;
+const H_BASIC_CLOSE_GLYPH: u8 = 20;
+const H_ICON: u8 = 21;
+const H_BASIC_ICON: u8 = 22;
+
+/// The masters, by `Row::hd` (and `luna::Part::Seven`).
+#[rustfmt::skip]
+pub const HD: [Hd; 23] = [
+    hd!("seven4/aero-push-button", 52, 92, 6, (6, 6, 5, 5)),
+    hd!("seven4/aero-check-box", 52, 52, 20, (0, 0, 0, 0)),
+    hd!("seven4/aero-radio-button", 52, 52, 8, (0, 0, 0, 0)),
+    hd!("seven4/aero-group-box", 20, 24, 1, (2, 2, 2, 3)),
+    hd!("seven4/aero-combo-readonly", 28, 84, 4, (3, 3, 4, 4)),
+    hd!("seven4/aero-tab-item", 20, 76, 5, (2, 2, 13, 4)),
+    hd!("seven4/scroll-button-717", 68, 68, 20, (8, 8, 8, 8)),
+    hd!("seven4/scroll-glyph-13", 52, 52, 20, (0, 0, 0, 0)),
+    hd!("seven4/scroll-thumb-733", 68, 88, 5, (8, 8, 5, 5)),
+    hd!("seven4/scroll-gripper-96", 36, 40, 5, (0, 0, 0, 0)),
+    hd!("seven4/scroll-track-728", 56, 4, 5, (10, 3, 0, 0)),
+    hd!("seven4/dwm-close", 204, 88, 4, (20, 20, 6, 8)),
+    hd!("seven4/dwm-close-inactive", 200, 88, 4, (20, 20, 6, 8)),
+    hd!("seven4/dwm-close-glyph", 52, 56, 4, (0, 0, 0, 0)),
+    hd!("seven4/dwm-close-glow", 264, 160, 1, (9, 8, 8, 7)),
+    hd!("seven4/basic/basic-caption", 264, 116, 2, (28, 35, 9, 17)),
+    hd!("seven4/basic/basic-frame-left", 32, 368, 2, (2, 1, 91, 0)),
+    hd!("seven4/basic/basic-frame-right", 32, 368, 2, (1, 2, 91, 0)),
+    hd!("seven4/basic/basic-frame-bottom", 20, 12, 2, (2, 2, 0, 2)),
+    hd!("seven4/basic/basic-close", 112, 68, 8, (2, 2, 7, 7)),
+    hd!("seven4/basic/basic-close-glyph", 52, 52, 8, (0, 0, 0, 0)),
+    hd!("seven4/sheet-icon", 64, 64, 1, (0, 0, 0, 0)),
+    hd!("seven4/basic/sheet-icon-basic", 64, 64, 1, (0, 0, 0, 0)),
+];
+
+static UPSCALED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// `seven_drawn` as the program read it (the bar at its start and when it changes; another program
+/// from its look): whether the 7 skin's parts are laid from their masters above size 1.
+pub fn set_upscaled(upscaled: bool) {
+    UPSCALED.store(upscaled, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the 7 skin's parts are laid from their masters above size 1 (`seven_drawn = upscaled`).
+pub fn upscaled() -> bool {
+    UPSCALED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Notes `row`'s part laid at `r` in `state` (before it is painted: what lies under it is kept) while
+/// a window's parts are noted (`luna::parts`), drawn only within `clip` (None: its rectangle).
+fn note(fb: &Framebuffer, row: &Row, state: i32, r: Rect, clip: Option<Rect>) {
+    if row.hd != NO_HD && crate::luna_masters::noting() {
+        crate::luna_masters::note_seven(fb, row.hd, &row.picture(), row.states, state, row.margins, r, clip);
+    }
 }
 
 impl Row {
@@ -76,20 +180,25 @@ macro_rules! pic {
 }
 
 pub const PUSH_BUTTON: Row =
-    Row { name: "push button", bytes: pic!("seven/aero-push-button", 13, 138), width: 13, states: 6, margins: (6, 6, 5, 5), tile: false, premultiplied: true };
+    Row { name: "push button", bytes: pic!("seven/aero-push-button", 13, 138), width: 13, states: 6, margins: (6, 6, 5, 5), tile: false, premultiplied: true, hd: H_PUSH };
 pub const CHECK_BOX: Row =
-    Row { name: "check box", bytes: pic!("seven/aero-check-box", 13, 260), width: 13, states: 20, margins: (0, 0, 0, 0), tile: false, premultiplied: true };
+    Row { name: "check box", bytes: pic!("seven/aero-check-box", 13, 260), width: 13, states: 20, margins: (0, 0, 0, 0), tile: false, premultiplied: true, hd: H_CHECK };
 pub const RADIO_BUTTON: Row =
-    Row { name: "radio button", bytes: pic!("seven/aero-radio-button", 13, 104), width: 13, states: 8, margins: (0, 0, 0, 0), tile: false, premultiplied: true };
+    Row { name: "radio button", bytes: pic!("seven/aero-radio-button", 13, 104), width: 13, states: 8, margins: (0, 0, 0, 0), tile: false, premultiplied: true, hd: H_RADIO };
 pub const GROUP_BOX: Row =
-    Row { name: "group box", bytes: pic!("seven/aero-group-box", 5, 6), width: 5, states: 1, margins: (2, 2, 2, 3), tile: true, premultiplied: true };
+    Row { name: "group box", bytes: pic!("seven/aero-group-box", 5, 6), width: 5, states: 1, margins: (2, 2, 2, 3), tile: true, premultiplied: true, hd: H_GROUP };
 pub const DROP_LIST: Row =
-    Row { name: "drop-down list", bytes: pic!("seven/aero-combo-readonly", 7, 84), width: 7, states: 4, margins: (3, 3, 4, 4), tile: false, premultiplied: true };
-const SCROLL_ARROW: Row = Row { name: "scroll arrow", bytes: pic!("seven/aero-scroll-arrow", 17, 340), width: 17, states: 20, margins: (8, 8, 8, 8), tile: false, premultiplied: true };
-const SCROLL_GLYPH: Row = Row { name: "scroll glyph", bytes: pic!("seven/aero-scroll-glyph", 13, 260), width: 13, states: 20, margins: (0, 0, 0, 0), tile: false, premultiplied: true };
-const SCROLL_THUMB: Row = Row { name: "scroll thumb", bytes: pic!("seven/aero-scroll-thumb", 17, 110), width: 17, states: 5, margins: (8, 8, 5, 5), tile: false, premultiplied: true };
-const SCROLL_GRIPPER: Row = Row { name: "scroll gripper", bytes: pic!("seven/aero-scroll-gripper", 9, 50), width: 9, states: 5, margins: (0, 0, 0, 0), tile: false, premultiplied: true };
-const SCROLL_TRACK: Row = Row { name: "scroll track", bytes: pic!("seven/aero-scroll-track", 14, 5), width: 14, states: 5, margins: (10, 3, 0, 0), tile: false, premultiplied: true };
+    Row { name: "drop-down list", bytes: pic!("seven/aero-combo-readonly", 7, 84), width: 7, states: 4, margins: (3, 3, 4, 4), tile: false, premultiplied: true, hd: H_DROP };
+const SCROLL_ARROW: Row =
+    Row { name: "scroll arrow", bytes: pic!("seven/aero-scroll-arrow", 17, 340), width: 17, states: 20, margins: (8, 8, 8, 8), tile: false, premultiplied: true, hd: H_SCROLL_ARROW };
+const SCROLL_GLYPH: Row =
+    Row { name: "scroll glyph", bytes: pic!("seven/aero-scroll-glyph", 13, 260), width: 13, states: 20, margins: (0, 0, 0, 0), tile: false, premultiplied: true, hd: H_SCROLL_GLYPH };
+const SCROLL_THUMB: Row =
+    Row { name: "scroll thumb", bytes: pic!("seven/aero-scroll-thumb", 17, 110), width: 17, states: 5, margins: (8, 8, 5, 5), tile: false, premultiplied: true, hd: H_SCROLL_THUMB };
+const SCROLL_GRIPPER: Row =
+    Row { name: "scroll gripper", bytes: pic!("seven/aero-scroll-gripper", 9, 50), width: 9, states: 5, margins: (0, 0, 0, 0), tile: false, premultiplied: true, hd: H_SCROLL_GRIPPER };
+const SCROLL_TRACK: Row =
+    Row { name: "scroll track", bytes: pic!("seven/aero-scroll-track", 14, 5), width: 14, states: 5, margins: (10, 3, 0, 0), tile: false, premultiplied: true, hd: H_SCROLL_TRACK };
 
 /// Windows 7's vertical scroll bar (aero.msstyles' ScrollBar parts, measured on the contributor's VM's Customize
 /// Start Menu list: the track, each arrow button with its 13 x 13 glyph two pixels in, the thumb
@@ -112,7 +221,7 @@ pub fn scroll_bar(fb: &mut Framebuffer, bar: Rect, thumb: Rect, up_held: bool, d
     }
 }
 
-pub const TAB: Row = Row { name: "tab", bytes: pic!("seven/aero-tab-item", 5, 95), width: 5, states: 5, margins: (2, 2, 13, 4), tile: false, premultiplied: true };
+pub const TAB: Row = Row { name: "tab", bytes: pic!("seven/aero-tab-item", 5, 95), width: 5, states: 5, margins: (2, 2, 13, 4), tile: false, premultiplied: true, hd: H_TAB };
 
 /// Every row of the table.
 pub const TABLE: [Row; 6] = [PUSH_BUTTON, CHECK_BOX, RADIO_BUTTON, GROUP_BOX, DROP_LIST, TAB];
@@ -124,11 +233,24 @@ fn lay(fb: &mut Framebuffer, row: &Row, state: i32, r: Rect) {
     lay_fading(fb, row, state, r, None);
 }
 
+/// `lay` shown only within `clip` (the caption X's pieces), noted so.
+fn lay_within(fb: &mut Framebuffer, row: &Row, state: i32, r: Rect, clip: Rect) {
+    note(fb, row, state, r, Some(clip));
+    crate::xp::paint_part(fb, &row.picture(), row.states, state, row.margins, r, row.tile);
+}
+
 /// `lay`, cross-fading from what the part showed when its state changed (`aero_motion`); `pulse`:
-/// the state the default button pulses towards.
+/// the state the default button pulses towards. Above size 1 the part is noted for its master, the
+/// fade's two states and share with it.
 fn lay_fading(fb: &mut Framebuffer, row: &Row, state: i32, r: Rect, pulse: Option<i32>) {
+    note(fb, row, state, r, None);
     let picture = row.picture();
-    crate::aero_motion::fade(fb, row.name, state, r, pulse, |fb, s| crate::xp::paint_part(fb, &picture, row.states, s, row.margins, r, row.tile));
+    let blend = crate::aero_motion::fade(fb, row.name, state, r, pulse, |fb, s| crate::xp::paint_part(fb, &picture, row.states, s, row.margins, r, row.tile));
+    if row.hd != NO_HD
+        && let Some(b) = blend
+    {
+        crate::luna_masters::blend_last_seven(row.hd, b);
+    }
 }
 
 /// A push button over `r`: its state (the default button's blue rim at rest), the label centred,
@@ -281,25 +403,43 @@ pub const fn close_button(width: i32, basic: bool) -> Rect {
     if basic { Rect::new(width - 41, 10, 31, 17) } else { Rect::new(width - 55, 0, 49, 21) }
 }
 
-const CLOSE: Row = Row { name: "close button", bytes: pic!("seven/dwm-close", 51, 88), width: 51, states: 4, margins: (20, 20, 6, 8), tile: false, premultiplied: false };
-const CLOSE_INACTIVE: Row =
-    Row { name: "inactive close button", bytes: pic!("seven/dwm-close-inactive", 50, 88), width: 50, states: 4, margins: (20, 20, 6, 8), tile: false, premultiplied: false };
+const CLOSE: Row =
+    Row { name: "close button", bytes: pic!("seven/dwm-close", 51, 88), width: 51, states: 4, margins: (20, 20, 6, 8), tile: false, premultiplied: false, hd: H_CLOSE };
+const CLOSE_INACTIVE: Row = Row {
+    name: "inactive close button",
+    bytes: pic!("seven/dwm-close-inactive", 50, 88),
+    width: 50,
+    states: 4,
+    margins: (20, 20, 6, 8),
+    tile: false,
+    premultiplied: false,
+    hd: H_CLOSE_INACTIVE,
+};
 const CLOSE_GLYPH: Row =
-    Row { name: "close glyph", bytes: pic!("seven/dwm-close-glyph", 13, 56), width: 13, states: 4, margins: (0, 0, 0, 0), tile: false, premultiplied: false };
+    Row { name: "close glyph", bytes: pic!("seven/dwm-close-glyph", 13, 56), width: 13, states: 4, margins: (0, 0, 0, 0), tile: false, premultiplied: false, hd: H_CLOSE_GLYPH };
 const CLOSE_GLOW: Row =
-    Row { name: "close glow", bytes: pic!("seven/dwm-close-glow", 66, 40), width: 66, states: 1, margins: (9, 8, 8, 7), tile: false, premultiplied: false };
+    Row { name: "close glow", bytes: pic!("seven/dwm-close-glow", 66, 40), width: 66, states: 1, margins: (9, 8, 8, 7), tile: false, premultiplied: false, hd: H_CLOSE_GLOW };
 
 const BASIC_CAPTION: Row =
-    Row { name: "Basic caption", bytes: pic!("seven/basic-caption", 66, 58), width: 66, states: 2, margins: (28, 35, 9, 17), tile: false, premultiplied: true };
+    Row { name: "Basic caption", bytes: pic!("seven/basic-caption", 66, 58), width: 66, states: 2, margins: (28, 35, 9, 17), tile: false, premultiplied: true, hd: H_BASIC_CAPTION };
 const BASIC_LEFT: Row =
-    Row { name: "Basic frame left", bytes: pic!("seven/basic-frame-left", 8, 184), width: 8, states: 2, margins: (2, 1, 91, 0), tile: false, premultiplied: true };
+    Row { name: "Basic frame left", bytes: pic!("seven/basic-frame-left", 8, 184), width: 8, states: 2, margins: (2, 1, 91, 0), tile: false, premultiplied: true, hd: H_BASIC_LEFT };
 const BASIC_RIGHT: Row =
-    Row { name: "Basic frame right", bytes: pic!("seven/basic-frame-right", 8, 184), width: 8, states: 2, margins: (1, 2, 91, 0), tile: false, premultiplied: true };
+    Row { name: "Basic frame right", bytes: pic!("seven/basic-frame-right", 8, 184), width: 8, states: 2, margins: (1, 2, 91, 0), tile: false, premultiplied: true, hd: H_BASIC_RIGHT };
 const BASIC_BOTTOM: Row =
-    Row { name: "Basic frame bottom", bytes: pic!("seven/basic-frame-bottom", 5, 6), width: 5, states: 2, margins: (2, 2, 0, 2), tile: false, premultiplied: true };
-const BASIC_CLOSE: Row = Row { name: "Basic close", bytes: pic!("seven/basic-close", 28, 136), width: 28, states: 8, margins: (2, 2, 7, 7), tile: false, premultiplied: true };
-const BASIC_CLOSE_GLYPH: Row =
-    Row { name: "Basic close glyph", bytes: pic!("seven/basic-close-glyph", 13, 104), width: 13, states: 8, margins: (0, 0, 0, 0), tile: false, premultiplied: true };
+    Row { name: "Basic frame bottom", bytes: pic!("seven/basic-frame-bottom", 5, 6), width: 5, states: 2, margins: (2, 2, 0, 2), tile: false, premultiplied: true, hd: H_BASIC_BOTTOM };
+const BASIC_CLOSE: Row =
+    Row { name: "Basic close", bytes: pic!("seven/basic-close", 28, 136), width: 28, states: 8, margins: (2, 2, 7, 7), tile: false, premultiplied: true, hd: H_BASIC_CLOSE };
+const BASIC_CLOSE_GLYPH: Row = Row {
+    name: "Basic close glyph",
+    bytes: pic!("seven/basic-close-glyph", 13, 104),
+    width: 13,
+    states: 8,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: H_BASIC_CLOSE_GLYPH,
+};
 
 /// The caption's title: Segoe UI 9 pt, black on a white glow, where Windows 7 puts it after the
 /// sheet's 16-pixel icon at (8, 7) (measured: ink from x 29, capitals on rows 10 to 18).
@@ -312,8 +452,12 @@ const BASIC_ICON: crate::art::Pic = pic!("seven/sheet-icon-basic", 16, 16);
 /// draw it over `frame`'s caption; other windows have their own).
 pub fn sheet_icon(fb: &mut Framebuffer, glass: &Glass) {
     // Basic's caption is taller round its icon and title (measured as for `close_button`).
-    let (icon, at) = if glass.basic { (BASIC_ICON, (10, 10)) } else { (ICON, (8, 7)) };
-    fb.draw_icon(&crate::luna::icon_of(icon, 16), at.0, at.1);
+    let (icon, at, hd) = if glass.basic { (BASIC_ICON, (10, 10), H_BASIC_ICON) } else { (ICON, (8, 7), H_ICON) };
+    let picture = crate::luna::icon_of(icon, 16);
+    if crate::luna_masters::noting() {
+        crate::luna_masters::note_seven_icon(fb, hd, &picture, at);
+    }
+    fb.draw_icon(&picture, at.0, at.1);
 }
 
 /// Paints Windows 7's frame round the client already in `fb` (the whole window): DWM's glass frame
@@ -366,7 +510,10 @@ fn close_x(fb: &mut Framebuffer, row: &Row, r: Rect, state: i32) {
         .filter(|&(x, y)| !r.contains(x, y) || y == r.y)
         .map(|(x, y)| (x, y, fb.get(x, y)))
         .collect();
-    lay(fb, row, state, Rect::new(r.x - 1, r.y, r.w + 2, r.h + 1));
+    // (above size 1 noted as what shows: the button below the frame's top line, within its bounds)
+    let button = Rect::new(r.x - 1, r.y, r.w + 2, r.h + 1);
+    note(fb, row, state, button, Some(Rect::new(r.x, r.y + 1, r.w, r.h - 1)));
+    crate::xp::paint_part(fb, &row.picture(), row.states, state, row.margins, button, row.tile);
     for (x, y, c) in outside {
         fb.set(x, y, c);
     }
@@ -374,7 +521,7 @@ fn close_x(fb: &mut Framebuffer, row: &Row, r: Rect, state: i32) {
     // DPI, 2026-12-10: the X's ink from column 20 to 30 of the button).
     let g = Rect::new(r.x + 19, r.y + 3, CLOSE_GLYPH.width, CLOSE_GLYPH.picture().height / CLOSE_GLYPH.states);
     let edges: Vec<(i32, i32, u32)> = (g.y..g.bottom()).flat_map(|y| [(g.x, y), (g.right() - 1, y)]).map(|(x, y)| (x, y, fb.get(x, y))).collect();
-    lay(fb, &CLOSE_GLYPH, state, g);
+    lay_within(fb, &CLOSE_GLYPH, state, g, Rect::new(g.x + 1, g.y, g.w - 2, g.h));
     for (x, y, c) in edges {
         fb.set(x, y, c);
     }
