@@ -202,16 +202,23 @@ pub fn jump(l: &JumpLayout, scale: Scale, how: Letters, entries: &[(Option<Icon>
             icon_in(&mut fb, icon, *at, scale);
         }
         let (mut words, mut cut) = sj::kept(words);
-        // A place's name ends before its pin's box (as the 1x list measures it).
+        let whole = if cut { format!("{words}...") } else { words.to_string() };
+        // A place's name ends before its pin's box (as the 1x list measures it); a task's within
+        // its row.
+        let right = if k < l.places { l.pins[k].map_or(row.right() - 4, |pin| pin.x - 2) } else { row.right() - 4 };
         if k < l.places {
-            let room = l.pins[k].map_or(row.right() - 4, |pin| pin.x - 2) - l.text_x;
+            let room = right - l.text_x;
             while font.measure(&format!("{words}{}", if cut { "..." } else { "" })) > room && !words.is_empty() {
                 words = &words[..words.char_indices().last().map_or(0, |(i, _)| i)];
                 cut = true;
             }
         }
         let line = if cut { format!("{words}...") } else { words.to_string() };
-        letters(&mut fb, scale, how, font, px1, false, (l.text_x, row.y + 2), &line, sj::TEXT, true, clip);
+        // (at the final size within the same limit, cut again from the whole line where it still
+        // passes: the review of 2026-12-16)
+        let whole = whole.strip_suffix("...").unwrap_or(&whole);
+        let limit = super::menu::Limit { right, whole: Some(whole), from_start: false };
+        super::menu::letters_within(&mut fb, scale, how, font, px1, false, (l.text_x, row.y + 2), &line, sj::TEXT, true, clip, limit);
     }
     framed_window(l.width, l.height, scale, fb, behind)
 }

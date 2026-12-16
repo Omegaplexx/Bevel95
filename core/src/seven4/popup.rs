@@ -22,7 +22,7 @@
 use std::cell::RefCell;
 
 use super::bar::Letters;
-use super::menu::{Master, fill, letters, letters_fit, master, picture, put};
+use super::menu::{Limit, Master, fill, letters_fit, letters_within, master, picture, put};
 use crate::art::Look;
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::paint::{EntryKind, Mark, Menu, MenuGlyph, MenuLayout};
@@ -95,13 +95,15 @@ const V_TIP: Master = master!(Vista, "vista4/tooltip", 40, 88, 1);
 
 const ZERO: super::Margins = (0, 0, 0, 0);
 
-/// A label with its access key ("&") at the 1x cell (x, y), the key's line under it when `keys`.
+/// A label with its access key ("&") at the 1x cell (x, y), the key's line under it when `keys`;
+/// its letters within the 1x column `right` (`letters_within`: the shortcut, the arrow or the close
+/// button's room beyond; the review of 2026-12-16). A label cut there shows no key's line.
 #[allow(clippy::too_many_arguments)]
-fn label(fb: &mut Framebuffer, scale: Scale, how: Letters, dpi: Dpi, (x, y): (i32, i32), text: &str, color: u32, keys: bool, clip: Rect) {
+fn label(fb: &mut Framebuffer, scale: Scale, how: Letters, dpi: Dpi, (x, y): (i32, i32), text: &str, color: u32, keys: bool, clip: Rect, right: i32) {
     let font = dpi.letters(false);
     let (plain, key) = split_access_key(text);
-    letters(fb, scale, how, font, dpi.segoe_px(), false, (x, y), &plain, color, false, clip);
-    if let Some(k) = key.filter(|_| keys) {
+    let cut = letters_within(fb, scale, how, font, dpi.segoe_px(), false, (x, y), &plain, color, false, clip, Limit::at(right));
+    if let Some(k) = key.filter(|_| keys && !cut) {
         let before: String = plain.chars().take(k).collect();
         let ch: String = plain.chars().skip(k).take(1).collect();
         let (x0, w) = (x + font.measure(&before), font.measure(&ch).max(1));
@@ -163,10 +165,16 @@ pub fn upscale_popup(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: L
         };
         let (text, shortcut) = e.parts();
         let y = sp::text_top(font, r.y, r.h, sp::TEXT_DY);
-        label(&mut fb, scale, how, dpi, (g.text_x, y), text, color, menu.show_keys, clip);
+        let shortcut_right = if menu.vista { sp::VISTA_SHORTCUT_RIGHT } else { g.border + 22 };
+        // (the label before its shortcut, else before the submenu's arrow, else within the face)
+        let right = match shortcut {
+            Some(s) => w - shortcut_right - font.measure(s) - 4,
+            None if e.kind == EntryKind::Submenu => w - 19 - 2,
+            None => w - g.border - 2,
+        };
+        label(&mut fb, scale, how, dpi, (g.text_x, y), text, color, menu.show_keys, clip, right);
         if let Some(s) = shortcut {
-            let right = if menu.vista { sp::VISTA_SHORTCUT_RIGHT } else { g.border + 22 };
-            letters(&mut fb, scale, how, font, dpi.segoe_px(), false, (w - right - font.measure(s), y), s, color, false, clip);
+            letters_within(&mut fb, scale, how, font, dpi.segoe_px(), false, (w - shortcut_right - font.measure(s), y), s, color, false, clip, Limit::at(w - g.border));
         }
         if e.kind == EntryKind::Submenu {
             put(&mut fb, ARROW, off, ZERO, Rect::new(w - 19, r.y + (r.h - 9) / 2, 9, 9), scale, clip);
@@ -211,7 +219,8 @@ pub fn upscale_list(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: Le
             (None, None) => {}
         }
         let y = sp::text_top(font, row.y, row.h, 1);
-        label(&mut fb, scale, how, dpi, (r.x + g.icon_x + g.icon + g.gap, y), &e.label, sp::LIST_TEXT, false, clip);
+        // (before the room the list keeps for Windows' close button: 7, 14, 7)
+        label(&mut fb, scale, how, dpi, (r.x + g.icon_x + g.icon + g.gap, y), &e.label, sp::LIST_TEXT, false, clip, r.right() - 21);
     }
     opaque(fb)
 }
@@ -240,7 +249,7 @@ fn upscale_vista_list(menu: &Menu, l: &MenuLayout, scale: Scale, how: Letters, b
             (None, None) => {}
         }
         let y = sp::text_top(font, r.y, r.h, 0);
-        label(&mut fb, scale, how, dpi, (r.x + sp::VISTA_LIST_ICON_X + 16 + sp::VISTA_LIST_TEXT_GAP, y), &e.label, sp::LIST_TEXT, false, clip);
+        label(&mut fb, scale, how, dpi, (r.x + sp::VISTA_LIST_ICON_X + 16 + sp::VISTA_LIST_TEXT_GAP, y), &e.label, sp::LIST_TEXT, false, clip, r.right() - 4);
     }
     opaque(fb)
 }

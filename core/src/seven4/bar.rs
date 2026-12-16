@@ -796,23 +796,36 @@ fn draw(fb: &mut Framebuffer, rec: &Recorded, scale: Scale, letters: Letters, cl
         let b = l.language;
         lay_box(fb, M::LanguageBox, LANGUAGE_BOX, 52, (6, 6, 15, 13), bar.language_box, 255, seven::language_box(l.dpi, font1, &bar.language, b), scale, clip);
         let (ink_x, ink_top) = seven::language_ink_place(l.dpi);
-        let x = f64::from(scale.at(b.x)) + f64::from(ink_x) * s - f64::from(seven::ink(font, &bar.language).0) * f;
-        let y = f64::from(ink_top) * s - f64::from(seven::ink_top(font, &bar.language)) * f;
-        draw_letters(fb, font, f, nearest, &bar.language, (x.round() as i32, y.round() as i32), seven::CLOCK_COLOR, clip);
+        // (within the button: made smaller, then cut at the final size, where it would pass its
+        // right edge; the review of 2026-12-16)
+        let pen = f64::from(scale.at(b.x)) + f64::from(ink_x) * s;
+        let right = scale.at(b.right());
+        let w1 = f64::from(font1.measure(&bar.language)) * s;
+        // (the line's pen begins its ink's width left of the ink's place)
+        let room = (f64::from(right) - pen + f64::from(seven::ink(font, &bar.language).0) * f).floor() as i32;
+        let (f, line) = super::menu::line_within(font, f, letters == Letters::Smooth, &bar.language, w1, room);
+        let x = pen - f64::from(seven::ink(font, &line).0) * f;
+        let y = f64::from(ink_top) * s - f64::from(seven::ink_top(font, &line)) * f;
+        let within = Rect::new(clip.x, clip.y, (clip.right().min(right) - clip.x).max(0), clip.h);
+        draw_letters(fb, font, f, nearest, &line, (x.round() as i32, y.round() as i32), seven::CLOCK_COLOR, within);
     }
     for (icon, r) in bar.tray_icons.iter().zip(&l.tray_icons) {
         draw_final(fb, icon, scale.rect(*r), clip);
     }
     // The clock's two lines: their digits' tops on the 1x rows times the size, each line centred in
-    // the clock's space on the screen.
-    let digit = f64::from(seven::digit_top(font)) * f;
+    // the clock's space on the screen, and kept within it (made smaller where wider, then cut at the
+    // final size; nothing drawn outside it: the review of 2026-12-16).
     let (x0, x1) = (scale.at(l.clock.0), scale.at(l.clock.1 + 1));
     let (time_top, date_top) = l.dpi.clock_rows();
+    let within = Rect::new(clip.x.max(x0), clip.y, (clip.right().min(x1) - clip.x.max(x0)).max(0), clip.h);
     for (text, row) in [(&bar.time, time_top), (&bar.date, date_top)] {
-        let w = f64::from(font.measure(text)) * f;
+        let w1 = f64::from(font1.measure(text)) * s;
+        let (f, line) = super::menu::line_within(font, f, letters == Letters::Smooth, text, w1, x1 - x0);
+        let w = f64::from(font.measure(&line)) * f;
         let x = (f64::from(x0) + (f64::from(x1 - x0) - w) / 2.0).floor() as i32;
-        let y = (f64::from(row) * s - digit).round() as i32;
-        draw_letters(fb, font, f, nearest, text, (x, y), seven::CLOCK_COLOR, clip);
+        // (the digits' top kept on the 1x row at the factor drawn)
+        let y = (f64::from(row) * s - f64::from(seven::digit_top(font)) * f).round() as i32;
+        draw_letters(fb, font, f, nearest, &line, (x, y), seven::CLOCK_COLOR, within);
     }
 }
 

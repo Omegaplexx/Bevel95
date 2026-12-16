@@ -412,41 +412,139 @@ pub(crate) fn letters(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &
 /// than the 1x line times the size (a box that hugs its text, as a tooltip: its margin kept).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn letters_fit(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, cell: (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect, fit: bool) {
-    letters_in(fb, scale, how, font1, px1, |p| crate::text::segoe(p, italic), cell, text, color, on_glass, clip, fit);
+    letters_in(fb, scale, how, font1, px1, |p| crate::text::segoe(p, italic), cell, text, color, on_glass, clip, fit, None);
+}
+
+/// A line's right limit (`letters_within`): the 1x column its letters may not reach, and how a line
+/// that still would is cut at the final size.
+#[derive(Clone, Copy)]
+pub(crate) struct Limit<'a> {
+    /// The first 1x column the letters may not reach.
+    pub right: i32,
+    /// The whole text to cut with "..." (None: the line itself, a "..." it ends with taken off).
+    pub whole: Option<&'a str>,
+    /// Cut at its start instead, its end kept in sight (the typed search text).
+    pub from_start: bool,
+}
+
+impl Limit<'_> {
+    /// A right limit at 1x column `right`, the line cut at its end.
+    pub(crate) fn at(right: i32) -> Limit<'static> {
+        Limit { right, whole: None, from_start: false }
+    }
+}
+
+/// `letters` on a line whose 1x room ends at `limit` (the review of 2026-12-16: a stored sheet a
+/// few per cent wider than the 1x letters times the size ran into its neighbour). Windows 7's own
+/// letters are drawn at their size where they stay within the room; where they would pass it they
+/// are made smaller to end at it, but never smaller than the 1x line's own proportions (the fitting
+/// form, `letters_fit`); a line that still passes is cut with "..." measured at the FINAL size.
+/// Nothing is drawn at or past the limit's place on the screen. Whether the line was cut.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn letters_within(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, cell: (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect, limit: Limit) -> bool {
+    letters_in(fb, scale, how, font1, px1, |p| crate::text::segoe(p, italic), cell, text, color, on_glass, clip, false, Some(limit))
 }
 
 /// `letters` in Segoe UI Bold (a network's name in the network flyout).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn letters_bold(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, cell: (i32, i32), text: &str, color: u32, clip: Rect) {
-    letters_in(fb, scale, how, font1, px1, crate::text::segoe_bold, cell, text, color, false, clip, false);
+    letters_in(fb, scale, how, font1, px1, crate::text::segoe_bold, cell, text, color, false, clip, false, None);
 }
 
 #[allow(clippy::too_many_arguments)]
-fn letters_in(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, stored: impl Fn(i32) -> &'static Font, (x1, y1): (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect, fit: bool) {
+fn letters_in(
+    fb: &mut Framebuffer,
+    scale: Scale,
+    how: Letters,
+    font1: &Font,
+    px1: i32,
+    stored: impl Fn(i32) -> &'static Font,
+    (x1, y1): (i32, i32),
+    text: &str,
+    color: u32,
+    on_glass: bool,
+    clip: Rect,
+    fit: bool,
+    limit: Option<Limit>,
+) -> bool {
     if text.is_empty() {
-        return;
+        return false;
     }
     let s = f64::from(scale.quarters()) / 4.0;
-    let (font, f) = match how {
-        Letters::Original => (font1, s),
+    // (`least`: the factor at which the line is as wide as the 1x line times the size)
+    let (font, mut f, least) = match how {
+        Letters::Original => (font1, s, s),
         Letters::Smooth => {
             let want = f64::from(px1) * s;
             let base = [24, 21, 18, 15, 12].into_iter().find(|&p| f64::from(p) <= want + 1e-9).unwrap_or(12);
             let font = stored(base);
             let mut f = want / f64::from(base);
             let (wide, room) = (f64::from(font.measure(text)) * f, f64::from(font1.measure(text)) * s);
-            if fit && wide > room && wide > 0.0 {
-                f *= room / wide;
+            // (written as the fitting always wrote it: the same factor to the last bit)
+            let least = if wide > room && wide > 0.0 { f * (room / wide) } else { f };
+            if fit {
+                f = least;
             }
-            (font, f)
+            (font, f, least)
         }
     };
     let nearest = how == Letters::Original && scale.is_whole();
-    let (ink1, ink) = (crate::seven::ink(font1, text).0, crate::seven::ink(font, text).0);
+    let ink1 = crate::seven::ink(font1, text).0;
+    let x_of = |f: f64, t: &str| (s * f64::from(x1 + ink1) - f64::from(crate::seven::ink(font, t).0) * f).round() as i32;
+    let mut shown = std::borrow::Cow::Borrowed(text);
+    let mut clip = clip;
+    let mut cut = false;
+    if let Some(lim) = limit {
+        let right = scale.at(lim.right);
+        clip = Rect::new(clip.x, clip.y, (clip.right().min(right) - clip.x).max(0), clip.h);
+        let end = |f: f64, t: &str| f64::from(x_of(f, t)) + f64::from(font.measure(t)) * f;
+        // (twice: the ink's place moves a little with the factor)
+        for _ in 0..2 {
+            let wide = f64::from(font.measure(text));
+            if end(f, text) > f64::from(right) && wide > 0.0 {
+                f = (f64::from(right - x_of(f, text)) / wide).clamp(least, f);
+            }
+        }
+        if end(f, text) > f64::from(right) {
+            cut = true;
+            shown = if lim.from_start {
+                let mut t = text;
+                while !t.is_empty() && end(f, t) > f64::from(right) {
+                    t = &t[t.chars().next().map_or(0, char::len_utf8)..];
+                }
+                std::borrow::Cow::Borrowed(t)
+            } else {
+                let whole = lim.whole.unwrap_or_else(|| text.strip_suffix("...").unwrap_or(text));
+                let room = (f64::from(right - x_of(f, whole)) / f).floor() as i32;
+                std::borrow::Cow::Owned(font.elide(whole, room.max(0)))
+            };
+        }
+    }
     let (top1, top) = (sm::capitals(font1).0, sm::capitals(font).0);
-    let x = (s * f64::from(x1 + ink1) - f64::from(ink) * f).round() as i32;
+    let x = x_of(f, &shown);
     let y = (s * f64::from(y1 + top1) - f64::from(top) * f).round() as i32;
-    draw_letters_as(fb, font, f, nearest, text, (x, y), color, clip, on_glass);
+    draw_letters_as(fb, font, f, nearest, &shown, (x, y), color, clip, on_glass);
+    cut
+}
+
+/// A line of letters drawn whole on the bar, `font` enlarged `f` times (`bar::letters_for`), within
+/// `room` screen pixels: made smaller where it is wider (Windows 7's own letters only, `smooth`), but
+/// never smaller than the 1x line `w1` (its 1x width times the size) gives; a line still wider cut
+/// with "..." measured at the final size. The factor and the line.
+pub(crate) fn line_within<'a>(font: &Font, f: f64, smooth: bool, text: &'a str, w1: f64, room: i32) -> (f64, std::borrow::Cow<'a, str>) {
+    let wide = f64::from(font.measure(text)) * f;
+    let mut f = f;
+    if wide > f64::from(room) && wide > 0.0 {
+        if smooth {
+            let least = if wide > w1 { f * w1 / wide } else { f };
+            f = (f * f64::from(room) / wide).clamp(least.min(f), f);
+        }
+        if f64::from(font.measure(text)) * f > f64::from(room) {
+            let whole = text.strip_suffix("...").unwrap_or(text);
+            return (f, std::borrow::Cow::Owned(font.elide(whole, (f64::from(room) / f).floor().max(0.0) as i32)));
+        }
+    }
+    (f, std::borrow::Cow::Borrowed(text))
 }
 
 /// Where `sm::line_in` puts a line's cell for `line` in the rows of `r` from column `x`.
@@ -532,7 +630,9 @@ fn normal(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scale, 
             let (ix, iy) = (r.x + sm::ROW_ICON_IN + (g.icon - icon.width) / 2, r.y + sm::ROW_ICON_IN + (g.icon - icon.height) / 2);
             picture(fb, icon, scale.rect(Rect::new(ix, iy, icon.width, icon.height)), full);
         }
-        letters(fb, scale, how, font, px1, false, line_cell(font, Line::Program, name_x, *r), &row.name, sm::PANE_TEXT, false, full);
+        // (within the row, before a submenu's arrow)
+        let right = if row.submenu { g.pane_last() - 16 - 2 } else { r.right() - 3 };
+        letters_within(fb, scale, how, font, px1, false, line_cell(font, Line::Program, name_x, *r), &row.name, sm::PANE_TEXT, false, full, Limit::at(right));
         if row.submenu {
             put(fb, SUBMENU, 0, zero, Rect::new(g.pane_last() - 16, r.y + (r.h - 7) / 2, 4, 7), scale, full);
         }
@@ -558,7 +658,7 @@ fn normal(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scale, 
         RightEntry::Separator => None,
     }));
     for (name, r) in names.zip(&l.entry_rows) {
-        letters(fb, scale, how, font, px1, false, line_cell(font, Line::Entry, g.left_w + 15, *r), name, sm::RIGHT_TEXT, g.aero, full);
+        letters_within(fb, scale, how, font, px1, false, line_cell(font, Line::Entry, g.left_w + 15, *r), name, sm::RIGHT_TEXT, g.aero, full, Limit::at(r.right() - 3));
     }
 }
 
@@ -731,7 +831,9 @@ fn searching(fb: &mut Framebuffer, menu: &SevenMenu, search: &ss::Search, l: &Me
                 let x = r.x + ROW_TEXT_X;
                 let name = ss::ellipsized(font, &hit.name, r.right() - 6 - x);
                 let top = sm::capitals(font).0;
-                letters(fb, scale, how, font, px1, false, (x, r.y + ROW_CAPS - top), &name, ss::ROW_TEXT, false, clip);
+                // (cut again at the final size from the whole name, where it still passes)
+                let limit = Limit { right: r.right() - 6, whole: Some(&hit.name), from_start: false };
+                letters_within(fb, scale, how, font, px1, false, (x, r.y + ROW_CAPS - top), &name, ss::ROW_TEXT, false, clip, limit);
             }
             ss::Spot::More => {
                 put(fb, MORE, 0, (0, 0, 0, 0), Rect::new(r.x + MORE_ICON_AT.0, r.y + MORE_ICON_AT.1, 16, 18), scale, clip);
@@ -754,7 +856,8 @@ fn searching(fb: &mut Framebuffer, menu: &SevenMenu, search: &ss::Search, l: &Me
         let next = shown.chars().next().map_or(0, char::len_utf8);
         shown = &shown[next..];
     }
-    letters(fb, scale, how, font, px1, false, (x, base_y), shown, ss::BOX_TEXT, false, clip);
+    // (its end in sight before the clear button at the final size too: cut at its start)
+    letters_within(fb, scale, how, font, px1, false, (x, base_y), shown, ss::BOX_TEXT, false, clip, Limit { right: results.clear.x - 2, whole: None, from_start: true });
     let end = x + font.measure(shown);
     fill(fb, Rect::new(end, b.y + 3, 1, b.h - 7), scale, ss::BOX_TEXT, clip);
     put(fb, CLEAR, 0, (0, 0, 0, 0), results.clear, scale, clip);
@@ -763,6 +866,74 @@ fn searching(fb: &mut Framebuffer, menu: &SevenMenu, search: &ss::Search, l: &Me
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The rightmost column `fb` differs from `blank` in (None: none).
+    fn last_inked(fb: &Framebuffer, blank: &Framebuffer) -> Option<i32> {
+        (0..fb.width).rev().find(|&x| (0..fb.height).any(|y| fb.get(x, y) != blank.get(x, y)))
+    }
+
+    /// Long names at 1.25, 1.5 and 2 with each way of the letters: nothing is drawn at or past the
+    /// limit's place on the screen; a line that had room at 1x but not at the final size is cut
+    /// (ends in "..."), and one with room draws exactly as `letters` does (the review of 2026-12-16).
+    #[test]
+    fn a_line_within_its_limit_never_passes_it() {
+        let dpi = crate::seven::Dpi::P100;
+        let font1 = dpi.letters(false);
+        let px1 = dpi.segoe_px();
+        let long = "Windows Media Player Network Sharing Service Configuration Wizard";
+        for q in [5, 6, 8] {
+            let scale = Scale::from_quarters(q);
+            for how in [Letters::Smooth, Letters::Original] {
+                let blank = Framebuffer::new(scale.len(400), scale.len(30), 0xFFFF_FFFF);
+                let clip = Rect::new(0, 0, blank.width, blank.height);
+                // Its 1x width exactly to the limit (as the 1x painters cut to their room), and far past it.
+                let w1 = font1.measure("Windows Media Player");
+                for (text, right) in [("Windows Media Player", 10 + w1), (long, 150), ("Windows Media Player", 10 + w1 - 1)] {
+                    let mut fb = blank.clone();
+                    letters_within(&mut fb, scale, how, font1, px1, false, (10, 5), text, 0xFF00_0000, false, clip, Limit::at(right));
+                    let edge = scale.at(right);
+                    let last = last_inked(&fb, &blank).expect("something drawn");
+                    assert!(last < edge, "size {scale} {how:?} {text:?}: ink at {last}, limit {edge}");
+                }
+                // A short line with room to spare: exactly as `letters` draws it.
+                let (mut a, mut b) = (blank.clone(), blank.clone());
+                assert!(!letters_within(&mut a, scale, how, font1, px1, false, (10, 5), "Notepad", 0xFF00_0000, false, clip, Limit::at(300)));
+                letters(&mut b, scale, how, font1, px1, false, (10, 5), "Notepad", 0xFF00_0000, false, clip);
+                assert!(a == b, "size {scale} {how:?}: a line with room unchanged");
+            }
+            // Far past the limit: cut at the final size, the cut measured there.
+            let mut fb = Framebuffer::new(scale.len(400), scale.len(30), 0xFFFF_FFFF);
+            let clip = Rect::new(0, 0, fb.width, fb.height);
+            assert!(letters_within(&mut fb, scale, Letters::Smooth, font1, px1, false, (10, 5), long, 0xFF00_0000, false, clip, Limit::at(150)));
+        }
+        // Cut at its start (the typed search text): the end kept, the start dropped.
+        let scale = Scale::from_quarters(8);
+        let blank = Framebuffer::new(scale.len(200), scale.len(30), 0xFFFF_FFFF);
+        let mut fb = blank.clone();
+        let limit = Limit { right: 60, whole: None, from_start: true };
+        let clip = Rect::new(0, 0, fb.width, fb.height);
+        letters_within(&mut fb, scale, Letters::Smooth, font1, px1, false, (5, 5), "a long typed search", 0xFF00_0000, false, clip, limit);
+        assert!(last_inked(&fb, &blank).unwrap() < scale.at(60));
+    }
+
+    /// `line_within` (the bar's clock and language letters): a line with room keeps its factor and
+    /// text; a wider one is made smaller down to the 1x line's proportions, then cut at the final
+    /// size; the result's width never passes the room.
+    #[test]
+    fn a_bar_line_within_its_room() {
+        let font = crate::text::segoe(24, false);
+        let text = "12/16/2026";
+        let wide = f64::from(font.measure(text));
+        let (f, line) = line_within(font, 1.0, true, text, wide, wide as i32 + 5);
+        assert_eq!((f, line.as_ref()), (1.0, text), "room to spare");
+        let (f, line) = line_within(font, 1.0, true, text, wide * 0.95, (wide * 0.97) as i32);
+        assert!((0.95 - 1e-9..1.0).contains(&f) && line == text, "made a little smaller ({f})");
+        for smooth in [true, false] {
+            let room = (wide * 0.6) as i32;
+            let (f, line) = line_within(font, 1.0, smooth, text, wide * 0.95, room);
+            assert!(line.ends_with("...") && f64::from(font.measure(&line)) * f <= f64::from(room), "{smooth}: cut to {line:?}");
+        }
+    }
 
     /// Every master is as large as its frames (the art file's sizes are checked while building; this
     /// reads each once).
