@@ -67,6 +67,11 @@ $wanted = @(
     'battery/art/tray-battery-vista-16-400-pm.rgba'
 )
 
+# Every file lands in one folder by its leaf name: two wanted files with the same leaf name would
+# overwrite each other, so the list is refused before anything is read or written.
+$leaves = $wanted | Group-Object { ($_ -split '/')[-1] } | Where-Object { $_.Count -gt 1 }
+if ($leaves) { throw "Refused: these wanted files share a leaf name: $(($leaves | ForEach-Object { $_.Group -join ' and ' }) -join '; '). Nothing was written." }
+
 $artwork = Join-Path $Kit 'Artwork.csv'
 if (-not (Test-Path -LiteralPath $artwork)) { throw "not a delivery folder (missing Artwork.csv): $Kit" }
 $sums = @{}

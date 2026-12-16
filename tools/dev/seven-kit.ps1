@@ -3,7 +3,11 @@
 # delivery into art\assets\seven4, the Windows 7 Basic delivery into art\assets\seven4\basic (kept
 # apart: both have a bar-zone and a bar-fade, different pictures).
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\dev\seven-kit.ps1 [-Kit <folder>] [-Basic <folder>]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\dev\seven-kit.ps1 [-Kit <folder>] [-Basic <folder>] [-DryRun]
+#
+# -DryRun checks everything (the lists, the leaf names, each file against its Artwork.csv) and
+# writes nothing. Two wanted files of one delivery with the same leaf name (they would land on one
+# file) are refused before anything is read or written.
 #
 # Each kit folder is a delivery's root (the one holding Artwork.csv). They default to
 # ..\Bevel95-art-handoff\2026-12-15-seven-final and ..\Bevel95-art-handoff\2026-12-15-seven-basic
@@ -15,12 +19,19 @@
 # written: one mismatch and nothing is written at all. Every file is written afresh (a new
 # modification time, so cargo sees a swap). A new file also needs its line in art\src\seven4.rs and
 # in the private art inventory.
-param([string]$Kit = '', [string]$Basic = '')
+param([string]$Kit = '', [string]$Basic = '', [switch]$DryRun)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $handoffs = Join-Path (Split-Path -Parent $root) 'Bevel95-art-handoff'
 if (-not $Kit) { $Kit = Join-Path $handoffs '2026-12-15-seven-final' }
 if (-not $Basic) { $Basic = Join-Path $handoffs '2026-12-15-seven-basic' }
+
+# The wanted files of one delivery land in one folder by their leaf names: two with the same leaf
+# name would overwrite each other, so such a list is refused.
+function Assert-OneLeafEach([string[]]$names) {
+    $clash = $names | Group-Object { ($_ -split '[/\\]')[-1] } | Where-Object { $_.Count -gt 1 }
+    if ($clash) { throw "Refused: these wanted files share a leaf name: $(($clash | ForEach-Object { $_.Group -join ' and ' }) -join '; '). Nothing was written." }
+}
 
 # Each wanted file of a delivery, checked against its Artwork.csv: @(file name, bytes).
 function Get-Checked([string]$folder, [string[]]$names) {
@@ -49,15 +60,26 @@ function Get-Checked([string]$folder, [string[]]$names) {
 $integration = Join-Path $Kit 'Integration.csv'
 if (-not (Test-Path -LiteralPath $integration)) { throw "not a delivery folder (missing Integration.csv): $Kit" }
 $leftOut = '-layout-400|-transparent-400|wifi-signal-shield|dwm-shadow-active|dwm-shadow-inactive|dwm-silhouette'
-$aero = Get-Checked $Kit @(Import-Csv -LiteralPath $integration | Where-Object { $_.preferred_buffer -notmatch $leftOut } | ForEach-Object { $_.preferred_buffer })
+$aeroNames = @(Import-Csv -LiteralPath $integration | Where-Object { $_.preferred_buffer -notmatch $leftOut } | ForEach-Object { $_.preferred_buffer })
 
 # Basic: its smaller import (the rows marked "reuse" are given by the Aero masters).
 $import = Join-Path $Basic 'Import.csv'
 if (-not (Test-Path -LiteralPath $import)) { throw "not a delivery folder (missing Import.csv): $Basic" }
+$basicNames = @(Import-Csv -LiteralPath $import | Where-Object { $_.action -ne 'reuse' } | ForEach-Object { $_.file })
+
+# Both lists checked for leaf names before anything is read or written.
+Assert-OneLeafEach $aeroNames
+Assert-OneLeafEach $basicNames
+$aero = Get-Checked $Kit $aeroNames
 # (PowerShell's names know no case: this one must not be called $basic, the parameter's.)
-$basicFiles = Get-Checked $Basic @(Import-Csv -LiteralPath $import | Where-Object { $_.action -ne 'reuse' } | ForEach-Object { $_.file })
+$basicFiles = Get-Checked $Basic $basicNames
 
 $total = 0
+if ($DryRun) {
+    foreach ($c in @($aero) + @($basicFiles)) { $total += $c[1].Length }
+    "Dry run: $($aero.Count) Aero and $($basicFiles.Count) Basic files checked against their Artwork.csv, $total bytes; nothing written."
+    return
+}
 foreach ($set in @(@((Join-Path $root 'art\assets\seven4'), $aero), @((Join-Path $root 'art\assets\seven4\basic'), $basicFiles))) {
     New-Item -ItemType Directory -Force $set[0] | Out-Null
     foreach ($c in $set[1]) {
