@@ -163,6 +163,29 @@ pub fn layout_with(dpi: Dpi, places: &[Listed], lines: &[&str], edge: i32) -> Ju
     }
 }
 
+/// Which of `places` the list keeps so that it is no taller than `room` rows at 1x (the screen above
+/// the bar less the gap, over the size: an outside review of 2026-12-16 found Explorer's list at 2
+/// with 8 pinned and 10 frequent folders 1120 pixels tall, its top 136 above the screen). The
+/// indices kept, in order: the frequent (not pinned) ones go first, from the last; when the pinned
+/// ones alone are still too many, they go from the last too (how Windows 7 cut a list taller than
+/// its screen is not in the references: the simplest rule, the first pinned kept). A separator left
+/// at the end goes with what was under it. The tasks always stay.
+pub fn fitted(dpi: Dpi, places: &[Listed], lines: &[&str], edge: i32, room: i32) -> Vec<usize> {
+    let mut kept: Vec<usize> = (0..places.len()).collect();
+    let height = |kept: &[usize]| {
+        let listed: Vec<Listed> = kept.iter().map(|&i| places[i]).collect();
+        layout_with(dpi, &listed, lines, edge).height
+    };
+    while !kept.is_empty() && height(&kept) > room {
+        let k = kept.iter().rposition(|&i| places[i].2 != Some(true)).unwrap_or(kept.len() - 1);
+        kept.remove(k);
+        while kept.last().is_some_and(|&i| places[i].1.is_empty()) {
+            kept.pop();
+        }
+    }
+    kept
+}
+
 /// The place whose pin is under the point (x, y) of the list's window.
 pub fn pin_at(l: &JumpLayout, x: i32, y: i32) -> Option<usize> {
     l.pins.iter().position(|r| r.is_some_and(|r| r.contains(x, y)))

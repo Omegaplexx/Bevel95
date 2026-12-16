@@ -645,6 +645,22 @@ fn build(owner: HWND, program: Program, places: Vec<Place>, previous: HWND, moti
     let screen = Rect::new(monitor.left, monitor.top, monitor.right - monitor.left, monitor.bottom - monitor.top);
     let hd = crate::tray_box::sharp_letters(factor);
     let (tasks, words): (Vec<Entry>, Vec<String>) = entries_of(&program).into_iter().unzip();
+    // No taller than the screen above the bar (the gap and the frame counted): the places that do
+    // not fit are left out before anything is numbered, so every entry's index is its place's in
+    // the list kept (`jump::fitted`: the frequent ones first, then pinned ones from the last).
+    let places = {
+        let edge = if aero { flyout::border(dpi) } else { 1 };
+        let gap = if aero { factor.len(overflow::aero_gap(dpi)) } else { 0 };
+        let room = factor.old_fit(bar_top - gap - screen.y);
+        let texts: Vec<&str> = words.iter().map(String::as_str).collect();
+        let listed: Vec<jump::Listed> = places.iter().map(|p| (p.title.as_str(), p.name.as_str(), p.pin)).collect();
+        let kept = jump::fitted(dpi, &listed, &texts, edge, room);
+        let (shown, all) = (kept.len(), places.len());
+        if shown < all {
+            crate::log::log(&format!("jump list: {shown} of {all} items kept to fit the screen"));
+        }
+        kept.into_iter().map(|i| places[i].clone()).collect::<Vec<Place>>()
+    };
     let entries: Vec<Entry> = (0..places.len()).map(Entry::Place).chain(tasks).collect();
     let lines_of = |l: &JumpLayout| {
         let tasks = words.iter().enumerate().map(|(i, w)| {

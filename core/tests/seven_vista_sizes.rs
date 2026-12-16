@@ -7,7 +7,7 @@ use bevel_core::fb::Rect;
 use bevel_core::layout;
 use bevel_core::paint::{Menu, MenuStyle};
 use bevel_core::scale::Scale;
-use bevel_core::seven::{Dpi, popup};
+use bevel_core::seven::{Dpi, flyout, jump, overflow, popup};
 use bevel_core::start;
 use bevel_core::text::{self, Fonts};
 use bevel_core::theme::{BarStyle, Era, WIN2000};
@@ -82,4 +82,52 @@ fn the_bevel95_submenu_stays_on_the_screen_beside_its_parent_at_every_size() {
     // The review's case exactly: 7 at 2 on 1920 x 1080, near the bottom right: was 786..1374.
     let (parent, child) = bar_menu_and_submenu(BarStyle::Seven, Scale::whole(2), Rect::new(0, 0, 1920, 1080), (1710, 1050));
     assert!(child.bottom() <= 1080 && child.right() <= parent.x + Scale::whole(2).len(3), "{parent:?} {child:?}");
+}
+
+/// Point 3 of the review: Explorer's Jump List under Aero with many pinned and frequent folders on
+/// a 1080-row screen. The list keeps what fits above the bar (`jump::fitted`, as the platform's
+/// `jump_list::build` calls it): its top and its first pinned folder on the screen; the frequent
+/// folders leave first, then pinned ones from the last; a press on row k is on the k-th place kept.
+#[test]
+fn explorers_jump_list_fits_above_the_bar_with_its_first_pins() {
+    let dpi = Dpi::P100;
+    let edge = flyout::border(dpi);
+    let tasks = ["File Explorer", jump::UNPIN, jump::CLOSE_ONE];
+    let screen = Rect::new(0, -200, 1920, 1080);
+    for (s, pinned, frequent) in [(Scale::whole(2), 8, 10), (Scale::whole(2), 30, 10), (Scale::from_quarters(6), 8, 10), (Scale::whole(4), 8, 10), (Scale::ONE, 8, 10)] {
+        let names: Vec<String> = (0..pinned).map(|i| format!("Pinned {i}")).chain((0..frequent).map(|i| format!("Frequent {i}"))).collect();
+        let places: Vec<jump::Listed> =
+            names.iter().enumerate().map(|(i, n)| (if i < pinned { "Pinned" } else { "Frequent" }, n.as_str(), Some(i < pinned))).collect();
+        let bar_top = screen.bottom() - s.len(40);
+        let bottom = bar_top - s.len(overflow::aero_gap(dpi));
+        let room = s.old_fit(bottom - screen.y);
+        let kept = jump::fitted(dpi, &places, &tasks, edge, room);
+        let listed: Vec<jump::Listed> = kept.iter().map(|&i| places[i]).collect();
+        let l = jump::layout_with(dpi, &listed, &tasks, edge);
+        let (_, y) = overflow::place(800, bottom, s.len(l.width), s.len(l.height), screen);
+        let case = format!("{s} with {pinned} pinned: {} kept, top {y}", kept.len());
+        assert!(y >= screen.y, "{case}");
+        assert!(kept.first() == Some(&0) && y + s.rect(l.rows[0]).y >= screen.y, "{case}: the first pin");
+        // The frequent leave before any pinned one; pinned ones from the last.
+        let pins_kept = kept.iter().filter(|&&i| i < pinned).count();
+        assert!(kept.iter().take(pins_kept).copied().eq(0..pins_kept), "{case}: the first pins, in order");
+        assert!(pins_kept == pinned || kept.len() == pins_kept, "{case}: a frequent kept while a pin went");
+        // Nothing left out that would have fitted: one more place makes it too tall.
+        if kept.len() < places.len() {
+            let mut more = listed.clone();
+            more.push(places[*kept.last().unwrap_or(&0) + usize::from(!kept.is_empty())]);
+            assert!(jump::layout_with(dpi, &more, &tasks, edge).height > room, "{case}: one more would fit");
+        }
+        if s == Scale::ONE || (s == Scale::whole(2) && pinned == 8) {
+            // At 1 nothing goes; the review's case at 2 keeps every pin.
+            assert!(pins_kept == pinned, "{case}");
+        }
+        // A press on row k acts on the k-th place kept (its name), the tasks after them.
+        for (k, r) in l.rows.iter().enumerate().filter(|(_, r)| r.h > 0) {
+            assert_eq!(jump::entry_at(&l, r.x + 2, r.y + r.h / 2), Some(k));
+            if k < kept.len() {
+                assert_eq!(listed[k].1, names[kept[k]], "{case}: row {k}");
+            }
+        }
+    }
 }
