@@ -1209,25 +1209,108 @@ fn seven_back(level: usize) {
 
 /// The picture store read pictures (brief 125): an open XP or 7 Start menu shows those of its
 /// program rows that arrived, at their final size, painted again at once, without closing (before,
-/// it kept its enlarged stand-ins until it was opened again). Not while 7's All Programs is open in
-/// place (its rows have no final pictures).
+/// it kept its enlarged stand-ins until it was opened again). The program rows' pictures are asked
+/// at the scale the menu opened with (`finals_scale`); 7's All Programs open in place and its search
+/// results take theirs too, each row by what it stands for (its place in the Programs tree, a
+/// result's target), never by its row (an outside review of 2026-12-16: the refresh used another
+/// scale than the opening, so the 7 menu drawn exactly lost its 32-pixel pictures where no 64-pixel
+/// one existed, and All Programs and the search were never refreshed).
 pub fn pictures_arrived() {
-    let hwnd = with_app(|app| {
-        let scale = app.menus.first().map(|p| popup_scale(app, p.style))?;
-        let popup = app.menus.first_mut()?;
-        if !matches!(popup.kind, Kind::XpStart(..) | Kind::SevenStart(..)) || popup.menu.seven_list.is_some() {
+    enum Open {
+        Rows(Folder, Vec<Vec<usize>>, Era, i32),
+        Search(i32),
+        Finals,
+    }
+    let Some(open) = with_app(|app| {
+        let popup = app.menus.first()?;
+        if !matches!(popup.kind, Kind::XpStart(..) | Kind::SevenStart(..)) {
             return None;
         }
-        let Popup { kind, menu, layout, finals, hwnd, .. } = popup;
-        let now = start_finals(kind, menu, layout, scale);
-        let changed = *finals != now;
-        *finals = now;
-        changed.then_some(*hwnd)
+        Some(match (&popup.menu.seven_list, &popup.menu.seven_search) {
+            (Some(list), _) => Open::Rows(app.start_programs.clone(), list.open.clone(), app.era, list_side(app)),
+            (None, Some(_)) => Open::Search(list_side(app)),
+            (None, None) => Open::Finals,
+        })
     })
-    .flatten();
+    .flatten() else {
+        return;
+    };
+    let hwnd = match open {
+        Open::Finals => with_app(|app| {
+            let scale = app.menus.first().map(|p| finals_scale(app, p.style))?;
+            let Popup { kind, menu, layout, finals, hwnd, .. } = app.menus.first_mut()?;
+            if menu.seven_list.is_some() || menu.seven_search.is_some() {
+                return None;
+            }
+            let now = start_finals(kind, menu, layout, scale);
+            let changed = *finals != now;
+            *finals = now;
+            changed.then_some(*hwnd)
+        })
+        .flatten(),
+        Open::Rows(tree, open, era, side) => {
+            // (read off the menu: the store and the shell's stand-ins are asked outside `with_app`)
+            let rows = seven_list_rows(&tree, &open, era, side);
+            with_app(|app| {
+                let popup = app.menus.first_mut()?;
+                let list = popup.menu.seven_list.as_mut().filter(|l| l.open == open)?;
+                take_list_pictures(&mut list.rows, &rows).then_some(popup.hwnd)
+            })
+            .flatten()
+        }
+        Open::Search(side) => {
+            let targets: Vec<String> = with_app(|app| {
+                let search = app.menus.first()?.menu.seven_search.as_deref()?;
+                Some(search.groups.iter().flat_map(|g| g.hits.iter().map(|h| h.target.clone())).collect())
+            })
+            .flatten()
+            .unwrap_or_default();
+            let found: Vec<(String, bevel_core::fb::Icon)> = targets
+                .into_iter()
+                .filter(|t| !t.is_empty() && !is_media_player(t))
+                .filter_map(|t| crate::seven_store::picture_at(&t, side).map(|icon| (t, icon)))
+                .collect();
+            with_app(|app| {
+                let popup = app.menus.first_mut()?;
+                let search = popup.menu.seven_search.as_deref_mut()?;
+                take_search_pictures(search, &found).then_some(popup.hwnd)
+            })
+            .flatten()
+        }
+    };
     if let Some(hwnd) = hwnd {
         repaint(hwnd);
     }
+}
+
+/// All Programs' rows open now take the pictures of `new` (the same folders' rows read again), each
+/// only from the row that stands for the same thing (its place in the Programs tree and its name),
+/// and only a picture there is. Whether anything changed.
+fn take_list_pictures(rows: &mut [bevel_core::seven::menu::ListRow], new: &[bevel_core::seven::menu::ListRow]) -> bool {
+    let mut changed = false;
+    for row in rows.iter_mut() {
+        let same = new.iter().find(|n| n.path == row.path && n.item == row.item && n.name == row.name);
+        if let Some(icon) = same.and_then(|n| n.icon.as_ref()).filter(|&icon| row.icon.as_ref() != Some(icon)) {
+            row.icon = Some(icon.clone());
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// The search's results take the pictures `found` (by target) that the store has read since; a
+/// result without its target's picture keeps what it shows. Whether anything changed.
+fn take_search_pictures(search: &mut bevel_core::seven::search::Search, found: &[(String, bevel_core::fb::Icon)]) -> bool {
+    let mut changed = false;
+    for hit in search.groups.iter_mut().flat_map(|g| g.hits.iter_mut()) {
+        if let Some((_, icon)) = found.iter().find(|(t, _)| *t == hit.target)
+            && hit.icon.as_ref() != Some(icon)
+        {
+            hit.icon = Some(icon.clone());
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// The large pictures the XP or 7 Start menu's program rows will want, asked for before the menu
@@ -3389,6 +3472,35 @@ pub unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An outside review of 2026-12-16, point 13: pictures that arrive while 7's All Programs is
+    /// open go to the rows that stand for the same programs (by their place in the tree), even when
+    /// the rows read again come in another order, and a row read again without a picture takes none
+    /// away; the search's results take theirs by target. And the refresh asks the program rows'
+    /// pictures at the scale the menu opened with (`finals_scale`), never the window's.
+    #[test]
+    fn arriving_pictures_go_to_the_rows_that_stand_for_them() {
+        use bevel_core::fb::Icon;
+        use bevel_core::seven::menu::ListRow;
+        let pic = |c: u32| Icon { width: 2, height: 2, pixels: vec![c; 4] };
+        let row = |name: &str, path: Vec<usize>, item: Option<usize>, icon: Option<Icon>| ListRow { name: name.into(), icon, depth: 0, folder: item.is_none(), path, item };
+        let mut open = vec![row("Accessories", vec![0], None, Some(pic(1))), row("Notepad", vec![0], Some(0), Some(pic(2))), row("Paint", vec![0], Some(1), None)];
+        // Read again in another order: Paint's picture now there, Notepad's larger one, the folder without.
+        let again = vec![row("Paint", vec![0], Some(1), Some(pic(5))), row("Notepad", vec![0], Some(0), Some(pic(6))), row("Accessories", vec![0], None, None)];
+        assert!(take_list_pictures(&mut open, &again));
+        assert_eq!(open.iter().map(|r| r.icon.as_ref().map(|i| i.pixels[0])).collect::<Vec<_>>(), [Some(1), Some(6), Some(5)]);
+        assert!(!take_list_pictures(&mut open, &again), "nothing new: nothing changed");
+
+        use bevel_core::seven::search::{Group, Hit, Kind, Search};
+        let hit = |name: &str, target: &str| Hit { name: name.into(), icon: None, target: target.into() };
+        let mut search = Search { groups: vec![Group { kind: Kind::Programs, total: 2, hits: vec![hit("A", "a.exe"), hit("B", "b.exe")] }], ..Search::default() };
+        assert!(take_search_pictures(&mut search, &[("b.exe".into(), pic(9))]));
+        assert_eq!(search.groups[0].hits.iter().map(|h| h.icon.as_ref().map(|i| i.pixels[0])).collect::<Vec<_>>(), [None, Some(9)]);
+
+        let source = include_str!("popup.rs");
+        let body = source.split("pub fn pictures_arrived() {").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        assert!(body.contains("finals_scale(app, p.style)") && !body.contains("popup_scale("), "the opening's scale");
+    }
 
     /// A stack's list of A, B, C with B closed while it is open: A's and C's rows keep their own
     /// pictures (C's never shows on B's row), B's row has none, and B is never asked for one.
