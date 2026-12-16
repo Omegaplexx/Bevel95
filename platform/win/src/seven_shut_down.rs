@@ -58,7 +58,8 @@ pub fn open(choice: Choice) {
         return;
     };
     let glass = Glass { glass: Framebuffer::new(1, 1, color.opaque()), at: (0, 0), screen: (1, 1), basic: !aero, active: true };
-    let form = ShutDownWindow::new(choice, glass);
+    // Hibernate in the list only where this PC can hibernate (asked now, as Windows 7 did).
+    let form = ShutDownWindow::new(choice, glass, crate::dialogs::can_hibernate());
     let screen = Rect::new(m.left, m.top, rect_w(&m), rect_h(&m));
     let place = |w: i32, h: i32| bevel_core::seven::shut_down::place(screen, w, h);
     if kit::open_seven_window(ShutDownHost { form }, place).is_some() {

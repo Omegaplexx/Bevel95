@@ -178,6 +178,8 @@ pub enum VistaPower {
     Lock,
     Restart,
     Sleep,
+    /// Only 7's menu offers it, and only where the PC can hibernate (`seven_power_menu`).
+    Hibernate,
     ShutDown,
 }
 
@@ -205,10 +207,10 @@ pub fn vista_power_at(index: usize) -> Option<VistaPower> {
 }
 
 /// Windows 7's Shut down options (the arrow beside Shut down; the capture
-/// `win7-truecolor-sm-shutdown-menu`: Switch user, Log off, Lock | Restart | Sleep, Hibernate), without
-/// Hibernate, which Bevel95 has no command for (Windows 7 showed it only where the PC could hibernate).
-/// Access keys: Windows 7's own (shell32's menu: W, L, O, R, S).
-const SEVEN_POWER: [Option<(VistaPower, &str)>; 7] = [
+/// `win7-truecolor-sm-shutdown-menu`: Switch user, Log off, Lock | Restart | Sleep, Hibernate).
+/// Hibernate only where the PC can hibernate, as Windows 7 showed it (`seven_power_entries`).
+/// Access keys: Windows 7's own (shell32's menu: W, L, O, R, S, H).
+const SEVEN_POWER: [Option<(VistaPower, &str)>; 8] = [
     Some((VistaPower::SwitchUser, "S&witch user")),
     Some((VistaPower::LogOff, "&Log off")),
     Some((VistaPower::Lock, "L&ock")),
@@ -216,16 +218,22 @@ const SEVEN_POWER: [Option<(VistaPower, &str)>; 7] = [
     Some((VistaPower::Restart, "&Restart")),
     None,
     Some((VistaPower::Sleep, "&Sleep")),
+    Some((VistaPower::Hibernate, "&Hibernate")),
 ];
 
-/// The 7 Start menu's Shut down options (a 7 popup menu).
-pub fn seven_power_menu() -> Menu {
-    Menu::new(SEVEN_POWER.iter().map(|e| e.map_or_else(MenuEntry::separator, |(_, l)| MenuEntry::item(l, None))).collect())
+/// The entries of 7's Shut down options on a PC that can hibernate (`hibernate`) or cannot.
+fn seven_power_entries(hibernate: bool) -> Vec<Option<(VistaPower, &'static str)>> {
+    SEVEN_POWER.iter().copied().filter(|e| hibernate || !matches!(e, Some((VistaPower::Hibernate, _)))).collect()
 }
 
-/// What entry `index` of `seven_power_menu` does.
-pub fn seven_power_at(index: usize) -> Option<VistaPower> {
-    SEVEN_POWER.get(index).copied().flatten().map(|(p, _)| p)
+/// The 7 Start menu's Shut down options (a 7 popup menu), Hibernate in it where the PC can hibernate.
+pub fn seven_power_menu(hibernate: bool) -> Menu {
+    Menu::new(seven_power_entries(hibernate).iter().map(|e| e.map_or_else(MenuEntry::separator, |(_, l)| MenuEntry::item(l, None))).collect())
+}
+
+/// What entry `index` of `seven_power_menu(hibernate)` does.
+pub fn seven_power_at(index: usize, hibernate: bool) -> Option<VistaPower> {
+    seven_power_entries(hibernate).get(index).copied().flatten().map(|(p, _)| p)
 }
 
 /// The right column of a menu made by `menu` or `vista_menu`, as made (before trimming).
@@ -681,6 +689,26 @@ mod tests {
 
     fn names(n: usize) -> Vec<(String, Option<Icon>)> {
         (0..n).map(|i| (format!("Program {i}"), None)).collect()
+    }
+
+    /// 7's Shut down options: Hibernate last, after Sleep, only where the PC can hibernate (the
+    /// capture `win7-truecolor-sm-shutdown-menu`); every entry's index tells what it does.
+    #[test]
+    fn hibernate_follows_sleep_only_where_the_pc_can_hibernate() {
+        let labels = |m: &Menu| m.entries.iter().map(|e| e.label.clone()).collect::<Vec<_>>();
+        let without = seven_power_menu(false);
+        let with = seven_power_menu(true);
+        assert_eq!(without.entries.len(), 7);
+        assert_eq!(with.entries.len(), 8);
+        assert!(!labels(&without).iter().any(|l| l.contains("Hibernate")));
+        assert_eq!(labels(&with)[7], "&Hibernate");
+        assert_eq!(labels(&with)[6], "&Sleep");
+        assert_eq!(seven_power_at(7, true), Some(VistaPower::Hibernate));
+        assert_eq!(seven_power_at(7, false), None);
+        assert_eq!(seven_power_at(6, false), Some(VistaPower::Sleep));
+        assert_eq!(seven_power_at(3, true), None, "a separator");
+        // Vista's menu is unchanged: no Hibernate.
+        assert!((0..8).all(|i| vista_power_at(i) != Some(VistaPower::Hibernate)));
     }
 
     /// Windows 7's switch: the measured cross-fade (within 0.03 of the film's frames), whole at its

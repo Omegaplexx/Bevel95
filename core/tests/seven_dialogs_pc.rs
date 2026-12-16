@@ -108,7 +108,8 @@ fn cut_seven_shut_down_pictures() {
 
 fn painted(basic: bool) -> Framebuffer {
     let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF00_0000), at: (0, 0), screen: (1024, 768), basic, active: true };
-    let mut w = ShutDownWindow::new(Choice::ShutDown, glass);
+    // (The Reference PC could hibernate: its list held Hibernate; the closed box shows only Shut down.)
+    let mut w = ShutDownWindow::new(Choice::ShutDown, glass, true);
     let fonts = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
     w.layout(&fonts);
     w.show_keys();

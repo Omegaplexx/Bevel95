@@ -113,8 +113,9 @@ pub enum Kind {
     SevenStart(Vec<String>),
     /// Vista's power menu (its Start menu's arrow button): entry i is `seven_start::vista_power_at(i)`.
     VistaPower,
-    /// 7's Shut down options (the arrow beside Shut down): entry i is `seven_start::seven_power_at(i)`.
-    SevenPower,
+    /// 7's Shut down options (the arrow beside Shut down): entry i is `seven_start::seven_power_at(i,
+    /// hibernate)`, `hibernate` as asked of Windows when the menu opened.
+    SevenPower(bool),
     /// A folder of the Programs or Favorites menus, by entry indices from that menu down.
     Folder(Tree, Vec<usize>),
     /// Your recently opened documents.
@@ -1090,7 +1091,10 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
                 bevel_core::seven_start::Item::PowerMenu if parent.menu.seven.is_some_and(|s| s.vista) => {
                     Want::Ready(Kind::VistaPower, bevel_core::seven_start::vista_power_menu(), MenuStyle::Popup)
                 }
-                bevel_core::seven_start::Item::PowerMenu => Want::Ready(Kind::SevenPower, bevel_core::seven_start::seven_power_menu(), MenuStyle::Popup),
+                bevel_core::seven_start::Item::PowerMenu => {
+                    let hibernate = crate::dialogs::can_hibernate();
+                    Want::Ready(Kind::SevenPower(hibernate), bevel_core::seven_start::seven_power_menu(hibernate), MenuStyle::Popup)
+                }
                 _ => return None,
             },
             Kind::Test(path) => {
@@ -1513,7 +1517,7 @@ fn open_child(level: usize, index: usize, highlight_first: bool) {
         // The Start menu's power menus (7's Shut down options, Vista's) open upward from the arrow:
         // their foot one row below the arrow's (the Reference PCs: 7's menu 573..708 over its arrow
         // 688..707, Vista's 394..563 over 541..562).
-        let y = if matches!(kind, Kind::SevenPower | Kind::VistaPower) {
+        let y = if matches!(kind, Kind::SevenPower(_) | Kind::VistaPower) {
             (entry_rect.bottom() + scale.len(1) - scale.len(layout.height)).max(screen.y)
         } else {
             y
@@ -2040,10 +2044,10 @@ fn choose(level: usize, index: usize) {
             crate::dialogs::vista_power(choice);
             return;
         }
-        // 7's Shut down options: Lock, Switch user and Sleep at once; Restart and Log off through
-        // Windows 7's Shut Down Windows with that choice chosen (`dialogs::seven_power`).
-        Kind::SevenPower => {
-            let Some(choice) = bevel_core::seven_start::seven_power_at(index) else {
+        // 7's Shut down options: Lock, Switch user, Sleep and Hibernate at once; Restart and Log off
+        // through Windows 7's Shut Down Windows with that choice chosen (`dialogs::seven_power`).
+        Kind::SevenPower(hibernate) => {
+            let Some(choice) = bevel_core::seven_start::seven_power_at(index, hibernate) else {
                 return;
             };
             close(false);

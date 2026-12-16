@@ -3927,6 +3927,12 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         caption: "The same window with its list open (the entries Bevel95 can carry out: Switch user, Log off, Restart, Sleep, Shut down)",
         image: seven_shut_down_scene(4, false, true),
     });
+    scenes.push(Scene {
+        section,
+        name: "win7-shutdown-open-hibernate-1".into(),
+        caption: "The same list on a PC that can hibernate: Hibernate after Sleep, before Shut down, as Windows 7 listed it",
+        image: seven_shut_down_scene_on(4, false, true, true),
+    });
     scenes
 }
 
@@ -3978,13 +3984,18 @@ fn seven_framed_scene(which: &str, quarters: i32, basic: bool) -> Framebuffer {
 /// Windows 7's Shut Down Windows at Bevel95's size `quarters` (the upscaled way above 1), Aero or
 /// Basic over one glass colour, its list open or not, the keys' underlines shown (opened by Alt+F4).
 fn seven_shut_down_scene(quarters: i32, basic: bool, open: bool) -> Framebuffer {
+    seven_shut_down_scene_on(quarters, basic, open, false)
+}
+
+/// The same on a PC that can hibernate (`hibernate`: Hibernate in the list) or cannot.
+fn seven_shut_down_scene_on(quarters: i32, basic: bool, open: bool, hibernate: bool) -> Framebuffer {
     use bevel_core::aero_controls::Glass;
     use bevel_core::kit::Form;
     use bevel_core::seven::shut_down::{Choice, Part, ShutDownWindow};
     let scale = Scale::from_quarters(quarters);
     let f = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
     let glass = Glass { glass: Framebuffer::new(1, 1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic, active: true };
-    let mut w = ShutDownWindow::new(Choice::ShutDown, glass);
+    let mut w = ShutDownWindow::new(Choice::ShutDown, glass, hibernate);
     w.layout(&f);
     w.show_keys();
     if open {

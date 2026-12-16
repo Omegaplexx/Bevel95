@@ -365,6 +365,8 @@ pub fn vista_power(choice: bevel_core::seven_start::VistaPower) {
     match choice {
         VistaPower::SwitchUser | VistaPower::Lock => shut_down(ShutDownChoice::SwitchUser),
         VistaPower::Sleep => shut_down(ShutDownChoice::StandBy),
+        // (Vista's menu here never offers it: `seven_start::vista_power_at`.)
+        VistaPower::Hibernate => hibernate(),
         VistaPower::LogOff => open(DialogKind::LogOff),
         VistaPower::Restart => open_choosing(DialogKind::ShutDown, Some(ShutDownChoice::Restart)),
         VistaPower::ShutDown => open_choosing(DialogKind::ShutDown, Some(ShutDownChoice::ShutDown)),
@@ -373,14 +375,16 @@ pub fn vista_power(choice: bevel_core::seven_start::VistaPower) {
 
 /// Carries out an entry of the 7 Start menu's Shut down options (the arrow beside Shut down; the
 /// person's decision of 2026-12-16): Lock and Switch user lock the session at once (as Vista's menu
-/// does here), Sleep is Stand by at once; Restart and Log off open Windows 7's Shut Down Windows
-/// with that choice chosen (never a restart or a log off from one click).
+/// does here), Sleep is Stand by at once and Hibernate hibernates at once (as Windows 7's menu did;
+/// the session is kept); Restart and Log off open Windows 7's Shut Down Windows with that choice
+/// chosen (never a restart or a log off from one click).
 pub fn seven_power(choice: bevel_core::seven_start::VistaPower) {
     use bevel_core::seven::shut_down::Choice;
     use bevel_core::seven_start::VistaPower;
     match choice {
         VistaPower::SwitchUser | VistaPower::Lock => shut_down(ShutDownChoice::SwitchUser),
         VistaPower::Sleep => shut_down(ShutDownChoice::StandBy),
+        VistaPower::Hibernate => hibernate(),
         VistaPower::LogOff => crate::seven_shut_down::open(Choice::LogOff),
         VistaPower::Restart => crate::seven_shut_down::open(Choice::Restart),
         VistaPower::ShutDown => crate::seven_shut_down::open(Choice::ShutDown),
@@ -396,8 +400,35 @@ pub fn carry_out_seven(choice: bevel_core::seven::shut_down::Choice) {
         Choice::LogOff => ShutDownChoice::LogOff,
         Choice::Restart => ShutDownChoice::Restart,
         Choice::Sleep => ShutDownChoice::StandBy,
+        Choice::Hibernate => return hibernate(),
         Choice::ShutDown => ShutDownChoice::ShutDown,
     });
+}
+
+/// Whether this PC can hibernate now, as Windows 7 asked before it listed Hibernate: the power
+/// capabilities say the PC has the hibernation state (S4) and its hibernation file is there
+/// (hibernation switched on). If Windows cannot say, no (Hibernate is left out).
+pub fn can_hibernate() -> bool {
+    use windows_sys::Win32::System::Power::{GetPwrCapabilities, SYSTEM_POWER_CAPABILITIES};
+    // SAFETY: a plain structure of numbers and flags, filled by Windows.
+    let mut caps: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
+    // SAFETY: a valid out-pointer.
+    if !unsafe { GetPwrCapabilities(&mut caps) } {
+        log_win32("GetPwrCapabilities");
+        return false;
+    }
+    caps.SystemS4 && caps.HiberFilePresent
+}
+
+/// Hibernates the PC (Windows 7's Hibernate): Windows saves the session to disk and switches off;
+/// the documented call, with the permission to shut down switched on first, as Stand by.
+fn hibernate() {
+    log("shut down dialog: Hibernate");
+    enable_shutdown_privilege();
+    // SAFETY: plain Win32 call.
+    if !unsafe { SetSuspendState(true, false, false) } {
+        log_win32("SetSuspendState (hibernate)");
+    }
 }
 
 /// Locks the session (Vista's lock button): Windows' own lock screen.

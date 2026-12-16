@@ -12,7 +12,8 @@
 //! the screen's middle, a third of the way down (`place`).
 //!
 //! Windows 7's list (the Reference PC's): Switch user, Log off, Restart, Hibernate, Shut down (Sleep
-//! where the PC can sleep). Bevel95 offers those it can carry out (no Hibernate; `CHOICES`).
+//! where the PC can sleep). Bevel95 offers those it can carry out (`ALL`); Hibernate only where this
+//! PC can hibernate, as Windows 7 showed it (`choices`, the 2026-12-16 decision).
 
 use crate::aero_controls::{self, Glass};
 use crate::fb::{Framebuffer, Icon, Rect};
@@ -32,22 +33,37 @@ pub enum Choice {
     LogOff,
     Restart,
     Sleep,
+    Hibernate,
     ShutDown,
 }
+
+/// One entry of the list: what it does, its name, the line under it.
+pub type Entry = (Choice, &'static str, &'static str);
 
 /// The entries of the list, with the line under it: Windows 7's words, read on the Reference PC
 /// (`win7-truecolor-dlg-shutdown-choice0` .. `6`: its list held Switch user, Log off, Restart,
 /// Hibernate, Shut down; no Lock, which only the Start menu's arrow offers). Sleep: the PC cannot
 /// sleep, so Windows left it out there; its place after Restart is the Start menu's order and its
-/// words are Vista's and 7's Sleep button's tip (PROVISIONAL: not seen in this window). Hibernate is
-/// left out (Bevel95 has no command for it).
-pub const CHOICES: [(Choice, &str, &str); 5] = [
+/// words are Vista's and 7's Sleep button's tip (PROVISIONAL: not seen in this window). Hibernate:
+/// only where this PC can hibernate (`choices`).
+pub const ALL: [Entry; 6] = [
     (Choice::SwitchUser, "Switch user", "Switch users without closing programs."),
     (Choice::LogOff, "Log off", "Close programs and log off."),
     (Choice::Restart, "Restart", "Closes all open programs, shuts down Windows, and then starts Windows again."),
     (Choice::Sleep, "Sleep", "Keeps your session in memory and puts the computer in a low-power state so that you can quickly resume working."),
+    (
+        Choice::Hibernate,
+        "Hibernate",
+        "Saves your session and turns off the computer. When you turn on the computer, Windows restores your session.",
+    ),
     (Choice::ShutDown, "Shut down", "Closes all open programs, shuts down Windows, and then turns off your computer."),
 ];
+
+/// The list on a PC that can hibernate (`hibernate`) or cannot: Windows 7 left Hibernate out where
+/// the PC could not hibernate, and so does Bevel95.
+pub fn choices(hibernate: bool) -> Vec<Entry> {
+    ALL.iter().copied().filter(|c| hibernate || c.0 != Choice::Hibernate).collect()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
@@ -79,6 +95,8 @@ pub fn place(screen: Rect, w: i32, h: i32) -> (i32, i32) {
 }
 
 pub struct ShutDownWindow {
+    /// The list: `choices` for this PC.
+    entries: Vec<Entry>,
     pub chosen: usize,
     pub glass: Glass,
     open: bool,
@@ -102,15 +120,21 @@ fn computer() -> Icon {
 }
 
 impl ShutDownWindow {
-    /// The window with `choice` chosen.
-    pub fn new(choice: Choice, glass: Glass) -> ShutDownWindow {
-        let chosen = CHOICES.iter().position(|c| c.0 == choice).unwrap_or(CHOICES.len() - 1);
-        ShutDownWindow { chosen, glass, open: false, hover: chosen, focus: Part::List, pressed: None, keys: false }
+    /// The window with `choice` chosen, its list for a PC that can hibernate (`hibernate`) or not.
+    pub fn new(choice: Choice, glass: Glass, hibernate: bool) -> ShutDownWindow {
+        let entries = choices(hibernate);
+        let chosen = entries.iter().position(|c| c.0 == choice).unwrap_or(entries.len() - 1);
+        ShutDownWindow { entries, chosen, glass, open: false, hover: chosen, focus: Part::List, pressed: None, keys: false }
     }
 
     /// What OK carries out.
     pub fn choice(&self) -> Choice {
-        CHOICES[self.chosen].0
+        self.entries[self.chosen].0
+    }
+
+    /// The list's entries, in their order.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
     }
 
     pub fn is_open(&self) -> bool {
@@ -123,7 +147,7 @@ impl ShutDownWindow {
 
     /// The open list under the box.
     fn list_frame(&self) -> Rect {
-        Rect::new(LIST.x, LIST.bottom(), LIST.w, ROW_H * CHOICES.len() as i32 + 2)
+        Rect::new(LIST.x, LIST.bottom(), LIST.w, ROW_H * self.entries.len() as i32 + 2)
     }
 
     fn row_rect(&self, i: usize) -> Rect {
@@ -132,7 +156,7 @@ impl ShutDownWindow {
     }
 
     fn step(&mut self, by: i32) {
-        let n = CHOICES.len() as i32;
+        let n = self.entries.len() as i32;
         let next = (self.chosen as i32 + by).clamp(0, n - 1) as usize;
         self.chosen = next;
         self.hover = next;
@@ -167,7 +191,7 @@ impl Form for ShutDownWindow {
         // round it while the box has the keyboard.
         let inner = aero_controls::drop_list(fb, LIST, Rect::new(LIST.right() - 19, LIST.y, 17, LIST.h), self.pressed == Some(Part::List) || self.open, true);
         let text_at = (inner.x + 3, LIST.y + (LIST.h - font.height) / 2);
-        font.draw(fb, text_at.0, text_at.1, CHOICES[self.chosen].1, aero_controls::TEXT);
+        font.draw(fb, text_at.0, text_at.1, self.entries[self.chosen].1, aero_controls::TEXT);
         if self.focus == Part::List && !self.open {
             // The box's focus: its dots invert what is under them (measured: F2F2F2 under 0D0D0D),
             // 3 in, ending 20 left of the box's right edge.
@@ -181,7 +205,7 @@ impl Form for ShutDownWindow {
                 }
             }
         }
-        for (i, line) in crate::dialog::wrap(font, CHOICES[self.chosen].2, DESCRIPTION.w).iter().take(2).enumerate() {
+        for (i, line) in crate::dialog::wrap(font, self.entries[self.chosen].2,DESCRIPTION.w).iter().take(2).enumerate() {
             font.draw(fb, DESCRIPTION.x, DESCRIPTION.y + i as i32 * font.height, line, aero_controls::TEXT);
         }
         for (part, r, label) in [(Part::Ok, OK, "OK"), (Part::Cancel, CANCEL, "Cancel"), (Part::Help, HELP, "&Help")] {
@@ -193,7 +217,7 @@ impl Form for ShutDownWindow {
         }
         aero_controls::frame_plain(fb, &self.glass, TITLE);
         if self.open {
-            let labels: Vec<&str> = CHOICES.iter().map(|c| c.1).collect();
+            let labels: Vec<&str> = self.entries.iter().map(|c| c.1).collect();
             aero_controls::open_list(fb, font, self.list_frame(), &labels, self.hover);
         }
     }
@@ -207,7 +231,7 @@ impl Form for ShutDownWindow {
     fn rect(&self, part: Part) -> Option<Rect> {
         match part {
             Part::List => Some(LIST),
-            Part::Row(i) if self.open && i < CHOICES.len() => Some(self.row_rect(i)),
+            Part::Row(i) if self.open && i < self.entries.len() => Some(self.row_rect(i)),
             Part::Row(_) => None,
             Part::Ok => Some(OK),
             Part::Cancel => Some(CANCEL),
@@ -216,7 +240,7 @@ impl Form for ShutDownWindow {
     }
     fn hit(&self, x: i32, y: i32) -> Option<Part> {
         if self.open
-            && let Some(i) = (0..CHOICES.len()).find(|&i| self.row_rect(i).contains(x, y))
+            && let Some(i) = (0..self.entries.len()).find(|&i| self.row_rect(i).contains(x, y))
         {
             return Some(Part::Row(i));
         }
@@ -256,7 +280,7 @@ impl Form for ShutDownWindow {
         if self.open {
             match key {
                 Key::Up => self.hover = self.hover.saturating_sub(1),
-                Key::Down => self.hover = (self.hover + 1).min(CHOICES.len() - 1),
+                Key::Down => self.hover = (self.hover + 1).min(self.entries.len() - 1),
                 Key::Enter | Key::F4 => {
                     self.chosen = self.hover;
                     self.open = false;
@@ -276,8 +300,8 @@ impl Form for ShutDownWindow {
             Key::F4 => self.open = true,
             Key::Up | Key::Left => self.step(-1),
             Key::Down | Key::Right => self.step(1),
-            Key::Home => self.step(-(CHOICES.len() as i32)),
-            Key::End => self.step(CHOICES.len() as i32),
+            Key::Home => self.step(-(self.entries.len() as i32)),
+            Key::End => self.step(self.entries.len() as i32),
             _ => return None,
         }
         self.hover = self.chosen;
@@ -300,8 +324,8 @@ impl Form for ShutDownWindow {
         // A letter chooses the next entry starting with it, as a drop-down list does.
         if self.focus == Part::List {
             let lower = ch.to_ascii_lowercase();
-            let n = CHOICES.len();
-            if let Some(i) = (1..=n).map(|k| (self.chosen + k) % n).find(|&i| CHOICES[i].1.to_ascii_lowercase().starts_with(lower)) {
+            let n = self.entries.len();
+            if let Some(i) = (1..=n).map(|k| (self.chosen + k) % n).find(|&i| self.entries[i].1.to_ascii_lowercase().starts_with(lower)) {
                 self.chosen = i;
                 self.hover = i;
             }
@@ -372,8 +396,12 @@ mod tests {
     use super::*;
 
     fn window(choice: Choice, basic: bool) -> ShutDownWindow {
+        window_on(choice, basic, false)
+    }
+
+    fn window_on(choice: Choice, basic: bool, hibernate: bool) -> ShutDownWindow {
         let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF40_6080), at: (0, 0), screen: (1024, 768), basic, active: true };
-        let mut w = ShutDownWindow::new(choice, glass);
+        let mut w = ShutDownWindow::new(choice, glass, hibernate);
         let fonts = Fonts { regular: crate::text::tahoma_cleartype(false), bold: crate::text::tahoma_cleartype(true) };
         w.layout(&fonts);
         w
@@ -430,11 +458,32 @@ mod tests {
         assert_eq!((w.is_open(), w.choice()), (false, Choice::LogOff));
     }
 
+    /// Hibernate stands in the list only on a PC that can hibernate, in Windows 7's place (after
+    /// Restart and Sleep, before Shut down); the open list still fits in the window with it.
+    #[test]
+    fn hibernate_is_listed_only_where_the_pc_can_hibernate() {
+        let names = |w: &ShutDownWindow| w.entries().iter().map(|c| c.1).collect::<Vec<_>>();
+        let without = window_on(Choice::ShutDown, false, false);
+        assert_eq!(names(&without), ["Switch user", "Log off", "Restart", "Sleep", "Shut down"]);
+        let mut with = window_on(Choice::ShutDown, false, true);
+        assert_eq!(names(&with), ["Switch user", "Log off", "Restart", "Sleep", "Hibernate", "Shut down"]);
+        // One up from Shut down is Hibernate; the list open stays inside the client.
+        with.key(Key::Up, Mods::default());
+        assert_eq!(with.choice(), Choice::Hibernate);
+        with.typed('h');
+        assert_eq!(with.choice(), Choice::Hibernate, "the only entry starting with h");
+        assert!(with.alt_key(Key::Down));
+        assert!(with.list_frame().bottom() <= SIZE.1 - aero_controls::BORDER);
+        // Asked for on a PC that cannot hibernate, the window opens on Shut down instead.
+        assert_eq!(window_on(Choice::Hibernate, true, false).choice(), Choice::ShutDown);
+        assert_eq!(window_on(Choice::Hibernate, true, true).choice(), Choice::Hibernate);
+    }
+
     /// Every description fits its two lines in the room the Reference PC gave it.
     #[test]
     fn every_description_fits_two_lines() {
         let font = crate::text::tahoma_cleartype(false);
-        for (_, _, words) in CHOICES {
+        for (_, _, words) in ALL {
             assert!(crate::dialog::wrap(font, words, DESCRIPTION.w).len() <= 2, "{words}");
         }
     }
