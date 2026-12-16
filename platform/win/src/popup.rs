@@ -1510,6 +1510,14 @@ fn open_child(level: usize, index: usize, highlight_first: bool) {
         }
         let (layout, x, y) =
             start::place_cascade(app.theme, &app.fonts(), app.era, &menu, style, long, offset, scale, screen, parent_rect, entry_rect, in_columns);
+        // The Start menu's power menus (7's Shut down options, Vista's) open upward from the arrow:
+        // their foot one row below the arrow's (the Reference PCs: 7's menu 573..708 over its arrow
+        // 688..707, Vista's 394..563 over 541..562).
+        let y = if matches!(kind, Kind::SevenPower | Kind::VistaPower) {
+            (entry_rect.bottom() + scale.len(1) - scale.len(layout.height)).max(screen.y)
+        } else {
+            y
+        };
         (layout, x, y, scale)
     }) else {
         return;
