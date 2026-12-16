@@ -631,6 +631,10 @@ pub struct App {
     /// The same two of the Vista style (`vista_drawn`, `vista_letters`; 2026-12-15).
     pub vista_upscaled: bool,
     pub vista_smooth_letters: bool,
+    /// Other programs' notification pictures at their own larger size, where that is provably the
+    /// same picture (`larger_picture`), as the last paint drawn them: the box of hidden icons draws
+    /// them too.
+    pub tray_larger: Vec<(tray::Key, Icon)>,
     /// Quick Launch: whether it shows, its icons, the one under the pointer and the one held down.
     pub ql: quick_launch::State,
     /// Auto hide: how many pixels of the bar are on the screen now, how many it is sliding
@@ -1350,6 +1354,7 @@ pub fn run() -> u32 {
             seven_smooth_letters: settings.seven_smooth_letters,
             vista_upscaled: settings.vista_upscaled,
             vista_smooth_letters: settings.vista_smooth_letters,
+            tray_larger: Vec::new(),
             ql: quick_launch::State::new(settings.quick_launch),
             shown_px: 0,
             target_px: 0,
@@ -2447,7 +2452,10 @@ fn jump_program(x: i32, y: i32) -> Option<crate::jump_list::Program> {
     if let Some(index) = task_at(x, y) {
         let (key, label, windows, slot, icon) = with_app(|app| {
             let g = app.groups.get(index)?;
-            let icon = app.group_style_picture(g, 32).or_else(|| crate::seven_store::picture(&g.key)).or_else(|| app.group_big_icon(g));
+            // (drawn sharp: the program's own picture at the Jump List's final size, read by the store
+            // ahead, `Asker::Larger`; 2026-12-15)
+            let sharp = jump_side(app).and_then(|side| app.group_style_picture(g, side).or_else(|| crate::seven_store::picture_at(&g.key, side)));
+            let icon = sharp.or_else(|| app.group_style_picture(g, 32)).or_else(|| crate::seven_store::picture(&g.key)).or_else(|| app.group_big_icon(g));
             Some((g.key.clone(), g.label.clone(), g.windows.clone(), app.button_rect(index)?, icon))
         })
         .flatten()?;
@@ -2468,8 +2476,16 @@ fn jump_program(x: i32, y: i32) -> Option<crate::jump_list::Program> {
         Some((links.get(k)?.clone(), app.on_screen(layout.pinned[k])))
     })
     .flatten()?;
-    let icon = crate::seven_store::picture_or_default(&link);
+    let side = with_app(|app| jump_side(app)).flatten();
+    let icon = side.and_then(|side| crate::seven_store::picture_at_or_default(&link, side)).or_else(|| crate::seven_store::picture_or_default(&link));
     Some(crate::jump_list::Program { name: link_name(&link), icon, start: link.clone(), file: None, pinned: Some(link), windows: Vec::new(), slot })
+}
+
+/// The size of a program's picture in its Jump List where it is drawn sharp and larger than the
+/// 32 x 32 the store keeps (the 7 style above size 2): its 16 x 16 box times the size.
+fn jump_side(app: &App) -> Option<i32> {
+    let side = app.bar_scale().len(16);
+    (app.seven_upscaled_now() && side > crate::seven_store::ONE_X).then_some(side)
 }
 
 /// The scroll arrow under a point in the bar window, if the arrows are showing.
@@ -5038,13 +5054,38 @@ fn paint_bar(bar: HWND) {
         // Windows' volume icon shows the classic speaker (muted or not).
         // The programs' icons are kept at their own size: shrunk to 16 here for the classic
         // looks and XP; under 7 the bar draws each at the scale's size (brief 120).
+        // Drawn sharp (7 or Vista above size 1, 2026-12-15): another program's picture at its own
+        // larger size where that is provably the same picture (`larger_picture`), and the programs'
+        // pictures at the final size for the stack lists and Jump Lists, read off this thread.
+        let sharp = app.seven_upscaled_now() || app.vista_upscaled_now();
+        let side = app.bar_scale().len(16);
+        let mut larger_wanted: Vec<(String, i32)> = Vec::new();
+        let mut larger_found: Vec<(tray::Key, Icon)> = Vec::new();
+        if sharp {
+            for g in &app.groups {
+                if crate::seven_store::is_file(&g.key) {
+                    larger_wanted.extend([(g.key.clone(), 16), (g.key.clone(), side)]);
+                }
+            }
+            // (the pinned shortcuts' pictures for their Jump Lists, `jump_side`)
+            if jump_side(app).is_some() {
+                larger_wanted.extend(app.ql.shortcuts.iter().map(|s| (s.path.display().to_string(), side)));
+            }
+        }
         let all_pictures: Vec<Option<Icon>> = own
             .iter()
             .map(|(_, icon)| Some(icon.clone()))
             .chain(icons.iter().map(|i| {
                 if i.is_volume() {
                     Some(speaker.clone())
-                } else if app.bar_style == theme::BarStyle::Seven || app.vista_upscaled_now() {
+                } else if sharp {
+                    let given = i.picture.clone()?;
+                    let large = larger_picture(i.hwnd, &given, side, &mut larger_wanted);
+                    if let Some(l) = &large {
+                        larger_found.push((i.key(), l.clone()));
+                    }
+                    Some(large.unwrap_or(given))
+                } else if app.bar_style == theme::BarStyle::Seven {
                     // (whole: the 7 painting shrinks it to 16 itself, the masters' way draws it at its
                     // final size; Vista's drawn from its masters too, 2026-12-15)
                     i.picture.clone()
@@ -5053,6 +5094,9 @@ fn paint_bar(bar: HWND) {
                 }
             }))
             .collect();
+        // (an empty list when not drawn sharp: what was wanted is forgotten)
+        crate::seven_store::want_sized(crate::seven_store::Asker::Larger, &larger_wanted);
+        app.tray_larger = larger_found;
         let all_keys: Vec<tray::Key> = own.iter().map(|(key, _)| *key).chain(icons.iter().map(tray::TrayIcon::key)).collect();
         // Which icons are hidden (GitHub issue 13): each other program's icon by the person's
         // choice (`tray_choice`) and the look's own rule. Bevel95's own speaker, network and
@@ -5582,6 +5626,28 @@ pub fn box_press() {
 /// read off the bar's thread) or the window's own large one; those found are put in
 /// `Bar::drawn_later`, so the 1x painting leaves them out. A box with no picture that large keeps
 /// its enlarged 1x one. The classic looks never get here.
+/// Another program's notification picture `given` (its window `hwnd`) for a box `side` square on a
+/// bar drawn sharp (2026-12-15): the same icon at `side` from its program's file, only where that
+/// file's reading at `given`'s own size is `given` pixel for pixel (`bevel_core::larger`); else None
+/// (the painter enlarges `given` smoothly). The sizes wanted go into `wanted` (the store reads them
+/// off this thread and paints the bar again when they arrive); each lookup is by the icon's own
+/// program at this paint, so a late picture can only ever be drawn for the icon it belongs to.
+fn larger_picture(hwnd: isize, given: &Icon, side: i32, wanted: &mut Vec<(String, i32)>) -> Option<Icon> {
+    use crate::seven_store::{is_file, picture_at};
+    let (small, side) = bevel_core::larger::sizes_to_ask(given, side)?;
+    let file = crate::tray_choice::program_of(hwnd);
+    if !is_file(&file) {
+        return None;
+    }
+    wanted.extend([(file.clone(), small), (file.clone(), side)]);
+    bevel_core::larger::proven_larger(given, picture_at(&file, small).as_ref(), picture_at(&file, side).as_ref(), side)
+}
+
+/// The larger picture the last paint drew for the notification icon `key` (`App::tray_larger`).
+pub fn larger_tray_picture(key: tray::Key) -> Option<Icon> {
+    with_app(|app| app.tray_larger.iter().find(|(k, _)| *k == key).map(|(_, i)| i.clone())).flatten()
+}
+
 fn final_pictures(app: &App, state: &mut Bar, width_1x: i32) -> Vec<(Rect, Icon)> {
     use bevel_core::paint::LiveIcon;
     use crate::seven_store::{self, Asker};

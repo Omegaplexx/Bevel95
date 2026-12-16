@@ -42,6 +42,11 @@ pub enum Asker {
     MenuSized = 3,
     /// The XP desktop's pictures of the person's own items at their final size.
     Desktop = 4,
+    /// The 7 and Vista styles drawn sharp (2026-12-15): the program files of other programs'
+    /// notification icons and of the bar's windows at a small picture's own size and at its final
+    /// size (`bevel_core::larger`: a larger one only when provably the same picture), and the
+    /// programs' pictures for their Jump Lists at the final size.
+    Larger = 5,
 }
 
 /// The 1x pictures' size.
@@ -100,7 +105,7 @@ pub fn menus_told() {
 
 type Key = (String, i32);
 
-static WANTED: Mutex<[Vec<Key>; 5]> = Mutex::new([Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
+static WANTED: Mutex<[Vec<Key>; 6]> = Mutex::new([Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
 static KNOWN: Mutex<Option<HashMap<Key, Entry>>> = Mutex::new(None);
 /// Shortcuts just made by "Pin this program to taskbar" and the program each points at, until the
 /// store has read them (`pinned_now`).

@@ -1141,6 +1141,15 @@ fn seven_list_rows(tree: &Folder, open: &[Vec<usize>], era: Era, side: i32) -> V
     rows
 }
 
+/// The size the 7 and Vista Start menus' All Programs and search pictures are read at: 16, or where
+/// the menu is drawn sharp (7 or Vista above size 1, 2026-12-15) its 16 x 16 box times the size, the
+/// shell asked for the final size as for the program rows (`start_finals`); read off this thread by
+/// the store, the 16 x 16 shell picture standing in until then.
+fn list_side(app: &crate::bar::App) -> i32 {
+    let s = popup_scale(app, MenuStyle::SevenStart);
+    if (app.seven_upscaled_now() || app.vista_upscaled_now()) && s.quarters() > 4 { s.len(16) } else { 16 }
+}
+
 /// Changes Windows 7's Start menu at `level` by `change` (All Programs opened, a folder opened or
 /// closed, the rows scrolled, Back) and lays it out and paints it anew; its window keeps its size.
 fn seven_change(level: usize, change: impl FnOnce(&mut Menu)) {
@@ -1162,7 +1171,7 @@ fn seven_open_all(level: usize, highlight_first: bool) {
     close_from(level + 1);
     let Some((tree, era, side)) = with_app(|app| {
         app.menus.get(level)?;
-        Some((app.start_programs.clone(), app.era, 16))
+        Some((app.start_programs.clone(), app.era, list_side(app)))
     })
     .flatten() else {
         return;
@@ -1252,7 +1261,7 @@ fn seven_toggle(level: usize, row: usize, open: Option<bool>) {
     let Some((tree, era, side, list, page)) = with_app(|app| {
         let popup = app.menus.get(level)?;
         let (list, page, _) = bevel_core::seven_start::list_scroll(&popup.menu)?;
-        Some((app.start_programs.clone(), app.era, 16, list, page))
+        Some((app.start_programs.clone(), app.era, list_side(app), list, page))
     })
     .flatten() else {
         return;
@@ -2460,7 +2469,7 @@ fn seven_search_set(level: usize, text: String) {
         let Kind::SevenStart(often) = &popup.kind else {
             return None;
         };
-        Some((app.start_programs.clone(), often.clone(), app.era, 16, popup.hwnd))
+        Some((app.start_programs.clone(), often.clone(), app.era, list_side(app), popup.hwnd))
     })
     .flatten() else {
         return;
@@ -2932,7 +2941,22 @@ fn popup_from_masters(app: &crate::bar::App, popup: &Popup) -> Option<Framebuffe
     let bigs: Vec<Option<bevel_core::fb::Icon>> = match (&popup.kind, &rec) {
         (Kind::Windows(ids), hd::Recorded::List { dpi, .. }) => {
             let side = scale.len(bevel_core::seven::popup::ListGeo::of(*dpi).icon);
-            ids.iter().filter(|id| app.windows.iter().any(|w| w.id == **id)).map(|&id| app.window_icon_at(id, side)).collect()
+            // A window without a large picture of its own: its program's at the size, only where
+            // the program file's small picture is the window's own pixel for pixel
+            // (`bevel_core::larger`, 2026-12-15; the bar asks the store for those sizes).
+            let shown: Vec<u64> = ids.iter().copied().filter(|id| app.windows.iter().any(|w| w.id == *id)).collect();
+            shown
+                .iter()
+                .zip(popup.menu.entries.iter())
+                .map(|(&id, entry)| {
+                    app.window_icon_at(id, side).or_else(|| {
+                        let small = entry.icon.as_ref()?;
+                        let key = &app.groups.iter().find(|g| g.windows.contains(&id))?.key;
+                        let at = |n: i32| crate::seven_store::picture_at(key, n);
+                        bevel_core::larger::proven_larger(small, at(small.width).as_ref(), at(side).as_ref(), side)
+                    })
+                })
+                .collect()
         }
         _ => Vec::new(),
     };

@@ -740,7 +740,17 @@ fn draw_final(fb: &mut Framebuffer, icon: &Icon, r: Rect, clip: Rect) {
     if side <= 0 || icon.width <= 0 || r.x >= clip.right() || r.right() <= clip.x {
         return;
     }
-    let pic = if icon.width == side && icon.height == side { icon.clone() } else { icon.downscaled(side) };
+    let pic = if icon.width == side && icon.height == side {
+        icon.clone()
+    } else if icon.width < side || icon.height < side {
+        // A smaller picture (another program's 16 x 16 with no larger one proven its own,
+        // `crate::larger`) enlarged smoothly, never in blocks (2026-12-15).
+        let mut fb = Framebuffer::new(side, side, 0);
+        super::menu::picture(&mut fb, icon, Rect::new(0, 0, side, side), Rect::new(0, 0, side, side));
+        crate::vista4::straight(&Pm { w: side, h: side, px: fb.pixels })
+    } else {
+        icon.downscaled(side)
+    };
     let (x, y) = (r.x + (r.w - pic.width) / 2, r.y + (r.h - pic.height) / 2);
     let (c0, c1) = ((clip.x - x).clamp(0, pic.width), (clip.right() - x).clamp(0, pic.width));
     if (c0, c1) == (0, pic.width) {

@@ -562,6 +562,17 @@ fn normal(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scale, 
     }
 }
 
+/// A row's picture (All Programs', a search result's) in its 1x box `b` at `scale`: one larger than
+/// the box (the shell asked for the final size where the menu is drawn sharp, 2026-12-15) fills the
+/// box on the screen; a smaller one is centred in the box's 1x place and resampled, as before.
+fn row_picture(fb: &mut Framebuffer, icon: &Icon, b: Rect, scale: Scale, clip: Rect) {
+    if icon.width > b.w || icon.height > b.h {
+        picture(fb, icon, scale.rect(b), clip);
+    } else {
+        picture(fb, icon, scale.rect(Rect::new(b.x + (b.w - icon.width) / 2, b.y + (b.h - icon.height) / 2, icon.width, icon.height)), clip);
+    }
+}
+
 /// A straight-alpha picture at its own size with its top-left at (x, y) (premultiplied over).
 pub(crate) fn fb_icon(fb: &mut Framebuffer, icon: &Icon, x: i32, y: i32) {
     for iy in 0..icon.height {
@@ -649,7 +660,7 @@ pub(crate) fn paint_list(fb: &mut Framebuffer, menu: &SevenMenu, list: &sm::List
         }
         let b = *icon_box;
         if let Some(icon) = &row.icon {
-            picture(fb, icon, scale.rect(Rect::new(b.x + (b.w - icon.width) / 2, b.y + (b.h - icon.height) / 2, icon.width, icon.height)), clip);
+            row_picture(fb, icon, b, scale, clip);
         }
         let cell = if vista { (b.right() + 5, r.y + 2) } else { line_cell(font, Line::List, b.right() + 5, Rect::new(r.x, r.y, r.w, g.list_pitch)) };
         letters(fb, scale, how, font, menu.dpi.segoe_px(), false, cell, &row.name, sm::LIST_TEXT, false, clip);
@@ -715,7 +726,7 @@ fn searching(fb: &mut Framebuffer, menu: &SevenMenu, search: &ss::Search, l: &Me
             ss::Spot::Row(i, j) => {
                 let hit = &search.groups[i].hits[j];
                 if let (Some(b), Some(icon)) = (icons.next(), &hit.icon) {
-                    picture(fb, icon, scale.rect(Rect::new(b.x + (b.w - icon.width) / 2, b.y + (b.h - icon.height) / 2, icon.width, icon.height)), clip);
+                    row_picture(fb, icon, *b, scale, clip);
                 }
                 let x = r.x + ROW_TEXT_X;
                 let name = ss::ellipsized(font, &hit.name, r.right() - 6 - x);

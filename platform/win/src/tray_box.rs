@@ -109,7 +109,11 @@ pub fn is_open() -> bool {
 /// The pictures of `keys`, as the notification area holds them (`None`: gone or none given).
 fn pictures(keys: &[Key]) -> Vec<Option<Icon>> {
     let shown = tray::shown();
-    keys.iter().map(|k| crate::bar::own_picture(*k).or_else(|| shown.iter().find(|i| i.key() == *k).and_then(|i| i.picture.clone()))).collect()
+    // (drawn sharp: another program's own larger picture where the bar proved it the same,
+    // `bar::larger_picture`, 2026-12-15)
+    keys.iter()
+        .map(|k| crate::bar::own_picture(*k).or_else(|| crate::bar::larger_tray_picture(*k)).or_else(|| shown.iter().find(|i| i.key() == *k).and_then(|i| i.picture.clone())))
+        .collect()
 }
 
 /// Opens the box over the arrow (`bar::tray_box_anchor`: under the 7 style with icons hidden;
