@@ -105,7 +105,7 @@ impl<const OWN: bool> SheetHost<OWN> {
     /// show it.
     fn frame_glass(&mut self, hwnd: windows_sys::Win32::Foundation::HWND) {
         let Some(old) = &self.form.seven else { return };
-        let active = old.active;
+        let (active, vista) = (old.active, old.vista);
         let Some((monitor, color, aero, s)) = with_app(|app| (app.monitor, app.seven_color, app.aero_glass(), app.scale)) else {
             return;
         };
@@ -113,8 +113,8 @@ impl<const OWN: bool> SheetHost<OWN> {
         let glass = Framebuffer::new(s.old(rect.w).max(1), s.old(rect.h).max(1), color.opaque());
         let at = (s.old(rect.x - monitor.left), s.old(rect.y - monitor.top));
         let screen = (s.old(monitor.right - monitor.left), s.old(monitor.bottom - monitor.top));
-        // The frame keeps whether the window is in front (`set_active`) through a new glass.
-        self.form.seven = Some(Glass { glass, at, screen, basic: !aero, active });
+        // The frame keeps whether the window is in front (`set_active`) and its look through a new glass.
+        self.form.seven = Some(Glass { glass, at, screen, basic: vista || !aero, active, vista });
     }
 }
 
@@ -183,7 +183,7 @@ impl<const OWN: bool> Hosted for SheetHost<OWN> {
             ask_glass::<OWN>(hwnd);
             return match (ready, &mut self.form.seven) {
                 (Some(glass), Some(now)) => {
-                    *now = Glass { active: now.active, ..glass };
+                    *now = Glass { active: now.active, vista: now.vista, ..glass };
                     true
                 }
                 _ => false,
@@ -279,11 +279,32 @@ pub(crate) fn current_values() -> Option<(Values, bevel_core::theme::Era)> {
 /// Opens Taskbar Properties (or brings it forward if it is already open); under the 7 style Windows
 /// 7's own Taskbar and Start Menu Properties (`seven_taskbar_window`, 2026-12-16).
 pub fn open() {
-    if with_app(|app| app.seven_style()).unwrap_or(false) && !crate::welcome_window::in_the_way() {
-        crate::seven_taskbar_window::open();
+    open_on_or_instead(bevel_core::dress::Window::TaskbarProperties);
+    if !elsewhere(bevel_core::dress::Window::TaskbarProperties) {
+        open_sheet::<false>();
+    }
+}
+
+/// Whether `window` (Taskbar Properties or the Start button's Properties) opens something else
+/// under the bar's style now (`bevel_core::dress`): Windows 7's own Taskbar tab under 7, Windows'
+/// own taskbar or Start settings under Vista (and the Start button's under 7): never 2000's pages
+/// in another look's dress.
+fn elsewhere(window: bevel_core::dress::Window) -> bool {
+    use bevel_core::dress::Dress;
+    !crate::welcome_window::in_the_way() && !matches!(crate::windows_own::dress(window), Dress::Classic)
+}
+
+/// Opens what `window` becomes under the bar's style now (see `elsewhere`).
+fn open_on_or_instead(window: bevel_core::dress::Window) {
+    use bevel_core::dress::{Dress, Window};
+    if crate::welcome_window::in_the_way() {
         return;
     }
-    open_sheet::<false>();
+    match crate::windows_own::dress(window) {
+        Dress::Becomes(Window::SevenTaskbar) => crate::seven_taskbar_window::open(),
+        Dress::WindowsOwn(address) => crate::windows_own::open(address),
+        _ => {}
+    }
 }
 
 /// Opens Taskbar Properties on `page` (or brings it forward and turns to that page).
@@ -291,6 +312,11 @@ pub fn open_on(page: Page) {
     let Some(index) = Sheet::Taskbar.pages().iter().position(|&p| p == page) else {
         return;
     };
+    let window = if page == Page::StartMenuPrograms { bevel_core::dress::Window::StartMenuProperties } else { bevel_core::dress::Window::TaskbarProperties };
+    if elsewhere(window) {
+        open_on_or_instead(window);
+        return;
+    }
     open_sheet::<false>();
     kit::update::<SheetHost<false>>(|h| h.form.props.show_page(index));
 }
@@ -344,16 +370,8 @@ fn open_sheet<const OWN: bool>() {
 /// has it (`App::aero_glass`, at every size: the sheets are enlarged by the size in force and their
 /// glass made at their 1x pixels, `made_glass`, as at sizes 1.25 to 2).
 fn seven_frame() -> Option<Glass> {
-    with_app(|app| {
-        app.seven_style().then(|| Glass {
-            glass: Framebuffer::new(1, 1, app.seven_color.opaque()),
-            at: (0, 0),
-            screen: (1, 1),
-            basic: !app.aero_glass(),
-            active: true,
-        })
-    })
-    .flatten()
+    // (Under the Vista style, since 2026-12-16, Vista Basic's frame and Vista's controls: `kit::seven_glass`.)
+    kit::seven_glass()
 }
 
 /// Where the window `hwnd` is on the screen.
@@ -520,7 +538,7 @@ fn made_glass(fb: &Framebuffer, at: Rect, rect: Rect, monitor: &windows_sys::Win
     let glass = Framebuffer { width: w, height: h, pixels: pixels.collect() };
     let at = (s.old(rect.x - monitor.left), s.old(rect.y - monitor.top));
     let screen = (s.old(monitor.right - monitor.left), s.old(monitor.bottom - monitor.top));
-    Glass { glass, at, screen, basic: false, active: true }
+    Glass { glass, at, screen, basic: false, active: true, vista: false }
 }
 
 /// Where a window goes. Taskbar Properties: as Windows put it, at the left just above the

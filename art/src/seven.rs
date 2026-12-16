@@ -473,6 +473,10 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // states of 5 x 5, premultiplied as the theme stores it).
     seven("seven/run-icon", include_bytes!("../assets/seven/run-icon.rgba")),
     seven("seven/combo-border-526-pm", include_bytes!("../assets/seven/combo-border-526-pm.rgba")),
+    // aero.msstyles' Listbox part 1 (picture 712: 3 x 12, 4 states of 3 x 3, normal, hot, focused,
+    // disabled, margins 1; premultiplied as stored; Vista's 661 is the same bytes): Quick Search's
+    // list under the 7 and Vista styles (2026-12-16, `core/tests/vista_pc.rs cut_vista_dialog_art`).
+    seven("seven/listbox-border-712-pm", include_bytes!("../assets/seven/listbox-border-712-pm.rgba")),
     // The same caption under Windows 7 Basic: aero.msstyles' Window parts 1 (IMAGE 934, the
     // caption, 2 states), 7, 8 and 9 (941, 942, 940: the frame's left, right and bottom), 18 and 23
     // (936, 943: the close button, 8 states) and its 96-DPI glyph (937).

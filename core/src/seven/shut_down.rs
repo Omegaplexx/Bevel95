@@ -59,11 +59,63 @@ pub const ALL: [Entry; 6] = [
     (Choice::ShutDown, "Shut down", "Closes all open programs, shuts down Windows, and then turns off your computer."),
 ];
 
+/// Windows Vista's entries and words (the Vista Reference PC, 2026-12-16: `vista-dlg3-shutdown-list`
+/// and `-choice0` .. `6`: Switch User, Log off, Restart, Hibernate, Shut Down; its capitals as Vista
+/// wrote them). Sleep: the PC cannot sleep, so Vista left it out there; Windows 7's words for it
+/// (PROVISIONAL, as under 7). Vista's Hibernate line runs to a third line, which the window clips.
+pub const VISTA_ALL: [Entry; 6] = [
+    (Choice::SwitchUser, "Switch User", "Lets another user log on while your programs and files remain open."),
+    (Choice::LogOff, "Log off", "Ends your session, leaving the computer running on full power."),
+    (Choice::Restart, "Restart", "Closes all open programs, shuts down Windows, and then starts Windows again."),
+    (Choice::Sleep, "Sleep", "Keeps your session in memory and puts the computer in a low-power state so that you can quickly resume working."),
+    (
+        Choice::Hibernate,
+        "Hibernate",
+        "Saves your session and turns off the computer. When you turn on the computer, Windows restores your session.",
+    ),
+    (Choice::ShutDown, "Shut Down", "Closes all open programs, shuts down Windows, and then turns off your computer."),
+];
+
 /// The list on a PC that can hibernate (`hibernate`) or cannot: Windows 7 left Hibernate out where
 /// the PC could not hibernate, and so does Bevel95.
 pub fn choices(hibernate: bool) -> Vec<Entry> {
     ALL.iter().copied().filter(|c| hibernate || c.0 != Choice::Hibernate).collect()
 }
+
+/// Vista's list (`VISTA_ALL`), Hibernate as under 7.
+pub fn vista_choices(hibernate: bool) -> Vec<Entry> {
+    VISTA_ALL.iter().copied().filter(|c| hibernate || c.0 != Choice::Hibernate).collect()
+}
+
+/// One look's places in the window, at 1x.
+#[derive(Clone, Copy, Debug)]
+pub struct Layout {
+    pub size: (i32, i32),
+    pub banner: Rect,
+    pub icon: (i32, i32),
+    pub question: (i32, i32),
+    pub list: Rect,
+    pub description: Rect,
+    /// OK, Cancel, Help (each laid one pixel wider each side: the skins' clear ring).
+    pub buttons: [Rect; 3],
+}
+
+/// Windows 7's (the module's notes).
+pub const SEVEN: Layout = Layout { size: SIZE, banner: BANNER, icon: ICON, question: QUESTION_AT, list: LIST, description: DESCRIPTION, buttons: [OK, CANCEL, HELP] };
+
+/// Windows Vista's, measured on `vista-dlg-shutdown` (Vista Basic, 800 x 600, the window at 186, 112):
+/// 427 x 264, Basic's frame 28 above the client; the banner 411 x 77 across the client's top; the
+/// computer, the question and the box as Windows 7's three rows lower (the box 270 wide); the
+/// description from 75, 170 in the box's width; the buttons 75 x 23 at 170, 251, 332 and 219.
+pub const VISTA: Layout = Layout {
+    size: (427, 264),
+    banner: Rect::new(8, 28, 411, 77),
+    icon: (28, 116),
+    question: (74, 115),
+    list: Rect::new(74, 138, 270, 21),
+    description: Rect::new(75, 170, 270, 26),
+    buttons: [Rect::new(171, 220, 73, 21), Rect::new(252, 220, 73, 21), Rect::new(333, 220, 73, 21)],
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
@@ -95,6 +147,8 @@ pub fn place(screen: Rect, w: i32, h: i32) -> (i32, i32) {
 }
 
 pub struct ShutDownWindow {
+    /// The look's places (`SEVEN` or `VISTA`, by the glass).
+    l: Layout,
     /// The list: `choices` for this PC.
     entries: Vec<Entry>,
     pub chosen: usize,
@@ -109,10 +163,18 @@ pub struct ShutDownWindow {
 /// The pictures, looked up while the program is built (a lookup while it runs would put every
 /// picture of bevel-art into the program: `tools/size-check.ps1`).
 const BANNER_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 362 * 36 * 4 }>("seven/shutdown-banner", crate::art::Look::Win7);
+/// Vista's banner (cut from Vista's capture, 411 x 77). The computer picture is Windows 7's under
+/// Vista too: the same pixels on Vista's screen (`vista_pc.rs cut_vista_dialog_art`).
+const VISTA_BANNER_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 411 * 77 * 4 }>("vista/dlg-shutdown-banner", crate::art::Look::Vista);
 const COMPUTER_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 32 * 32 * 4 }>("seven/shutdown-icon", crate::art::Look::Win7);
 
-fn banner() -> Icon {
-    crate::luna::icon_of(BANNER_PIC, 362)
+/// The look's banner, and its master above size 1.
+fn banner(vista: bool) -> (Icon, u8) {
+    if vista {
+        (crate::luna::icon_of(VISTA_BANNER_PIC, 411), aero_controls::H_VISTA_BANNER)
+    } else {
+        (crate::luna::icon_of(BANNER_PIC, 362), aero_controls::H_SEVEN_BANNER)
+    }
 }
 
 fn computer() -> Icon {
@@ -120,11 +182,17 @@ fn computer() -> Icon {
 }
 
 impl ShutDownWindow {
-    /// The window with `choice` chosen, its list for a PC that can hibernate (`hibernate`) or not.
+    /// The window with `choice` chosen, its list for a PC that can hibernate (`hibernate`) or not;
+    /// Windows 7's or, with a Vista glass, Windows Vista's.
     pub fn new(choice: Choice, glass: Glass, hibernate: bool) -> ShutDownWindow {
-        let entries = choices(hibernate);
+        let (l, entries) = if glass.vista { (VISTA, vista_choices(hibernate)) } else { (SEVEN, choices(hibernate)) };
         let chosen = entries.iter().position(|c| c.0 == choice).unwrap_or(entries.len() - 1);
-        ShutDownWindow { entries, chosen, glass, open: false, hover: chosen, focus: Part::List, pressed: None, keys: false }
+        ShutDownWindow { l, entries, chosen, glass, open: false, hover: chosen, focus: Part::List, pressed: None, keys: false }
+    }
+
+    /// The window's places.
+    pub fn layout_of(&self) -> &Layout {
+        &self.l
     }
 
     /// What OK carries out.
@@ -147,7 +215,8 @@ impl ShutDownWindow {
 
     /// The open list under the box.
     fn list_frame(&self) -> Rect {
-        Rect::new(LIST.x, LIST.bottom(), LIST.w, ROW_H * self.entries.len() as i32 + 2)
+        let list = self.l.list;
+        Rect::new(list.x, list.bottom(), list.w, ROW_H * self.entries.len() as i32 + 2)
     }
 
     fn row_rect(&self, i: usize) -> Rect {
@@ -170,72 +239,34 @@ impl Form for ShutDownWindow {
         TITLE
     }
     fn size(&self) -> (i32, i32) {
-        SIZE
+        self.l.size
     }
     fn layout(&mut self, _: &Fonts) {
         // `aero_controls::frame_plain` reads the glass under every pixel of the window: a one-colour
         // glass (the host's, 1 x 1) is spread to the window's size.
-        let (w, h) = SIZE;
+        let (w, h) = self.l.size;
         if (self.glass.glass.width, self.glass.glass.height) != (w, h) {
             self.glass.glass = Framebuffer::new(w, h, self.glass.glass.get(0, 0));
         }
     }
     fn paint(&self, fb: &mut Framebuffer, _: &Theme, _: &Fonts) {
-        let font = Self::font();
-        let (w, h) = SIZE;
-        fb.fill(aero_controls::client(w, h), FACE);
-        fb.draw_icon(&banner(), BANNER.x, BANNER.y);
-        fb.draw_icon(&computer(), ICON.0, ICON.1);
-        font.draw_label(fb, QUESTION_AT, QUESTION, i32::MAX, aero_controls::TEXT, self.keys);
-        // The box: Windows 7's read-only drop-down list, the chosen entry in it, the focus dots
-        // round it while the box has the keyboard.
-        let inner = aero_controls::drop_list(fb, LIST, Rect::new(LIST.right() - 19, LIST.y, 17, LIST.h), self.pressed == Some(Part::List) || self.open, true);
-        let text_at = (inner.x + 3, LIST.y + (LIST.h - font.height) / 2);
-        font.draw(fb, text_at.0, text_at.1, self.entries[self.chosen].1, aero_controls::TEXT);
-        if self.focus == Part::List && !self.open {
-            // The box's focus: its dots invert what is under them (measured: F2F2F2 under 0D0D0D),
-            // 3 in, ending 20 left of the box's right edge.
-            let r = Rect::new(LIST.x + 3, LIST.y + 3, LIST.w - 23, LIST.h - 6);
-            for y in r.y..r.bottom() {
-                for x in r.x..r.right() {
-                    let edge = y == r.y || y == r.bottom() - 1 || x == r.x || x == r.right() - 1;
-                    if edge && (x - r.x + y - r.y) % 2 == 1 {
-                        fb.set(x, y, fb.get(x, y) ^ 0x00FF_FFFF);
-                    }
-                }
-            }
-        }
-        for (i, line) in crate::dialog::wrap(font, self.entries[self.chosen].2,DESCRIPTION.w).iter().take(2).enumerate() {
-            font.draw(fb, DESCRIPTION.x, DESCRIPTION.y + i as i32 * font.height, line, aero_controls::TEXT);
-        }
-        for (part, r, label) in [(Part::Ok, OK, "OK"), (Part::Cancel, CANCEL, "Cancel"), (Part::Help, HELP, "&Help")] {
-            let default = part == Part::Ok;
-            let focused = self.focus == part && self.keys;
-            // (The skin's button picture keeps a clear ring round its edge: laid one pixel wider each
-            // side, its edge is the button's, as measured.)
-            aero_controls::push_button(fb, font, r.inset(-1, -1, -1, -1), label, default, self.pressed == Some(part), focused, true, self.keys);
-        }
-        aero_controls::frame_plain(fb, &self.glass, TITLE);
-        if self.open {
-            let labels: Vec<&str> = self.entries.iter().map(|c| c.1).collect();
-            aero_controls::open_list(fb, font, self.list_frame(), &labels, self.hover);
-        }
+        aero_controls::dressed(self.glass.vista, || self.paint_dressed(fb));
     }
     fn title_rows(&self) -> std::ops::Range<i32> {
-        0..aero_controls::TOP
+        0..self.glass.top()
     }
     /// Windows 7's Aero frame: its round corners show what is behind the window.
     fn cut_rows(&self) -> Vec<(i32, i32, i32)> {
-        if self.glass.basic { Vec::new() } else { crate::seven::flyout::cut_rows(crate::seven::Dpi::P100, SIZE.0, SIZE.1) }
+        if self.glass.basic { Vec::new() } else { crate::seven::flyout::cut_rows(crate::seven::Dpi::P100, self.l.size.0, self.l.size.1) }
     }
     fn rect(&self, part: Part) -> Option<Rect> {
         match part {
-            Part::List => Some(LIST),
+            Part::List => Some(self.l.list),
             Part::Row(i) if self.open && i < self.entries.len() => Some(self.row_rect(i)),
             Part::Row(_) => None,
-            Part::Ok => Some(OK),
-            Part::Cancel => Some(CANCEL),
-            Part::Help => Some(HELP),
+            Part::Ok => Some(self.l.buttons[0]),
+            Part::Cancel => Some(self.l.buttons[1]),
+            Part::Help => Some(self.l.buttons[2]),
         }
     }
     fn hit(&self, x: i32, y: i32) -> Option<Part> {
@@ -275,7 +306,97 @@ impl Form for ShutDownWindow {
     fn escape(&self) -> Part {
         Part::Cancel
     }
-    fn key(&mut self, key: Key, _: Mods) -> Option<Vec<Effect<Part>>> {
+    fn key(&mut self, key: Key, mods: Mods) -> Option<Vec<Effect<Part>>> {
+        self.key_pressed(key, mods)
+    }
+    fn alt_key(&mut self, key: Key) -> bool {
+        self.alt_pressed(key)
+    }
+    fn typed(&mut self, ch: char) -> Vec<Effect<Part>> {
+        self.letter(ch)
+    }
+    fn access(&mut self, ch: char) -> Vec<Effect<Part>> {
+        match ch.to_ascii_lowercase() {
+            'w' => self.focus = Part::List,
+            'h' => return vec![Effect::Activate(Part::Help)],
+            _ => {}
+        }
+        Vec::new()
+    }
+    fn space(&mut self) -> Vec<Effect<Part>> {
+        match self.focus {
+            Part::List => Vec::new(),
+            p => vec![Effect::Activate(p)],
+        }
+    }
+    fn hover(&mut self, x: i32, y: i32) -> bool {
+        if !self.open {
+            return false;
+        }
+        match self.hit(x, y) {
+            Some(Part::Row(i)) if i != self.hover => {
+                self.hover = i;
+                true
+            }
+            _ => false,
+        }
+    }
+    fn press(&mut self, part: Option<Part>, x: i32, y: i32) -> Press<Part> {
+        self.pressed_at(part, x, y)
+    }
+    fn release(&mut self, part: Part) -> Vec<Effect<Part>> {
+        vec![Effect::Activate(part)]
+    }
+}
+
+impl ShutDownWindow {
+    fn paint_dressed(&self, fb: &mut Framebuffer) {
+        let font = Self::font();
+        let l = &self.l;
+        let (w, h) = l.size;
+        fb.fill(self.glass.client(w, h), FACE);
+        let (banner, hd) = banner(self.glass.vista);
+        aero_controls::picture(fb, &banner, hd, (l.banner.x, l.banner.y));
+        aero_controls::picture(fb, &computer(), aero_controls::H_SHUTDOWN_ICON, l.icon);
+        font.draw_label(fb, l.question, QUESTION, i32::MAX, aero_controls::TEXT, self.keys);
+        // The box: the look's read-only drop-down list, the chosen entry in it, the focus dots
+        // round it while the box has the keyboard.
+        let list = l.list;
+        let inner = aero_controls::drop_list(fb, list, Rect::new(list.right() - 19, list.y, 17, list.h), self.pressed == Some(Part::List) || self.open, true);
+        let text_at = (inner.x + 3, list.y + (list.h - font.height) / 2);
+        font.draw(fb, text_at.0, text_at.1, self.entries[self.chosen].1, aero_controls::TEXT);
+        if self.focus == Part::List && !self.open {
+            // The box's focus: its dots invert what is under them (measured: F2F2F2 under 0D0D0D),
+            // 3 in, ending 20 left of the box's right edge (Vista's the same: 77, 141, 247 x 15).
+            let r = Rect::new(list.x + 3, list.y + 3, list.w - 23, list.h - 6);
+            for y in r.y..r.bottom() {
+                for x in r.x..r.right() {
+                    let edge = y == r.y || y == r.bottom() - 1 || x == r.x || x == r.right() - 1;
+                    if edge && (x - r.x + y - r.y) % 2 == 1 {
+                        fb.set(x, y, fb.get(x, y) ^ 0x00FF_FFFF);
+                    }
+                }
+            }
+        }
+        let d = l.description;
+        for (i, line) in crate::dialog::wrap(font, self.entries[self.chosen].2, d.w).iter().take(2).enumerate() {
+            font.draw(fb, d.x, d.y + i as i32 * font.height, line, aero_controls::TEXT);
+        }
+        for (part, r, label) in [(Part::Ok, l.buttons[0], "OK"), (Part::Cancel, l.buttons[1], "Cancel"), (Part::Help, l.buttons[2], "&Help")] {
+            let default = part == Part::Ok;
+            let focused = self.focus == part && self.keys;
+            // (The skin's button picture keeps a clear ring round its edge: laid one pixel wider each
+            // side, its edge is the button's, as measured.)
+            aero_controls::push_button(fb, font, r.inset(-1, -1, -1, -1), label, default, self.pressed == Some(part), focused, true, self.keys);
+        }
+        aero_controls::frame_plain(fb, &self.glass, TITLE);
+        if self.open {
+            let labels: Vec<&str> = self.entries.iter().map(|c| c.1).collect();
+            aero_controls::open_list(fb, font, self.list_frame(), &labels, self.hover);
+        }
+    }
+
+    fn key_pressed(&mut self, key: Key, _: Mods) -> Option<Vec<Effect<Part>>> {
         // The open list: the keys move its light, Enter takes it, Esc closes it.
         if self.open {
             match key {
@@ -307,7 +428,7 @@ impl Form for ShutDownWindow {
         self.hover = self.chosen;
         Some(Vec::new())
     }
-    fn alt_key(&mut self, key: Key) -> bool {
+    fn alt_pressed(&mut self, key: Key) -> bool {
         // Alt+Down or Alt+Up opens the list, or takes its light and closes it.
         if self.focus != Part::List || !matches!(key, Key::Up | Key::Down) {
             return false;
@@ -320,7 +441,7 @@ impl Form for ShutDownWindow {
         self.open = !self.open;
         true
     }
-    fn typed(&mut self, ch: char) -> Vec<Effect<Part>> {
+    fn letter(&mut self, ch: char) -> Vec<Effect<Part>> {
         // A letter chooses the next entry starting with it, as a drop-down list does.
         if self.focus == Part::List {
             let lower = ch.to_ascii_lowercase();
@@ -332,33 +453,7 @@ impl Form for ShutDownWindow {
         }
         Vec::new()
     }
-    fn access(&mut self, ch: char) -> Vec<Effect<Part>> {
-        match ch.to_ascii_lowercase() {
-            'w' => self.focus = Part::List,
-            'h' => return vec![Effect::Activate(Part::Help)],
-            _ => {}
-        }
-        Vec::new()
-    }
-    fn space(&mut self) -> Vec<Effect<Part>> {
-        match self.focus {
-            Part::List => Vec::new(),
-            p => vec![Effect::Activate(p)],
-        }
-    }
-    fn hover(&mut self, x: i32, y: i32) -> bool {
-        if !self.open {
-            return false;
-        }
-        match self.hit(x, y) {
-            Some(Part::Row(i)) if i != self.hover => {
-                self.hover = i;
-                true
-            }
-            _ => false,
-        }
-    }
-    fn press(&mut self, part: Option<Part>, _: i32, _: i32) -> Press<Part> {
+    fn pressed_at(&mut self, part: Option<Part>, _: i32, _: i32) -> Press<Part> {
         match part {
             Some(Part::Row(i)) => {
                 self.chosen = i;
@@ -386,9 +481,6 @@ impl Form for ShutDownWindow {
             None => Press::Nothing,
         }
     }
-    fn release(&mut self, part: Part) -> Vec<Effect<Part>> {
-        vec![Effect::Activate(part)]
-    }
 }
 
 #[cfg(test)]
@@ -400,7 +492,7 @@ mod tests {
     }
 
     fn window_on(choice: Choice, basic: bool, hibernate: bool) -> ShutDownWindow {
-        let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF40_6080), at: (0, 0), screen: (1024, 768), basic, active: true };
+        let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF40_6080), at: (0, 0), screen: (1024, 768), basic, active: true, vista: false };
         let mut w = ShutDownWindow::new(choice, glass, hibernate);
         let fonts = Fonts { regular: crate::text::tahoma_cleartype(false), bold: crate::text::tahoma_cleartype(true) };
         w.layout(&fonts);
@@ -486,6 +578,31 @@ mod tests {
         for (_, _, words) in ALL {
             assert!(crate::dialog::wrap(font, words, DESCRIPTION.w).len() <= 2, "{words}");
         }
+    }
+
+    /// Under the Vista style the window is Vista's: its size, its list's words and capitals (the
+    /// Vista Reference PC's), Vista's frame two rows shorter; its open list stays in the client.
+    #[test]
+    fn under_vista_the_window_is_vistas() {
+        let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF40_6080), at: (0, 0), screen: (800, 600), basic: true, active: true, vista: true };
+        let mut w = ShutDownWindow::new(Choice::ShutDown, glass, true);
+        let fonts = Fonts { regular: crate::text::tahoma_cleartype(false), bold: crate::text::tahoma_cleartype(true) };
+        w.layout(&fonts);
+        assert_eq!(w.size(), (427, 264));
+        assert_eq!(w.title_rows(), 0..28);
+        let names: Vec<&str> = w.entries().iter().map(|c| c.1).collect();
+        assert_eq!(names, ["Switch User", "Log off", "Restart", "Sleep", "Hibernate", "Shut Down"]);
+        assert_eq!(w.choice(), Choice::ShutDown);
+        assert_eq!(place(Rect::new(0, 0, 800, 600), 427, 264), (186, 112), "where Vista put it");
+        assert!(w.alt_key(Key::Down));
+        assert!(w.list_frame().bottom() <= 264 - aero_controls::BORDER);
+        for words in VISTA_ALL.map(|c| c.2) {
+            assert!(crate::dialog::wrap(crate::text::tahoma_cleartype(false), words, VISTA.description.w).len() <= 3, "{words}");
+        }
+        let mut fb = Framebuffer::new(427, 264, 0);
+        w.paint(&mut fb, &crate::theme::VISTA_DIALOGS, &fonts);
+        // The banner fills the client's top from its first row.
+        assert_ne!(fb.get(8, 28), FACE);
     }
 
     /// The window paints whole under Aero and Basic, open and closed.

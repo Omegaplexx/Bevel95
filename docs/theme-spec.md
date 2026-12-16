@@ -3608,3 +3608,23 @@ Measured at 96 DPI on the Windows 7 Reference PCs (window pixels, the frame 8 wi
   Taskbar appearance (76, 141 high), Notification area (231, 48), Preview desktop with Aero Peek (293, 71); check boxes
   at x 38 on rows 89, 112, 135 and 338, their labels from x 53; the two drop-down lists (194, 157) and (194, 186), 165 x
   21; Customize... (301, 244, 73 x 21); the link (29, 386); OK, Cancel, Apply 73 x 21 at x 164, 245, 326, row 424.
+
+## Windows Vista's dialogs (2026-12-16, the Vista Reference PC, Vista Basic, 800 x 600; `core::aero_controls` `Glass::vista`, `core::seven::shut_down::VISTA`)
+
+- **The frame (Vista Basic)**: Windows 7 Basic's caption and sides, the same pictures (Window parts 1, 7, 8, 9), laid
+  into a caption 28 rows high (7's 30; the caption picture's 29 rows lose one in its middle); the client 8 in and 28
+  down. The title in Segoe UI 9, its ink one row higher than Windows 7 Basic's (rows 13 to 21), from the same column (13
+  in, without an icon). The close face is Vista's own (Window part 18, picture 815: 25 x 15 a state, 8 states, margins
+  2, 2, 7, 7), laid 28 x 15 at (width - 38, 10), Windows 7 Basic's 13 x 13 X centred on it.
+- **Controls**: Vista's own push button (Button part 1, picture 515: 22 x 23 a state, margins 4, 4, 4, 4, its disabled
+  text 838383) and read-only drop-down (Combobox part 5, picture 524: 11 x 21, margins 5, 5, 4, 4, its disabled text
+  808080; its arrow's first row 7 wide, 12 left of the box's right edge and 8 below the 10 x 19 glyph's top, which
+  stands at (right - 14, top + (height - 19) / 2)); everything else is Windows 7's picture (the check box, option button,
+  group box, tabs, scroll bar, editable box and list box borders: byte for byte the same). A grayed box's label 808080.
+- **Shut Down Windows**: 427 x 264 at (186, 112) (the screen's middle across, a third of the way down, as 7's); no icon,
+  no X. The banner 411 x 77 across the client's top at (8, 28); the computer 32 x 32 at (28, 116) (Windows 7's picture);
+  the question's pen at (74, 115); the list 270 x 21 at (74, 138), its focus dots (77, 141) 247 x 15; the description
+  from (75, 170), wrapped at 270, two lines shown; OK, Cancel, Help 75 x 23 at x 170, 251, 332, row 219. The list:
+  Switch User, Log off, Restart, (Sleep), Hibernate, Shut Down.
+- **Run**: 413 x 210 at (8, 356) (4 above the bar's top at 570): Windows 7's Run's client, two rows higher in the window.
+- **The Start menu's arrow menu**: Switch User, Log Off, Lock | Restart | Sleep, Hibernate, Shut Down.

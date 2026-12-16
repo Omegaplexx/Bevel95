@@ -46,7 +46,7 @@ impl<F: Form> SevenFramed<F> {
     }
 
     fn shift(&self) -> (i32, i32) {
-        if self.seven.is_some() { aero_controls::OFFSET } else { (0, 0) }
+        self.seven.as_ref().map_or((0, 0), Glass::offset)
     }
 
     /// A point of the window in the classic window.
@@ -63,7 +63,7 @@ impl<F: Form> SevenFramed<F> {
 
     fn close_rect(&self) -> Option<Rect> {
         let glass = self.seven.as_ref()?;
-        Some(aero_controls::close_button(self.size().0, glass.basic))
+        Some(glass.close(self.size().0))
     }
 
     /// The classic client's rectangle in the classic window.
@@ -81,7 +81,7 @@ impl<F: Form> Form for SevenFramed<F> {
     }
     fn size(&self) -> (i32, i32) {
         let classic = self.inner.size();
-        if self.seven.is_some() { aero_controls::outer(classic) } else { classic }
+        self.seven.as_ref().map_or(classic, |g| g.outer(classic))
     }
     fn layout(&mut self, fonts: &Fonts) {
         self.inner.layout(fonts);
@@ -101,7 +101,7 @@ impl<F: Form> Form for SevenFramed<F> {
         let (cw, ch) = self.inner.size();
         let mut classic = Framebuffer::new(cw, ch, 0);
         let hot = crate::luna_controls::hot().map(|(x, y)| (x - dx, y - dy));
-        let inside = aero_controls::client(fb.width, fb.height);
+        let inside = glass.client(fb.width, fb.height);
         let from = self.classic_client();
         // The part of the classic picture that is copied (its client within the frame's client), in
         // its own pixels: the 7 skin's parts it lays are noted there, at their place in the window
@@ -111,7 +111,7 @@ impl<F: Form> Form for SevenFramed<F> {
         let (x1, y1) = (from.right().min(inside.right() - dx), from.bottom().min(inside.bottom() - dy));
         let shown = Rect::new(x0, y0, (x1 - x0).max(0), (y1 - y0).max(0));
         crate::luna_masters::within((dx, dy), Some(shown), || {
-            crate::luna_controls::with_hot(hot, || self.inner.paint(&mut classic, theme, fonts));
+            aero_controls::dressed(glass.vista, || crate::luna_controls::with_hot(hot, || self.inner.paint(&mut classic, theme, fonts)));
         });
         let close = self.close_rect().unwrap_or_default();
         // (no icon: the classic windows have none; Windows 7's Run had its picture there, which
@@ -152,14 +152,17 @@ impl<F: Form> Form for SevenFramed<F> {
         if self.close_rect().is_some_and(|r| r.contains(x, y)) {
             return self.classic_close();
         }
-        if !aero_controls::client(self.size().0, self.size().1).contains(x, y) {
+        if !self.seven.as_ref().is_some_and(|g| g.client(self.size().0, self.size().1).contains(x, y)) {
             return None;
         }
         let (cx, cy) = self.classic(x, y);
         self.inner.hit(cx, cy)
     }
     fn title_rows(&self) -> std::ops::Range<i32> {
-        if self.seven.is_some() { 0..aero_controls::TOP } else { self.inner.title_rows() }
+        match &self.seven {
+            Some(g) => 0..g.top(),
+            None => self.inner.title_rows(),
+        }
     }
     fn hot_area(&self, x: i32, y: i32) -> Option<Rect> {
         let (cx, cy) = self.classic(x, y);

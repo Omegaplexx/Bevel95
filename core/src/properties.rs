@@ -2396,7 +2396,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
         if enabled {
             font.draw_label(fb, (tx, y), label, i32::MAX, c.text, keys);
         } else if c.aero {
-            font.draw_label(fb, (tx, y), label, i32::MAX, crate::aero_controls::DISABLED_TEXT, keys);
+            font.draw_label(fb, (tx, y), label, i32::MAX, crate::aero_controls::disabled_text(), keys);
         } else {
             font.draw_label(fb, (tx + 1, y + 1), label, i32::MAX, c.etch, keys);
             font.draw_label(fb, (tx, y), label, i32::MAX, c.shadow, keys);
@@ -2433,7 +2433,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
         if p.enabled(part) {
             font.draw_label(fb, (tx, ty), &label, i32::MAX, c.text, keys);
         } else if c.aero {
-            font.draw_label(fb, (tx, ty), &label, i32::MAX, crate::aero_controls::DISABLED_TEXT, keys);
+            font.draw_label(fb, (tx, ty), &label, i32::MAX, crate::aero_controls::disabled_text(), keys);
         } else {
             // Greyed (the colors under Windows XP: brief 112's review), etched as the lists' labels.
             font.draw_label(fb, (tx + 1, ty + 1), &label, i32::MAX, c.etch, keys);
@@ -2535,7 +2535,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
                 if enabled {
                     font.draw_label(fb, at, &label, i32::MAX, c.text, keys);
                 } else if c.aero {
-                    font.draw_label(fb, at, &label, i32::MAX, crate::aero_controls::DISABLED_TEXT, keys);
+                    font.draw_label(fb, at, &label, i32::MAX, crate::aero_controls::disabled_text(), keys);
                 } else {
                     font.draw_label(fb, (at.0 + 1, at.1 + 1), &label, i32::MAX, c.etch, keys);
                     font.draw_label(fb, at, &label, i32::MAX, c.shadow, keys);
@@ -2685,7 +2685,7 @@ fn paint_list_field(fb: &mut Framebuffer, theme: &Theme, font: &Font, p: &Proper
         if focused {
             fb.fill(item, c.menu_highlight);
         }
-        let color = if !enabled { crate::aero_controls::DISABLED_TEXT } else if focused { c.menu_highlight_text } else { c.text };
+        let color = if !enabled { crate::aero_controls::disabled_text() } else if focused { c.menu_highlight_text } else { c.text };
         font.draw(fb, item.x + 1, item.y + 1, &p.list_text(list), color);
         if focused && keys {
             dialog::invert_dots(fb, theme, item);
@@ -2846,7 +2846,7 @@ impl PropertiesWindow {
 
     /// How far the classic picture is moved in the window.
     fn shift(&self) -> (i32, i32) {
-        if self.seven.is_some() { crate::aero_controls::OFFSET } else { (0, 0) }
+        self.seven.as_ref().map_or((0, 0), crate::aero_controls::Glass::offset)
     }
 
     /// A point of the window in the classic picture.
@@ -2887,10 +2887,13 @@ impl kit::Form for PropertiesWindow {
     }
     fn size(&self) -> (i32, i32) {
         let classic = (self.layout.width, self.layout.height);
-        if self.seven.is_some() { crate::aero_controls::outer(classic) } else { classic }
+        self.seven.as_ref().map_or(classic, |g| g.outer(classic))
     }
     fn title_rows(&self) -> std::ops::Range<i32> {
-        if self.seven.is_some() { 0..crate::aero_controls::TOP } else { kit::TITLE_ROWS }
+        match &self.seven {
+            Some(g) => 0..g.top(),
+            None => kit::TITLE_ROWS,
+        }
     }
     fn layout(&mut self, fonts: &Fonts) {
         self.layout = layout(&self.props, fonts);
@@ -2905,17 +2908,23 @@ impl kit::Form for PropertiesWindow {
         let mut classic = Framebuffer::new(self.layout.width, self.layout.height, 0);
         let hot = crate::luna_controls::hot().map(|(x, y)| (x - dx, y - dy));
         let held = |part: Part| self.props.pressed == Some(part);
-        let close = crate::aero_controls::close_button(fb.width, glass.basic);
+        let close = glass.close(fb.width);
         // The X's look: normal, hot, held (the frame's only part that follows the pointer).
         let x = if crate::luna_controls::is_hot(close) { 1 + i32::from(held(Part::TitleClose)) } else { 0 };
         let mut paint_all = || {
-            crate::luna_controls::with_hot(hot, || paint(&mut classic, theme, fonts, &self.props, &self.layout));
+            crate::aero_controls::dressed(glass.vista, || crate::luna_controls::with_hot(hot, || paint(&mut classic, theme, fonts, &self.props, &self.layout)));
             let mut kept = self.frame.borrow_mut();
             match kept.as_ref() {
                 Some((g, kx, framed)) if g == glass && *kx == x && (framed.width, framed.height) == (fb.width, fb.height) => fb.blit(framed, 0, 0),
                 _ => {
-                    crate::aero_controls::frame(fb, glass, self.layout.title, (close, held(Part::TitleClose)));
-                    crate::aero_controls::sheet_icon(fb, glass);
+                    if glass.vista {
+                        // Under Vista no icon (Windows 7's sheet icon is not Vista's; Bevel95's
+                        // own windows have none), the title where Vista's plain caption has it.
+                        crate::aero_controls::frame_no_icon(fb, glass, self.layout.title, (close, held(Part::TitleClose)));
+                    } else {
+                        crate::aero_controls::frame(fb, glass, self.layout.title, (close, held(Part::TitleClose)));
+                        crate::aero_controls::sheet_icon(fb, glass);
+                    }
                     // While the X fades the frame is painted again at each frame (-1 matches no X).
                     let settled = if crate::aero_motion::is_fading("caption close") { -1 } else { x };
                     *kept = Some((glass.clone(), settled, fb.clone()));
@@ -2930,7 +2939,7 @@ impl kit::Form for PropertiesWindow {
             }
         }
         // The client over it (the frame leaves the client as it was).
-        let inside = crate::aero_controls::client(fb.width, fb.height);
+        let inside = glass.client(fb.width, fb.height);
         for y in inside.y..inside.bottom() {
             for x in inside.x..inside.right() {
                 fb.set(x, y, classic.get(x - dx, y - dy));
@@ -2974,10 +2983,10 @@ impl kit::Form for PropertiesWindow {
 
     fn hit(&self, x: i32, y: i32) -> Option<Part> {
         if let Some(glass) = &self.seven {
-            if crate::aero_controls::close_button(self.size().0, glass.basic).contains(x, y) {
+            if glass.close(self.size().0).contains(x, y) {
                 return Some(Part::TitleClose);
             }
-            if y < crate::aero_controls::TOP {
+            if y < glass.top() {
                 return None;
             }
         }
@@ -2989,7 +2998,7 @@ impl kit::Form for PropertiesWindow {
             match part {
                 // Windows 7's sheet has no "?".
                 Part::TitleHelp => return None,
-                Part::TitleClose => return Some(crate::aero_controls::close_button(self.size().0, self.seven.as_ref().is_some_and(|g| g.basic))),
+                Part::TitleClose => return self.seven.as_ref().map(|g| g.close(self.size().0)),
                 _ => {}
             }
         }

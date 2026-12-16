@@ -1316,6 +1316,7 @@ pub fn run() -> u32 {
     let (volume_muted, volume_level) = audio::Volume::open().map_or((false, 1.0), |v| (v.muted(), v.level()));
     // The 7 skin's windows of this process lay their parts from the masters by `seven_drawn` (stage 8).
     bevel_core::aero_controls::set_upscaled(settings.seven_upscaled);
+    bevel_core::aero_controls::set_vista_upscaled(settings.vista_upscaled);
     APP.with(|cell| {
         *cell.borrow_mut() = Some(App {
             era: settings.era,
@@ -4421,6 +4422,8 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
             save_setting("vista_letters", if smooth { "smooth" } else { "original" });
         }
         log(&format!("Vista above size 1: {}, {} letters", if up { "upscaled" } else { "exact" }, if smooth { "smooth" } else { "original" }));
+        // Vista's dress round Bevel95's windows by the same choice (2026-12-16).
+        bevel_core::aero_controls::set_vista_upscaled(up);
         // SAFETY: our own window.
         unsafe { InvalidateRect(bar, null(), 0) };
     }

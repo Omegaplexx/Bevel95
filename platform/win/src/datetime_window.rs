@@ -62,18 +62,12 @@ pub fn open() {
     if crate::welcome_window::in_the_way() {
         return;
     }
-    if with_app(|app| app.seven_style()).unwrap_or(false) {
-        crate::seven_datetime_window::open();
-        return;
-    }
-    open_classic();
-}
-
-/// Opens this window on `page` (Windows 7's Date and Time's Change buttons), or turns an open one to it.
-pub fn open_classic_on(page: datetime::Page) {
-    open_classic();
-    if let Some(index) = datetime::PAGES.iter().position(|&p| p == page) {
-        update(|d| d.show_page(index));
+    // Under Vista (2026-12-16) Windows' own date and time settings: Vista's own Date and Time is not
+    // built, and 2000's pages would be another look's dress (`bevel_core::dress`).
+    match crate::windows_own::dress(bevel_core::dress::Window::DateTime) {
+        bevel_core::dress::Dress::Becomes(_) => crate::seven_datetime_window::open(),
+        bevel_core::dress::Dress::WindowsOwn(address) => crate::windows_own::open(address),
+        _ => open_classic(),
     }
 }
 

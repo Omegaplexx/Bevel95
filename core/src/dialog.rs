@@ -389,9 +389,6 @@ const SEVEN_RUN_TEXT_IN: i32 = 4;
 const SEVEN_RUN_LINES: [&str; 2] = ["Type the name of a program, folder, document, or Internet", "resource, and Windows will open it for you."];
 /// The Run picture (32 x 32, opaque over the panel's white, cut from the capture).
 const SEVEN_RUN_PICTURE: crate::art::Pic = crate::art::pic_exactly::<{ 32 * 32 * 4 }>("seven/run-icon", Look::Win7);
-/// aero.msstyles' Combobox part 4 (7:526): the editable box's border, 4 states of 5 x 5 (normal, hot,
-/// focused, disabled), margins 2, 2, 2, 2, premultiplied as the theme stores it.
-const SEVEN_COMBO_BORDER: crate::art::Pic = crate::art::pic_exactly::<{ 5 * 20 * 4 }>("seven/combo-border-526-pm", Look::Win7);
 
 fn seven_run_layout() -> DialogLayout {
     let b = |x: i32| Rect::new(x, 154, 86, 24);
@@ -422,7 +419,8 @@ fn paint_seven_run(fb: &mut Framebuffer, theme: &Theme, dialog: &Dialog, layout:
     let (w, h) = (layout.width, layout.height);
     fb.fill(Rect::new(crate::window::FRAME, crate::window::CLIENT_Y, w - 2 * crate::window::FRAME, h - crate::window::CLIENT_Y - crate::window::FRAME), rgb(0xF0F0F0));
     fb.fill(SEVEN_RUN_PANEL, rgb(0xFFFFFF));
-    fb.draw_icon(&crate::luna::icon_of(SEVEN_RUN_PICTURE, 32), SEVEN_RUN_ICON.0, SEVEN_RUN_ICON.1);
+    // (above size 1 from the art pack's 7-run-icon, which serves Vista's Run too: the same pixels)
+    crate::aero_controls::picture(fb, &crate::luna::icon_of(SEVEN_RUN_PICTURE, 32), crate::aero_controls::H_RUN_ICON, SEVEN_RUN_ICON);
     let (cap_top, _) = crate::seven::menu::capitals(font);
     for (i, line) in SEVEN_RUN_LINES.iter().enumerate() {
         font.draw(fb, SEVEN_RUN_TEXT.0, SEVEN_RUN_TEXT.1 - cap_top + 15 * i as i32, line, c.text);
@@ -431,8 +429,8 @@ fn paint_seven_run(fb: &mut Framebuffer, theme: &Theme, dialog: &Dialog, layout:
     if let Some(r) = layout.rect(Part::Command) {
         // The border in its state: focused while the box has the keyboard, hot under the pointer.
         let state = if dialog.focus == Part::Command { 2 } else { i32::from(crate::luna_controls::is_hot(r)) };
-        let border = crate::aero_controls::straight(crate::luna::icon_of(SEVEN_COMBO_BORDER, 5));
-        crate::xp::paint_part(fb, &border, 4, state, (2, 2, 2, 2), r, false);
+        // (Vista's box is the same picture over the same F0F0F0: the art pack's notes)
+        crate::aero_controls::edit_border(fb, r, state);
         fb.fill(r.inset(2, 2, 2, 2), rgb(0xFFFFFF));
         let x0 = r.x + SEVEN_RUN_TEXT_IN;
         let mut edit = crate::edit::Edit::new(&dialog.text);
@@ -509,7 +507,7 @@ pub(crate) fn luna_label_x(c: &Colors, box_x: i32, option: bool, classic: i32) -
 /// `shadow`), Luna's A1A192 under the XP style (XP's themed buttons draw no etching).
 pub(crate) fn grayed_label(fb: &mut Framebuffer, font: &Font, c: &Colors, (x, y): (i32, i32), label: &str, keys: bool) {
     if c.luna || c.aero {
-        let grey = if c.aero { crate::aero_controls::DISABLED_TEXT } else { crate::luna_controls::DISABLED_TEXT };
+        let grey = if c.aero { crate::aero_controls::disabled_text() } else { crate::luna_controls::DISABLED_TEXT };
         font.draw_label(fb, (x, y), label, i32::MAX, grey, keys);
     } else {
         font.draw_label(fb, (x + 1, y + 1), label, i32::MAX, c.etch, keys);
@@ -632,6 +630,10 @@ pub(crate) fn push_button(
 pub(crate) fn well(fb: &mut Framebuffer, r: Rect, c: &Colors) -> Rect {
     if c.luna {
         return crate::luna_controls::field(fb, r, true);
+    }
+    // Under 7 and Vista the editable box's border (2026-12-16: the classic well was 2000's dress).
+    if c.aero {
+        return crate::aero_controls::field(fb, r);
     }
     fb.frame(r, c.shadow, c.highlight);
     fb.frame(r.inset(1, 1, 1, 1), c.dark_shadow, c.light);

@@ -338,7 +338,7 @@ mod tests {
     use super::*;
 
     fn window(basic: bool) -> SevenTaskbarWindow {
-        let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF40_6080), at: (0, 0), screen: (1024, 768), basic, active: true };
+        let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF40_6080), at: (0, 0), screen: (1024, 768), basic, active: true, vista: false };
         let mut w = SevenTaskbarWindow::new(false, true, glass);
         let fonts = Fonts { regular: crate::text::tahoma_cleartype(false), bold: crate::text::tahoma_cleartype(true) };
         w.layout(&fonts);

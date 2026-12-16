@@ -246,6 +246,8 @@ pub fn open() {
     // Where Run opens: in the lower left, above the Start button.
     let seven = kit::seven_glass();
     let framed = seven.is_some();
+    // Under 7 and Vista the list as theirs (no column headers, their list box and selection).
+    form.plain_list = framed;
     let opened = kit::open_framed(FindHost { form: SevenFramed::new(form, seven), held: 0 }, framed, |w, h| match (win31, monitor) {
         (true, Some(m)) => (m.left + (m.right - m.left - w) / 2, m.top + (m.bottom - m.top - h) / 2),
         _ => (monitor_left + scale.len(12), bar_top - h - scale.len(12)),

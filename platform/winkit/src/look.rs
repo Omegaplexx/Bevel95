@@ -51,6 +51,7 @@ pub fn load() -> (Era, Look) {
 fn for_settings(settings: &config::Config, scale: Scale) -> Look {
     bevel_core::luna::set_upscaled(settings.xp_upscaled);
     bevel_core::aero_controls::set_upscaled(settings.seven_upscaled);
+    bevel_core::aero_controls::set_vista_upscaled(settings.vista_upscaled);
     let look = for_look(settings.era, settings.colors, scale);
     if xp_frame(settings.bar_style) { Look { theme: &theme::WINXP_DIALOGS, ..look } } else { look }
 }

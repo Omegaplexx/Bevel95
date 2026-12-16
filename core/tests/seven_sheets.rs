@@ -80,7 +80,7 @@ fn sheet(sheet: Sheet, page: usize, hot: Option<(i32, i32)>) -> Framebuffer {
     p.show_page(page);
     let mut w = PropertiesWindow::new(p, &f);
     w.layout(&f);
-    let glass = |fb: Framebuffer| Glass { glass: fb, at: (100, 100), screen: (1920, 1080), basic: BASIC.with(std::cell::Cell::get), active: true };
+    let glass = |fb: Framebuffer| Glass { glass: fb, at: (100, 100), screen: (1920, 1080), basic: BASIC.with(std::cell::Cell::get), active: true, vista: false };
     w.seven = Some(glass(Framebuffer::new(1, 1, 0)));
     let (width, height) = w.size();
     w.seven = Some(glass(Framebuffer::new(width, height, GLASS)));
@@ -108,7 +108,7 @@ fn write_seven_sheets() {
     // The caption's X held down, and the frame of a window not in front (plain and hot).
     for (name, active, held, hot) in [("close-pressed", true, true, true), ("inactive", false, false, false), ("inactive-hot", false, false, true)] {
         let (w, h) = (354, 413);
-        let g = Glass { glass: Framebuffer::new(w, h, GLASS), at: (100, 100), screen: (1920, 1080), basic: false, active };
+        let g = Glass { glass: Framebuffer::new(w, h, GLASS), at: (100, 100), screen: (1920, 1080), basic: false, active, vista: false };
         let mut fb = Framebuffer::new(w, h, 0xFFF0_F0F0);
         let close = bevel_core::aero_controls::close_button(w, false);
         with_hot(hot.then_some((330, 8)), || bevel_core::aero_controls::frame(&mut fb, &g, "Taskbar and Start Menu Properties", (close, held)));
@@ -311,7 +311,7 @@ fn windows_7s_taskbar_page(glass: Framebuffer) -> Framebuffer {
         }
         // `VM_MODE`: the frame as captured: Basic or not, in front or not, the X hot or not.
         let mode = std::env::var("VM_MODE").unwrap_or_default();
-        let g = Glass { glass, at: (100, 100), screen: (1920, 955), basic: mode.contains("basic"), active: !mode.contains("inactive") };
+        let g = Glass { glass, at: (100, 100), screen: (1920, 955), basic: mode.contains("basic"), active: !mode.contains("inactive"), vista: false };
         let close = aero::close_button(w, g.basic);
         let hot = mode.contains("hot").then_some((close.x + 20, close.y + 10));
         with_hot(hot, || aero::frame(&mut fb, &g, "Taskbar and Start Menu Properties", (close, false)));

@@ -107,7 +107,7 @@ fn cut_seven_shut_down_pictures() {
 }
 
 fn painted(basic: bool) -> Framebuffer {
-    let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF00_0000), at: (0, 0), screen: (1024, 768), basic, active: true };
+    let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF00_0000), at: (0, 0), screen: (1024, 768), basic, active: true, vista: false };
     // (The Reference PC could hibernate: its list held Hibernate; the closed box shows only Shut down.)
     let mut w = ShutDownWindow::new(Choice::ShutDown, glass, true);
     let fonts = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
@@ -144,7 +144,7 @@ fn seven_run_matches_the_owners_pc() {
     let at = (8, 512);
     for (look, shot) in [("basic", Some(basic_capture("dlg-run-clean"))), ("aero", aero_capture("dlg-run"))] {
         let Some(shot) = shot else { continue };
-        let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF00_0000), at: (0, 0), screen: (1024, 768), basic: look == "basic", active: true };
+        let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF00_0000), at: (0, 0), screen: (1024, 768), basic: look == "basic", active: true, vista: false };
         let mut d = Dialog::new_seven_run();
         d.text = "desk.cpl".into();
         d.caret = 8;
@@ -261,7 +261,7 @@ fn seven_taskbar_tab_and_date_and_time_match_the_owners_pc() {
     let keep = std::env::var_os("BEVEL95_KEEP").is_some();
     for basic in [true, false] {
         let look = if basic { "basic" } else { "aero" };
-        let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF00_0000), at: (0, 0), screen: (1024, 768), basic, active: true };
+        let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF00_0000), at: (0, 0), screen: (1024, 768), basic, active: true, vista: false };
         let shot = if basic { Some(basic_capture("dlg-taskbar-properties")) } else { aero_capture("dlg-taskbar-properties") };
         if let Some(shot) = shot {
             let mut w = SevenTaskbarWindow::new(false, true, glass.clone());

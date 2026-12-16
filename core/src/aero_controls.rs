@@ -108,10 +108,34 @@ const H_BASIC_ICON: u8 = 22;
 /// Windows 7's Date and Time clock: its face and its glass (the dialog masters of 2026-12-16).
 pub const H_CLOCK_FACE: u8 = 23;
 pub const H_CLOCK_GLASS: u8 = 24;
+/// Vista's own dialog parts (the dialog masters of 2026-12-16: V-push, V-combo, V-close).
+const H_VISTA_PUSH: u8 = 25;
+const H_VISTA_DROP: u8 = 26;
+const H_VISTA_CLOSE: u8 = 27;
+/// Shut Down Windows' banners (7's and Vista's) and computer picture, Run's picture (7's pictures
+/// serve Vista: the same bytes at 100%, `vista_pc.rs cut_vista_dialog_art`).
+pub const H_SEVEN_BANNER: u8 = 28;
+pub const H_VISTA_BANNER: u8 = 29;
+pub const H_SHUTDOWN_ICON: u8 = 30;
+pub const H_RUN_ICON: u8 = 31;
+/// The editable box's border (Run's box, `7-edit-border`: 7:526 = 7:529 = Vista's 523).
+const H_EDIT_BORDER: u8 = 32;
+/// The list box's border (7:712 = Vista's 661), a list's chosen row (7's 601, Vista's 565: the
+/// pack's list selection, frame 1).
+const H_LIST_BORDER: u8 = 33;
+const H_SEVEN_SELECTED: u8 = 34;
+const H_VISTA_SELECTED: u8 = 35;
+
+/// One of Vista's masters (`vista4/...`).
+macro_rules! hdv {
+    ($key:literal, $w:literal, $h:literal, $states:literal, $m:expr) => {
+        Hd { key: $key, pic: crate::art::pic_exactly::<{ $w * $h * $states * 4 }>($key, Look::Vista), w: $w, h: $h, states: $states, margins: $m }
+    };
+}
 
 /// The masters, by `Row::hd` (and `luna::Part::Seven`).
 #[rustfmt::skip]
-pub const HD: [Hd; 25] = [
+pub const HD: [Hd; 36] = [
     hd!("seven4/aero-push-button", 52, 92, 6, (6, 6, 5, 5)),
     hd!("seven4/aero-check-box", 52, 52, 20, (0, 0, 0, 0)),
     hd!("seven4/aero-radio-button", 52, 52, 8, (0, 0, 0, 0)),
@@ -137,6 +161,17 @@ pub const HD: [Hd; 25] = [
     hd!("seven4/basic/sheet-icon-basic", 64, 64, 1, (0, 0, 0, 0)),
     hd!("seven4/dialogs/7-clock-face", 520, 520, 1, (0, 0, 0, 0)),
     hd!("seven4/dialogs/7-clock-glass", 520, 520, 1, (0, 0, 0, 0)),
+    hdv!("vista4/dialogs/V-push", 88, 92, 6, (4, 4, 4, 4)),
+    hdv!("vista4/dialogs/V-combo", 44, 84, 4, (5, 5, 4, 4)),
+    hdv!("vista4/dialogs/V-close", 100, 60, 8, (2, 2, 7, 7)),
+    hd!("seven4/dialogs/7-banner", 1448, 144, 1, (0, 0, 0, 0)),
+    hdv!("vista4/dialogs/V-banner", 1644, 308, 1, (0, 0, 0, 0)),
+    hd!("seven4/dialogs/7-shutdown-icon", 128, 128, 1, (0, 0, 0, 0)),
+    hd!("seven4/dialogs/7-run-icon", 128, 128, 1, (0, 0, 0, 0)),
+    hd!("seven4/dialogs/7-edit-border", 20, 20, 4, (2, 2, 2, 2)),
+    hd!("seven4/dialogs/7-listbox-border", 12, 12, 4, (1, 1, 1, 1)),
+    hd!("seven4/menu-search-selected-601", 28, 296, 1, (3, 3, 3, 3)),
+    hdv!("vista4/dialogs/V-list-selected", 28, 296, 4, (3, 3, 3, 3)),
 ];
 
 static UPSCALED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -150,6 +185,19 @@ pub fn set_upscaled(upscaled: bool) {
 /// Whether the 7 skin's parts are laid from their masters above size 1 (`seven_drawn = upscaled`).
 pub fn upscaled() -> bool {
     UPSCALED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static VISTA_UPSCALED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// `vista_drawn` as the program read it: whether Vista's dress (`theme::VISTA_DIALOGS`) is laid from
+/// its masters above size 1.
+pub fn set_vista_upscaled(upscaled: bool) {
+    VISTA_UPSCALED.store(upscaled, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether Vista's dress is laid from its masters above size 1 (`vista_drawn = upscaled`).
+pub fn vista_upscaled() -> bool {
+    VISTA_UPSCALED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Notes `row`'s part laid at `r` in `state` (before it is painted: what lies under it is kept) while
@@ -197,8 +245,20 @@ macro_rules! pic {
     };
 }
 
+macro_rules! pic_v {
+    ($name:literal, $w:literal, $h:literal) => {
+        crate::art::pic_exactly::<{ $w * $h * 4 }>($name, Look::Vista)
+    };
+}
+
 pub const PUSH_BUTTON: Row =
     Row { name: "push button", bytes: pic!("seven/aero-push-button", 13, 138), width: 13, states: 6, margins: (6, 6, 5, 5), tile: false, premultiplied: true, hd: H_PUSH };
+/// Vista's push button (Button part 1, picture 515: 22 x 23 a state, margins 4; its states as 7's).
+pub const VISTA_PUSH_BUTTON: Row =
+    Row { name: "push button", bytes: pic_v!("vista/dlg-push-515-pm", 22, 138), width: 22, states: 6, margins: (4, 4, 4, 4), tile: false, premultiplied: true, hd: H_VISTA_PUSH };
+/// Vista's read-only drop-down (Combobox part 5, picture 524: 11 x 21 a state, margins 5, 5, 4, 4).
+pub const VISTA_DROP_LIST: Row =
+    Row { name: "drop-down list", bytes: pic_v!("vista/dlg-combo-524-pm", 11, 84), width: 11, states: 4, margins: (5, 5, 4, 4), tile: false, premultiplied: true, hd: H_VISTA_DROP };
 pub const CHECK_BOX: Row =
     Row { name: "check box", bytes: pic!("seven/aero-check-box", 13, 260), width: 13, states: 20, margins: (0, 0, 0, 0), tile: false, premultiplied: true, hd: H_CHECK };
 pub const RADIO_BUTTON: Row =
@@ -244,6 +304,96 @@ pub const TAB: Row = Row { name: "tab", bytes: pic!("seven/aero-tab-item", 5, 95
 /// Every row of the table.
 pub const TABLE: [Row; 6] = [PUSH_BUTTON, CHECK_BOX, RADIO_BUTTON, GROUP_BOX, DROP_LIST, TAB];
 
+/// The editable box's border (Combobox part 4, 7:526, the same bytes as Vista's 523: 4 states of 5 x
+/// 5, normal, hot, focused, disabled, margins 2), Run's box under 7 and Vista; above size 1 from the
+/// art pack's `7-edit-border` (which is 7-combo-edit-border's picture).
+const EDIT_BORDER: Row = Row {
+    name: "edit border",
+    bytes: pic!("seven/combo-border-526-pm", 5, 20),
+    width: 5,
+    states: 4,
+    margins: (2, 2, 2, 2),
+    tile: false,
+    premultiplied: true,
+    hd: H_EDIT_BORDER,
+};
+
+/// The editable box's border over `r` in `state` (0 normal, 1 hot, 2 focused, 3 disabled).
+pub fn edit_border(fb: &mut Framebuffer, r: Rect, state: i32) {
+    lay(fb, &EDIT_BORDER, state, r);
+}
+
+/// An edit field where the classic looks have their sunken well (`dialog::well`): the editable box's
+/// border, hot under the pointer, white within (the same picture under 7 and Vista). Gives back its
+/// inside, 2 in as the classic well's.
+pub fn field(fb: &mut Framebuffer, r: Rect) -> Rect {
+    edit_border(fb, r, i32::from(is_hot(r)));
+    let inside = r.inset(2, 2, 2, 2);
+    fb.fill(inside, BODY);
+    inside
+}
+
+const LIST_BORDER: Row = Row {
+    name: "list border",
+    bytes: pic!("seven/listbox-border-712-pm", 3, 12),
+    width: 3,
+    states: 4,
+    margins: (1, 1, 1, 1),
+    tile: false,
+    premultiplied: true,
+    hd: H_LIST_BORDER,
+};
+
+/// A list box round `r` (Listbox part 1: Windows 7's 712, Vista's 661 the same bytes), white
+/// within; gives back its inside, 1 in.
+pub fn list_box(fb: &mut Framebuffer, r: Rect) -> Rect {
+    lay(fb, &LIST_BORDER, 0, r);
+    let inside = r.inset(1, 1, 1, 1);
+    fb.fill(inside, BODY);
+    inside
+}
+
+/// Windows 7's chosen row (TopMatch::ListView part 1 state 5, picture 601 = Explorer::ListView's
+/// selected item: the art pack's `7-list-selected` frame 1), margins 3.
+const SEVEN_SELECTED: Row = Row {
+    name: "list selection",
+    bytes: pic!("seven/menu-search-selected-601-pm", 7, 74),
+    width: 7,
+    states: 1,
+    margins: (3, 3, 3, 3),
+    tile: false,
+    premultiplied: true,
+    hd: H_SEVEN_SELECTED,
+};
+/// Vista's (picture 565: Explorer::ListView part 1 state 3, `V-list-selected` frame 1).
+const VISTA_SELECTED: crate::art::Pic = pic_v!("vista/sm-search-selected-565-pm", 7, 74);
+
+/// A list's chosen row over `r` (Quick Search's): Windows 7's or Vista's light blue selection, the
+/// row's text staying black over it.
+pub fn selected_row(fb: &mut Framebuffer, r: Rect) {
+    if !vista() {
+        lay(fb, &SEVEN_SELECTED, 0, r);
+        return;
+    }
+    // The master holds the selection's four frames (hot, selected, selected without focus, hot
+    // selected); 565 is frame 1: noted as that frame of a picture of four alike.
+    let one = straight(crate::luna::icon_of(VISTA_SELECTED, 7));
+    let four = Icon { width: 7, height: one.height * 4, pixels: one.pixels.repeat(4) };
+    if crate::luna_masters::noting() {
+        crate::luna_masters::note_seven(fb, H_VISTA_SELECTED, &four, 4, 1, (3, 3, 3, 3), r, None);
+    }
+    crate::xp::paint_part(fb, &four, 4, 1, (3, 3, 3, 3), r, false);
+}
+
+/// A fixed picture of a window at `at` (Run's and Shut Down Windows' pictures, the banners), noted
+/// for its master `hd` above size 1.
+pub fn picture(fb: &mut Framebuffer, pic: &Icon, hd: u8, at: (i32, i32)) {
+    if crate::luna_masters::noting() {
+        crate::luna_masters::note_seven_icon(fb, hd, pic, at);
+    }
+    fb.draw_icon(pic, at.0, at.1);
+}
+
 /// The push button's room for its focus rectangle (ContentMargins 3).
 pub const FOCUS_INSET: i32 = 3;
 
@@ -280,7 +430,8 @@ pub fn push_button(fb: &mut Framebuffer, font: &Font, r: Rect, label: &str, defa
         s => s as i32,
     };
     // The default button at rest pulses towards its next state (PBS_DEFAULTED_ANIMATING).
-    lay_fading(fb, &PUSH_BUTTON, state, r, (state == 4).then_some(5));
+    let row = if vista() { &VISTA_PUSH_BUTTON } else { &PUSH_BUTTON };
+    lay_fading(fb, row, state, r, (state == 4).then_some(5));
     let w = font.measure_label(label);
     let at = (r.x + (r.w - w) / 2, r.y + (r.h - font.height) / 2);
     font.draw_label(fb, at, label, i32::MAX, if enabled { TEXT } else { BUTTON_DISABLED_TEXT }, keys);
@@ -352,8 +503,12 @@ pub fn group_box(fb: &mut Framebuffer, font: &Font, r: Rect, label: &str, keys: 
 /// theme's 10 x 19 glyph centred in the classic drop button (`button`) puts its arrow. Gives back
 /// where the chosen entry's text goes (the classic well's inside, so every caller's text stays).
 pub fn drop_list(fb: &mut Framebuffer, r: Rect, button: Rect, pressed: bool, enabled: bool) -> Rect {
-    lay(fb, &DROP_LIST, state_of(r, pressed, enabled) as i32, r);
-    let (x, y) = (button.x + (button.w - 10) / 2 + 3, r.y + (r.h - 19) / 2 + 8);
+    let vista = vista();
+    lay(fb, if vista { &VISTA_DROP_LIST } else { &DROP_LIST }, state_of(r, pressed, enabled) as i32, r);
+    // Vista's glyph: its 10 x 19 picture 14 left of the box's right edge (the arrow 2 further in,
+    // measured on Vista's Shut Down Windows); Windows 7's centred in the classic drop button.
+    let x = if vista { r.right() - 12 } else { button.x + (button.w - 10) / 2 + 3 };
+    let y = r.y + (r.h - 19) / 2 + 8;
     for row in 0..4 {
         fb.hline(x + row, y + row, 7 - 2 * row, if enabled { TEXT } else { GLYPH_DISABLED });
     }
@@ -391,13 +546,84 @@ pub struct Glass {
     pub basic: bool,
     /// The window is the one in front (its frame and X lighter, the inactive X's picture, when not).
     pub active: bool,
+    /// Windows Vista Basic's frame and controls (the Vista style, 2026-12-16): Basic's caption and
+    /// sides (Windows 7 Basic's pictures, byte for byte Vista's) two rows lower (`VISTA_TOP`), Vista's
+    /// own close face, push button and drop-down (`dressed`). Always with `basic`.
+    pub vista: bool,
 }
+
+impl Glass {
+    /// The rows above the client: 30 (Windows 7), 28 (Vista Basic).
+    pub const fn top(&self) -> i32 {
+        if self.vista { VISTA_TOP } else { TOP }
+    }
+
+    /// Where a classic picture's client goes in this frame (`OFFSET` for Windows 7's).
+    pub const fn offset(&self) -> (i32, i32) {
+        (BORDER - crate::window::FRAME, self.top() - crate::window::CLIENT_Y)
+    }
+
+    /// The window's size round a classic window of `classic` size.
+    pub const fn outer(&self, classic: (i32, i32)) -> (i32, i32) {
+        let (dx, dy) = self.offset();
+        (classic.0 + 2 * dx, classic.1 + dy + dx)
+    }
+
+    /// The client inside a window `w` x `h`.
+    pub const fn client(&self, w: i32, h: i32) -> Rect {
+        let top = self.top();
+        Rect::new(BORDER, top, w - 2 * BORDER, h - top - BORDER)
+    }
+
+    /// The caption's X in a window `width` wide (`close_button`; Vista's 28 x 15, 38 from the right
+    /// and 10 down: measured on Vista's Run, Date and Time and Taskbar Properties).
+    pub const fn close(&self, width: i32) -> Rect {
+        if self.vista { Rect::new(width - 38, 10, 28, 15) } else { close_button(width, self.basic) }
+    }
+}
+
+thread_local! {
+    /// Vista's controls in place of Windows 7's (`dressed`).
+    static VISTA: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` (a window's painting) with Vista's own controls where they differ from Windows 7's (the
+/// push button, the read-only drop-down, the grey of a box's label) when `vista`, else Windows 7's.
+/// The kit's host dresses every window painted with `theme::VISTA_DIALOGS` so; a window that knows
+/// its glass (`Glass::vista`) dresses itself.
+pub fn dressed<R>(vista: bool, f: impl FnOnce() -> R) -> R {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            VISTA.with(|v| v.set(self.0));
+        }
+    }
+    let _back = Back(VISTA.with(|v| v.replace(vista)));
+    f()
+}
+
+/// Whether Vista's controls are drawn now (`dressed`).
+pub fn vista() -> bool {
+    VISTA.with(std::cell::Cell::get)
+}
+
+/// A grayed box's label and a grayed drop-down's text: Windows 7's 6D6D6D, Vista's 808080 (the two
+/// themes' TEXTCOLOR of their disabled states).
+pub fn disabled_text() -> u32 {
+    if vista() { VISTA_DISABLED_TEXT } else { DISABLED_TEXT }
+}
+
+/// Vista's grey for a grayed box's label and drop-down text.
+pub const VISTA_DISABLED_TEXT: u32 = 0xFF80_8080;
 
 /// The frame's thickness left, right and below, and the rows above the client (frame and
 /// caption), at 96 DPI: Windows 7's Taskbar and Start Menu Properties, measured (414 x 461, its
 /// client 8 in and 30 down).
 pub const BORDER: i32 = 8;
 pub const TOP: i32 = 30;
+/// Vista Basic's rows above the client (Shut Down Windows 427 x 264, its client 8 in and 28 down;
+/// Run 413 x 210 against Windows 7's 413 x 212: `vista-dlg-shutdown`, `vista-dlg-run`).
+pub const VISTA_TOP: i32 = 28;
 
 /// Where the classic picture goes in the window: its client (inside the classic frame of
 /// `window::FRAME` and below its `window::CLIENT_Y` caption rows) stays where Windows 7 puts it.
@@ -458,6 +684,11 @@ const BASIC_CLOSE_GLYPH: Row = Row {
     premultiplied: true,
     hd: H_BASIC_CLOSE_GLYPH,
 };
+
+/// Vista Basic's close face (Window part 18, picture 815: 25 x 15 a state, opaque; its states as 7
+/// Basic's: active normal, hot, pressed, disabled, then the same when the window is not in front).
+const VISTA_CLOSE: Row =
+    Row { name: "Vista close", bytes: pic_v!("vista/dlg-close-815", 25, 120), width: 25, states: 8, margins: (2, 2, 7, 7), tile: false, premultiplied: false, hd: H_VISTA_CLOSE };
 
 /// The caption's title: Segoe UI 9 pt, black on a white glow, where Windows 7 puts it after the
 /// sheet's 16-pixel icon at (8, 7) (measured: ink from x 29, capitals on rows 10 to 18).
@@ -580,32 +811,38 @@ fn paler(p: u32) -> u32 {
 /// the frame's sides and bottom, the title in black, the "?" and the X with their state.
 fn basic_frame(fb: &mut Framebuffer, glass: &Glass, title: &str, title_x: i32, close: Option<(Rect, bool)>) {
     let (w, h) = (fb.width, fb.height);
+    let inside = glass.client(w, h);
     // The round corners show what is behind the window: the glass stands in.
     for y in 0..h {
         for x in 0..w {
-            if !client(w, h).contains(x, y) {
+            if !inside.contains(x, y) {
                 fb.set(x, y, glass.glass.get(x.min(glass.glass.width - 1), y.min(glass.glass.height - 1)));
             }
         }
     }
     // The pictures' second state, and the X's last four, are the window's when it is not in front.
+    // Vista Basic lays the same caption (its 29 rows) into 28 and its sides from there (the art
+    // pack's notes, and Vista's captures).
     let behind = i32::from(!glass.active);
-    lay(fb, &BASIC_CAPTION, behind, Rect::new(0, 0, w, TOP));
-    lay(fb, &BASIC_LEFT, behind, Rect::new(0, TOP, BORDER, h - TOP - BORDER));
-    lay(fb, &BASIC_RIGHT, behind, Rect::new(w - BORDER, TOP, BORDER, h - TOP - BORDER));
+    let top = glass.top();
+    lay(fb, &BASIC_CAPTION, behind, Rect::new(0, 0, w, top));
+    lay(fb, &BASIC_LEFT, behind, Rect::new(0, top, BORDER, h - top - BORDER));
+    lay(fb, &BASIC_RIGHT, behind, Rect::new(w - BORDER, top, BORDER, h - top - BORDER));
     lay(fb, &BASIC_BOTTOM, behind, Rect::new(0, h - BORDER, w, BORDER));
     let font = crate::text::segoe_caption();
     // One pixel right of and four below DWM's, at GDI's whole-pixel advances (measured as for
-    // `close_button`).
+    // `close_button`); Vista's one row higher (its caption two rows shorter: ink on rows 13 to 21
+    // of Shut Down Windows against Windows 7 Basic's 14 to 22, from the same column).
     // Behind, the title is the theme's inactive caption text, 434E54 (the contributor's VM's).
     // (Without an icon: 12 in, as measured on Shut Down Windows.)
     let x = if title_x == TITLE_X { TITLE_X + 1 } else { title_x + 4 };
-    font.draw(fb, x, TITLE_Y + 4, title, if glass.active { TEXT } else { 0xFF43_4E54 });
+    let y = TITLE_Y + 4 - i32::from(glass.vista);
+    font.draw(fb, x, y, title, if glass.active { TEXT } else { 0xFF43_4E54 });
     let Some((r, held)) = close else {
         return;
     };
     let state = if held && is_hot(r) { 2 } else { i32::from(is_hot(r)) } + 4 * behind;
-    lay(fb, &BASIC_CLOSE, state, r);
+    lay(fb, if glass.vista { &VISTA_CLOSE } else { &BASIC_CLOSE }, state, r);
     let gh = BASIC_CLOSE_GLYPH.picture().height / BASIC_CLOSE_GLYPH.states;
     lay(fb, &BASIC_CLOSE_GLYPH, state, Rect::new(r.x + (r.w - BASIC_CLOSE_GLYPH.width) / 2, r.y + (r.h - gh) / 2, BASIC_CLOSE_GLYPH.width, gh));
 }

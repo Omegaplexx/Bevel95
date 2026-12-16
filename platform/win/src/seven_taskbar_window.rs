@@ -84,7 +84,7 @@ pub fn open() {
     let Some((options, peek, color, aero)) = with_app(|app| (app.options, app.seven_peek, app.seven_color, app.aero_glass())) else {
         return;
     };
-    let glass = Glass { glass: Framebuffer::new(1, 1, color.opaque()), at: (0, 0), screen: (1, 1), basic: !aero, active: true };
+    let glass = Glass { glass: Framebuffer::new(1, 1, color.opaque()), at: (0, 0), screen: (1, 1), basic: !aero, active: true, vista: false };
     let form = SevenTaskbarWindow::new(options.auto_hide, peek, glass);
     let place = |_w: i32, h: i32| {
         with_app(|app| {

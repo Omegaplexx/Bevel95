@@ -111,8 +111,9 @@ pub enum Kind {
     /// Windows 7's Start menu (brief 114): entry i is `seven_start::item_at(menu, i)`; the
     /// often-used programs' targets, in the menu's order.
     SevenStart(Vec<String>),
-    /// Vista's power menu (its Start menu's arrow button): entry i is `seven_start::vista_power_at(i)`.
-    VistaPower,
+    /// Vista's power menu (its Start menu's arrow button): entry i is `seven_start::vista_power_at(i,
+    /// hibernate)`, `hibernate` as asked of Windows when the menu opened.
+    VistaPower(bool),
     /// 7's Shut down options (the arrow beside Shut down): entry i is `seven_start::seven_power_at(i,
     /// hibernate)`, `hibernate` as asked of Windows when the menu opened.
     SevenPower(bool),
@@ -1089,7 +1090,8 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
                 // The arrow button: Vista's power menu or 7's Shut down options, each in its own
                 // popup look (`seven_look`).
                 bevel_core::seven_start::Item::PowerMenu if parent.menu.seven.is_some_and(|s| s.vista) => {
-                    Want::Ready(Kind::VistaPower, bevel_core::seven_start::vista_power_menu(), MenuStyle::Popup)
+                    let hibernate = crate::dialogs::can_hibernate();
+                    Want::Ready(Kind::VistaPower(hibernate), bevel_core::seven_start::vista_power_menu(hibernate), MenuStyle::Popup)
                 }
                 bevel_core::seven_start::Item::PowerMenu => {
                     let hibernate = crate::dialogs::can_hibernate();
@@ -1517,7 +1519,7 @@ fn open_child(level: usize, index: usize, highlight_first: bool) {
         // The Start menu's power menus (7's Shut down options, Vista's) open upward from the arrow:
         // their foot one row below the arrow's (the Reference PCs: 7's menu 573..708 over its arrow
         // 688..707, Vista's 394..563 over 541..562).
-        let y = if matches!(kind, Kind::SevenPower(_) | Kind::VistaPower) {
+        let y = if matches!(kind, Kind::SevenPower(_) | Kind::VistaPower(_)) {
             (entry_rect.bottom() + scale.len(1) - scale.len(layout.height)).max(screen.y)
         } else {
             y
@@ -2034,10 +2036,11 @@ fn choose(level: usize, index: usize) {
             },
             None => return,
         },
-        // Vista's power menu: Lock, Switch User and Sleep at once; Restart, Shut Down and Log Off
-        // through their question (`dialogs::vista_power`).
-        Kind::VistaPower => {
-            let Some(choice) = bevel_core::seven_start::vista_power_at(index) else {
+        // Vista's power menu: Lock, Switch User, Sleep and Hibernate at once; Restart, Shut Down and
+        // Log Off through Windows Vista's Shut Down Windows with that choice chosen
+        // (`dialogs::vista_power`).
+        Kind::VistaPower(hibernate) => {
+            let Some(choice) = bevel_core::seven_start::vista_power_at(index, hibernate) else {
                 return;
             };
             close(false);

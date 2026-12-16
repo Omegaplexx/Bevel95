@@ -294,17 +294,19 @@ fn sevens_run_list_opens_and_paints_at_every_size() {
     use bevel_core::dialog::{Dialog, DialogWindow};
     use bevel_core::seven::framed::SevenFramed;
     bevel_core::aero_controls::set_upscaled(true);
-    for basic in [false, true] {
+    // (Vista's Run too since 2026-12-16: the same client in Vista Basic's frame, Vista's dress.)
+    bevel_core::aero_controls::set_vista_upscaled(true);
+    for (basic, vista) in [(false, false), (true, false), (true, true)] {
         for q in [4, 6, 8, 16] {
             let s = Scale::from_quarters(q);
             let look = Look {
-                theme: &bevel_core::theme::WIN7_DIALOGS,
+                theme: if vista { &bevel_core::theme::VISTA_DIALOGS } else { &bevel_core::theme::WIN7_DIALOGS },
                 regular: bevel_core::text::stored("Tahoma", 11, false).unwrap(),
                 bold: bevel_core::text::stored("Tahoma", 11, true).unwrap(),
                 scale: s,
             };
             let history = vec!["\u{4E2D}\u{6587} command".to_string(), "notepad".into(), "C:\\a\\long\\path\\to\\something.exe".into()];
-            let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF40_6080), at: (0, 0), screen: (1920, 1080), basic, active: true };
+            let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF40_6080), at: (0, 0), screen: (1920, 1080), basic, active: true, vista };
             let mut form = SevenFramed::new(DialogWindow::new(Dialog::new_seven_run(), history), Some(glass));
             form.layout(&look.fonts());
             let (w, h) = form.size();
@@ -324,7 +326,7 @@ fn sevens_run_list_opens_and_paints_at_every_size() {
                 let all = Rect::new(0, 0, s.len(b.w), s.len(b.h));
                 let mut shown = false;
                 host.paint(false, clip(all), |_, _, _, _| shown = true);
-                assert!(shown, "basic {basic} {q}/4 step {step}");
+                assert!(shown, "basic {basic} vista {vista} {q}/4 step {step}");
             }
         }
     }

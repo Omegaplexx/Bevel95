@@ -463,7 +463,7 @@ mod tests {
     #[test]
     fn the_window_paints_and_answers() {
         for basic in [false, true] {
-            let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF40_6080), at: (0, 0), screen: (1024, 768), basic, active: true };
+            let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF40_6080), at: (0, 0), screen: (1024, 768), basic, active: true, vista: false };
             let now = m(2026, 11, 25, 15, 2, 41);
             let mut w = SevenDateTime::new(now, "(UTC-08:00) Pacific Time (US & Canada)".into(), dst_note(now, US_BEGINS, US_ENDS, 60), glass);
             let fonts = Fonts { regular: crate::text::tahoma_cleartype(false), bold: crate::text::tahoma_cleartype(true) };

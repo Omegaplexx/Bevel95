@@ -178,14 +178,15 @@ pub enum VistaPower {
     Lock,
     Restart,
     Sleep,
-    /// Only 7's menu offers it, and only where the PC can hibernate (`seven_power_menu`).
+    /// Only where the PC can hibernate (`seven_power_menu`, `vista_power_menu`).
     Hibernate,
     ShutDown,
 }
 
 /// Vista's power menu (the capture `vista-sm-arrow-menu`: Switch User, Log Off, Lock | Restart |
-/// Sleep, Hibernate, Shut Down), without Hibernate, which Bevel95 has no command for.
-const VISTA_POWER: [Option<(VistaPower, &str)>; 8] = [
+/// Sleep, Hibernate, Shut Down). Hibernate only where the PC can hibernate (since 2026-12-16, as
+/// under 7: Vista too left it out where the PC could not).
+const VISTA_POWER: [Option<(VistaPower, &str)>; 9] = [
     Some((VistaPower::SwitchUser, "Switch &User")),
     Some((VistaPower::LogOff, "&Log Off")),
     Some((VistaPower::Lock, "L&ock")),
@@ -193,17 +194,23 @@ const VISTA_POWER: [Option<(VistaPower, &str)>; 8] = [
     Some((VistaPower::Restart, "&Restart")),
     None,
     Some((VistaPower::Sleep, "&Sleep")),
+    Some((VistaPower::Hibernate, "&Hibernate")),
     Some((VistaPower::ShutDown, "Shut &Down")),
 ];
 
-/// The arrow button's menu (a Vista popup menu).
-pub fn vista_power_menu() -> Menu {
-    Menu::new(VISTA_POWER.iter().map(|e| e.map_or_else(MenuEntry::separator, |(_, l)| MenuEntry::item(l, None))).collect())
+/// The entries of Vista's power menu on a PC that can hibernate (`hibernate`) or cannot.
+fn vista_power_entries(hibernate: bool) -> Vec<Option<(VistaPower, &'static str)>> {
+    VISTA_POWER.iter().copied().filter(|e| hibernate || !matches!(e, Some((VistaPower::Hibernate, _)))).collect()
 }
 
-/// What entry `index` of `vista_power_menu` does.
-pub fn vista_power_at(index: usize) -> Option<VistaPower> {
-    VISTA_POWER.get(index).copied().flatten().map(|(p, _)| p)
+/// The arrow button's menu (a Vista popup menu), Hibernate in it where the PC can hibernate.
+pub fn vista_power_menu(hibernate: bool) -> Menu {
+    Menu::new(vista_power_entries(hibernate).iter().map(|e| e.map_or_else(MenuEntry::separator, |(_, l)| MenuEntry::item(l, None))).collect())
+}
+
+/// What entry `index` of `vista_power_menu(hibernate)` does.
+pub fn vista_power_at(index: usize, hibernate: bool) -> Option<VistaPower> {
+    vista_power_entries(hibernate).get(index).copied().flatten().map(|(p, _)| p)
 }
 
 /// Windows 7's Shut down options (the arrow beside Shut down; the capture
@@ -707,8 +714,13 @@ mod tests {
         assert_eq!(seven_power_at(7, false), None);
         assert_eq!(seven_power_at(6, false), Some(VistaPower::Sleep));
         assert_eq!(seven_power_at(3, true), None, "a separator");
-        // Vista's menu is unchanged: no Hibernate.
-        assert!((0..8).all(|i| vista_power_at(i) != Some(VistaPower::Hibernate)));
+        // Vista's: Hibernate between Sleep and Shut Down (the capture), only where the PC can.
+        assert!((0..8).all(|i| vista_power_at(i, false) != Some(VistaPower::Hibernate)));
+        assert_eq!(vista_power_at(7, false), Some(VistaPower::ShutDown));
+        assert_eq!(vista_power_at(7, true), Some(VistaPower::Hibernate));
+        assert_eq!(vista_power_at(8, true), Some(VistaPower::ShutDown));
+        let vista = labels(&vista_power_menu(true));
+        assert_eq!(vista[6..], ["&Sleep", "&Hibernate", "Shut &Down"]);
     }
 
     /// Windows 7's switch: the measured cross-fade (within 0.03 of the film's frames), whole at its

@@ -1,9 +1,8 @@
 //! Windows 7's own "Date and Time" under the 7 style (`bevel_core::seven::date_time`): opened where
 //! Date/Time Properties opens (a double-click on the clock, Adjust date/time); its clock runs with
-//! Bevel95's own clock. "Change date and time..." and "Change time zone..." open Bevel95's Date/Time
-//! Properties on the page that sets them (Bevel95's own clock: the PC's clock and zone are never
-//! changed); what they apply shows here at the next tick. OK and Cancel only close it: nothing on this
-//! tab is set here.
+//! Bevel95's own clock. "Change date and time..." and "Change time zone..." open Windows' own date
+//! and time settings (since 2026-12-16: until then 2000's pages in 7's frame, another look's dress).
+//! OK and Cancel only close it: nothing on this tab is set here.
 
 use bevel_core::aero_controls::Glass;
 use bevel_core::fb::Framebuffer;
@@ -43,8 +42,9 @@ impl Hosted for SevenDateTimeHost {
     fn activate(part: Part) {
         match part {
             Part::Ok | Part::Cancel | Part::Close => close(),
-            Part::ChangeDateTime => crate::datetime_window::open_classic_on(bevel_core::datetime::Page::DateTime),
-            Part::ChangeZone => crate::datetime_window::open_classic_on(bevel_core::datetime::Page::TimeZone),
+            // Windows 7's Date and Time Settings and Time Zone Settings are not built: Windows' own
+            // date and time settings (2026-12-16, the person's rule: never another look's dress).
+            Part::ChangeDateTime | Part::ChangeZone => crate::windows_own::open(bevel_core::dress::DATE_AND_TIME),
             Part::ZoneLink => crate::window_list::launch("https://support.microsoft.com/windows"),
             Part::HelpLink => crate::window_list::launch("https://support.microsoft.com/windows"),
             Part::Tab | Part::Notify | Part::Apply => {}
@@ -92,7 +92,7 @@ pub fn open() {
     };
     let now = bar::clock_now(offset);
     let (name, note) = words(zone, dst, now);
-    let glass = Glass { glass: Framebuffer::new(1, 1, color.opaque()), at: (0, 0), screen: (1, 1), basic: !aero, active: true };
+    let glass = Glass { glass: Framebuffer::new(1, 1, color.opaque()), at: (0, 0), screen: (1, 1), basic: !aero, active: true, vista: false };
     let form = SevenDateTime::new(now, name, note, glass);
     let place = |w: i32, h: i32| {
         with_app(|app| {

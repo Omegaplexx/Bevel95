@@ -3933,6 +3933,44 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         caption: "The same list on a PC that can hibernate: Hibernate after Sleep, before Shut down, as Windows 7 listed it",
         image: seven_shut_down_scene_on(4, false, true, true),
     });
+    // 2026-12-16, the Vista dress: Windows Vista's Shut Down Windows, Run, and Bevel95's own windows in
+    // Vista Basic's frame with Vista's controls, at 1 and at 2 the upscaled way.
+    for (q, label) in [(4, "1"), (8, "2")] {
+        scenes.push(Scene {
+            section,
+            name: format!("vista-shutdown-{label}"),
+            caption: "Windows Vista's Shut Down Windows (measured on the Vista Reference PC), which the Vista style's power button and its arrow's Restart, Shut Down and Log Off open with that choice chosen: Vista's banner (cut from the PC; at 2 from the art pack's master), Windows 7's computer picture (the same pixels on Vista's screen), Vista's read-only list and push buttons, Vista Basic's caption without icon or X",
+            image: shut_down_scene(q, true, true, false, false),
+        });
+        for (window, caption) in [
+            ("run", "Windows Vista's Run under the Vista style: the same client as Windows 7's (Vista's capture: two rows higher in Vista Basic's two-row-shorter caption), Vista's push buttons, Vista Basic's frame and close face"),
+            ("about", "About Bevel95 under the Vista style: Vista Basic's frame, Vista's colours and controls"),
+            ("welcome", "The welcome under the Vista style: Vista Basic's frame, Vista's colours and controls"),
+            ("quick-search", "Quick Search with \"p\" typed under the Vista style: Vista Basic's frame, Vista's colours and controls; the field Vista's editable box, the list Vista's list box without column headers, the chosen row Vista's light blue"),
+            ("notify-icons", "Bevel95's Notification Icons (Bevel95 Settings > Taskbar > Customize...) under the Vista style: Vista Basic's frame and Vista's controls (until 2026-12-16 XP's Customize Notifications)"),
+            ("size-question", "The bar's Size question (a size between whole numbers drawn exactly) under the Vista style: Vista Basic's frame and Vista's push buttons"),
+        ] {
+            scenes.push(Scene { section, name: format!("vista-{window}-{label}"), caption, image: framed_scene(window, q, true, true) });
+        }
+        for (window, caption) in [
+            ("notify-icons", "Bevel95's Notification Icons under the 7 style (Basic): Windows 7 Basic's frame and the 7 controls (until 2026-12-16 the 2000 look)"),
+            ("size-question", "The bar's Size question under the 7 style (Basic): Windows 7 Basic's frame and the 7 push buttons (until 2026-12-16 the 2000 look)"),
+        ] {
+            scenes.push(Scene { section, name: format!("win7-{window}-basic-{label}"), caption, image: framed_scene(window, q, true, false) });
+        }
+        scenes.push(Scene {
+            section,
+            name: format!("vista-settings-theme-{label}"),
+            caption: "Bevel95 Settings' Theme page under the Vista style: Vista Basic's frame without icon, Vista's push buttons and drop-down lists, Windows 7's tabs, boxes and group boxes (Vista's own pictures are the same bytes)",
+            image: sheet_scene(q, properties::Sheet::Bevel95, 1, true, true, None),
+        });
+    }
+    scenes.push(Scene {
+        section,
+        name: "vista-shutdown-open-1".into(),
+        caption: "Vista's Shut Down Windows with its list open on a PC that can hibernate: Switch User, Log off, Restart, Sleep, Hibernate, Shut Down (Vista's words and capitals)",
+        image: shut_down_scene(4, true, true, true, true),
+    });
     // 2026-12-16: Windows 7's own Taskbar and Start Menu Properties (its Taskbar tab) and Date and Time,
     // Aero and Basic, at 1 and at 2 the upscaled way.
     for (basic, look) in [(false, "aero"), (true, "basic")] {
@@ -3957,7 +3995,7 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
 /// Windows 7's own Taskbar tab as the Reference PC showed it (Auto-hide off, Aero Peek on).
 fn seven_taskbar_window(basic: bool) -> bevel_core::seven::taskbar_props::SevenTaskbarWindow {
     use bevel_core::aero_controls::Glass;
-    let glass = Glass { glass: Framebuffer::new(1, 1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic, active: true };
+    let glass = Glass { glass: Framebuffer::new(1, 1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic, active: true, vista: false };
     bevel_core::seven::taskbar_props::SevenTaskbarWindow::new(false, true, glass)
 }
 
@@ -3965,7 +4003,7 @@ fn seven_taskbar_window(basic: bool) -> bevel_core::seven::taskbar_props::SevenT
 fn seven_date_time_window(basic: bool) -> bevel_core::seven::date_time::SevenDateTime {
     use bevel_core::aero_controls::Glass;
     use bevel_core::seven::date_time::{Rule, SevenDateTime, dst_note};
-    let glass = Glass { glass: Framebuffer::new(1, 1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic, active: true };
+    let glass = Glass { glass: Framebuffer::new(1, 1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic, active: true, vista: false };
     let now = bevel_core::datetime::Moment { year: 2026, month: 11, day: 25, hour: 15, minute: 2, second: 41 };
     let begins = Rule { month: 3, week: 2, weekday: 0, hour: 2, minute: 0 };
     let ends = Rule { month: 11, week: 1, weekday: 0, hour: 2, minute: 0 };
@@ -3993,18 +4031,26 @@ fn seven_form_scene<F: bevel_core::kit::Form>(mut w: F, quarters: i32) -> Frameb
 /// (`seven::framed::SevenFramed`, theme `WIN7_DIALOGS`, the 7 look's letters) at Bevel95's size
 /// `quarters` (the upscaled way above 1), Aero's or Basic's frame over one glass colour.
 fn seven_framed_scene(which: &str, quarters: i32, basic: bool) -> Framebuffer {
+    framed_scene(which, quarters, basic, false)
+}
+
+/// The same in Windows 7's (`vista` false) or Windows Vista Basic's frame and dress (`VISTA_DIALOGS`).
+fn framed_scene(which: &str, quarters: i32, basic: bool, vista: bool) -> Framebuffer {
     use bevel_core::aero_controls::Glass;
     use bevel_core::kit::Form;
     use bevel_core::seven::framed::SevenFramed;
     let f = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
-    let theme = &bevel_core::theme::WIN7_DIALOGS;
-    let glass = || Some(Glass { glass: Framebuffer::new(1, 1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic, active: true });
+    let theme = if vista { &bevel_core::theme::VISTA_DIALOGS } else { &bevel_core::theme::WIN7_DIALOGS };
+    let glass = || Some(Glass { glass: Framebuffer::new(1, 1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic: basic || vista, active: true, vista });
     fn drawn<F: Form>(mut w: SevenFramed<F>, quarters: i32, f: &Fonts, theme: &Theme) -> Framebuffer {
         w.layout(f);
         let (width, height) = w.size();
         let mut one = Framebuffer::new(width, height, 0xFF00_0000);
         bevel_core::aero_controls::set_upscaled(true);
-        let ((), ops) = bevel_core::luna::parts(true, || w.paint(&mut one, theme, f));
+        bevel_core::aero_controls::set_vista_upscaled(true);
+        // (the host dresses a window of Vista's theme: `kit/paint.rs`)
+        let vista = bevel_core::theme::is_vista_dress(theme);
+        let ((), ops) = bevel_core::luna::parts(true, || bevel_core::aero_controls::dressed(vista, || w.paint(&mut one, theme, f)));
         if quarters == 4 {
             return one;
         }
@@ -4023,8 +4069,29 @@ fn seven_framed_scene(which: &str, quarters: i32, basic: bool) -> Framebuffer {
         "quick-search" => {
             use bevel_core::find::{self, FindWindow};
             let mut window = FindWindow::new(Era::Win2000, find::programs(&sample_programs()), true);
+            // (the host's: under 7 and Vista the list as theirs)
+            window.plain_list = true;
             window.typed('p');
             drawn(SevenFramed::new(window, glass()), quarters, &f, theme)
+        }
+        "notify-icons" => {
+            use bevel_core::kit::{Key, Mods};
+            use bevel_core::notify_icons::{NotifyIconsWindow, Row};
+            let row = |art: &[&str; 16], name: &str, running: bool| Row { picture: Some(icon(art, 1)), name: name.to_string(), running };
+            let rows = vec![
+                (row(&MAIL, "Mail Checker", true), false),
+                (row(&COMPUTER, "Disk Monitor", true), true),
+                (row(&DOCUMENT, "Note Taker", true), true),
+                (row(&FOLDER, "Folder Sync", false), false),
+            ];
+            // (7's words under 7; Vista keeps XP's rule for hiding, so the classic words)
+            let mut window = NotifyIconsWindow::new(Era::Win2000, !vista, rows, true);
+            window.key(Key::Down, Mods::default());
+            drawn(SevenFramed::new(window, glass()), quarters, &f, theme)
+        }
+        "size-question" => {
+            let w = bevel_core::delete_confirm::ConfirmWindow::new(Era::Win2000, bevel_core::delete_confirm::Question::KeepSize, false);
+            drawn(SevenFramed::new(w, glass()), quarters, &f, theme)
         }
         _ => {
             let shown = bevel_core::datetime::Moment { year: 2026, month: 12, day: 16, hour: 10, minute: 9, second: 30 };
@@ -4042,12 +4109,17 @@ fn seven_shut_down_scene(quarters: i32, basic: bool, open: bool) -> Framebuffer 
 
 /// The same on a PC that can hibernate (`hibernate`: Hibernate in the list) or cannot.
 fn seven_shut_down_scene_on(quarters: i32, basic: bool, open: bool, hibernate: bool) -> Framebuffer {
+    shut_down_scene(quarters, basic, false, open, hibernate)
+}
+
+/// Windows 7's (`vista` false) or Windows Vista's Shut Down Windows (the same form, Vista's layout).
+fn shut_down_scene(quarters: i32, basic: bool, vista: bool, open: bool, hibernate: bool) -> Framebuffer {
     use bevel_core::aero_controls::Glass;
     use bevel_core::kit::Form;
     use bevel_core::seven::shut_down::{Choice, Part, ShutDownWindow};
     let scale = Scale::from_quarters(quarters);
     let f = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
-    let glass = Glass { glass: Framebuffer::new(1, 1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic, active: true };
+    let glass = Glass { glass: Framebuffer::new(1, 1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic: basic || vista, active: true, vista };
     let mut w = ShutDownWindow::new(Choice::ShutDown, glass, hibernate);
     w.layout(&f);
     w.show_keys();
@@ -4057,7 +4129,9 @@ fn seven_shut_down_scene_on(quarters: i32, basic: bool, open: bool, hibernate: b
     let (width, height) = w.size();
     let mut one = Framebuffer::new(width, height, 0xFF00_0000);
     bevel_core::aero_controls::set_upscaled(true);
-    let ((), ops) = bevel_core::luna::parts(true, || w.paint(&mut one, &bevel_core::theme::WIN7_DIALOGS, &f));
+    bevel_core::aero_controls::set_vista_upscaled(true);
+    let theme = if vista { &bevel_core::theme::VISTA_DIALOGS } else { &bevel_core::theme::WIN7_DIALOGS };
+    let ((), ops) = bevel_core::luna::parts(true, || w.paint(&mut one, theme, &f));
     if quarters == 4 {
         return one;
     }
@@ -4070,22 +4144,31 @@ fn seven_shut_down_scene_on(quarters: i32, basic: bool, open: bool, hibernate: b
 /// glass colour) at Bevel95's size `quarters` drawn the upscaled way, as the kit's host does: the 1x
 /// window painted while its parts are noted, enlarged, the parts laid again from their masters.
 fn seven_hd_sheet_scene(quarters: i32, sheet: properties::Sheet, page: usize, basic: bool, hot: Option<(i32, i32)>) -> Framebuffer {
+    sheet_scene(quarters, sheet, page, basic, false, hot)
+}
+
+/// The same under the 7 style (`vista` false) or the Vista style (Vista Basic's frame and dress).
+fn sheet_scene(quarters: i32, sheet: properties::Sheet, page: usize, basic: bool, vista: bool, hot: Option<(i32, i32)>) -> Framebuffer {
     use bevel_core::aero_controls::Glass;
     use bevel_core::kit::Form;
+    use bevel_core::theme::BarStyle;
     let scale = Scale::from_quarters(quarters);
     let f = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
-    let values = properties::Values { bar_style: bevel_core::theme::BarStyle::Seven, seven_aero: !basic, ..settings_values(&WIN2000, Era::Win2000) };
+    let style = if vista { BarStyle::Vista } else { BarStyle::Seven };
+    let values = properties::Values { bar_style: style, seven_aero: !basic, ..settings_values(&WIN2000, Era::Win2000) };
     let mut p = properties::Properties::new(sheet, Era::Win2000, values);
     p.show_page(page);
     let mut w = properties::PropertiesWindow::new(p, &f);
     w.layout(&f);
-    let glass = |fb: Framebuffer| Glass { glass: fb, at: (100, 100), screen: (1920, 1080), basic, active: true };
+    let glass = |fb: Framebuffer| Glass { glass: fb, at: (100, 100), screen: (1920, 1080), basic: basic || vista, active: true, vista };
     w.seven = Some(glass(Framebuffer::new(1, 1, 0)));
     let (width, height) = w.size();
     w.seven = Some(glass(Framebuffer::new(width, height, rgb(0x6F8DB4))));
     let mut one = Framebuffer::new(width, height, 0xFF00_0000);
     bevel_core::aero_controls::set_upscaled(true);
-    let ((), ops) = bevel_core::luna::parts(true, || bevel_core::luna_controls::with_hot(hot, || w.paint(&mut one, &bevel_core::theme::WIN7_DIALOGS, &f)));
+    bevel_core::aero_controls::set_vista_upscaled(true);
+    let theme = if vista { &bevel_core::theme::VISTA_DIALOGS } else { &bevel_core::theme::WIN7_DIALOGS };
+    let ((), ops) = bevel_core::luna::parts(true, || bevel_core::luna_controls::with_hot(hot, || w.paint(&mut one, theme, &f)));
     let mut big = scale.enlarge(&one);
     bevel_core::luna::lay_masters_of(&mut big, &one, &ops, scale, false);
     big
@@ -4102,7 +4185,7 @@ fn the_seven_skin_is_noted_without_changing_its_painting() {
     let mut w = properties::PropertiesWindow::new(properties::Properties::new(properties::Sheet::Taskbar, Era::Win2000, values), &f);
     w.layout(&f);
     let (width, height) = w.size();
-    w.seven = Some(Glass { glass: Framebuffer::new(width, height, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic: false, active: true });
+    w.seven = Some(Glass { glass: Framebuffer::new(width, height, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic: false, active: true, vista: false });
     let mut plain = Framebuffer::new(width, height, 0xFF00_0000);
     w.paint(&mut plain, &bevel_core::theme::WIN7_DIALOGS, &f);
     let mut noted = Framebuffer::new(width, height, 0xFF00_0000);

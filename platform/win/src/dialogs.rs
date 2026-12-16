@@ -97,8 +97,10 @@ fn open_choosing(kind: DialogKind, choice: Option<ShutDownChoice>) {
         return;
     };
     // Under the 7 style (2026-12-16) Shut Down and Log Off are Windows 7's Shut Down Windows, with
-    // that choice chosen: 2000's windows are never shown there.
-    if style == bevel_core::theme::BarStyle::Seven && kind != DialogKind::Run {
+    // that choice chosen; under the Vista style Windows Vista's (`seven_shut_down::open` takes the
+    // look from the style): 2000's windows are never shown there (`bevel_core::dress`).
+    let seven_like = matches!(style, bevel_core::theme::BarStyle::Seven | bevel_core::theme::BarStyle::Vista);
+    if seven_like && kind != DialogKind::Run {
         use bevel_core::seven::shut_down::Choice;
         let seven = match (kind, choice) {
             (DialogKind::LogOff, _) | (_, Some(ShutDownChoice::LogOff)) => Choice::LogOff,
@@ -122,11 +124,13 @@ fn open_choosing(kind: DialogKind, choice: Option<ShutDownChoice>) {
         DIM.with(|d| *d.borrow_mut() = Some(dim));
     }
     let history = if kind == DialogKind::Run { history() } else { Vec::new() };
-    let seven_run = style == bevel_core::theme::BarStyle::Seven && kind == DialogKind::Run;
+    let seven_run = seven_like && kind == DialogKind::Run;
     let mut dialog = if xp {
         Dialog::new_xp(kind)
     } else if seven_run {
-        // Windows 7's own Run (its layout, picture and letters) in Windows 7's frame.
+        // Windows 7's own Run (its layout, picture and letters) in Windows 7's frame; under Vista the
+        // same client in Vista Basic's frame with Vista's buttons (Vista's Run, measured: the same
+        // places two rows higher, its box and pictures Windows 7's bytes).
         Dialog::new_seven_run()
     } else {
         Dialog::new(kind, era)
@@ -357,19 +361,20 @@ fn activate(part: Part) {
 }
 /// Carries out an entry of the Vista style's power menu (its Start menu's arrow button). Lock and
 /// Switch User both lock the session at once (today's Windows signs another account in from its lock
-/// screen); Sleep is Stand by, at once. Restart and Shut Down open the Shut Down window with that
-/// choice chosen, and Log Off the look's Log Off question, as Bevel95's other looks ask (2026-12-09:
-/// never a restart, a shut down or a log off from one click; Vista itself did them at once).
+/// screen); Sleep is Stand by and Hibernate hibernates, at once (the session is kept). Restart, Shut
+/// Down and Log Off open Windows Vista's Shut Down Windows with that choice chosen (since 2026-12-16;
+/// until then 2000's windows; never a restart, a shut down or a log off from one click, the decision
+/// of 2026-12-09: Vista itself did them at once).
 pub fn vista_power(choice: bevel_core::seven_start::VistaPower) {
+    use bevel_core::seven::shut_down::Choice;
     use bevel_core::seven_start::VistaPower;
     match choice {
         VistaPower::SwitchUser | VistaPower::Lock => shut_down(ShutDownChoice::SwitchUser),
         VistaPower::Sleep => shut_down(ShutDownChoice::StandBy),
-        // (Vista's menu here never offers it: `seven_start::vista_power_at`.)
         VistaPower::Hibernate => hibernate(),
-        VistaPower::LogOff => open(DialogKind::LogOff),
-        VistaPower::Restart => open_choosing(DialogKind::ShutDown, Some(ShutDownChoice::Restart)),
-        VistaPower::ShutDown => open_choosing(DialogKind::ShutDown, Some(ShutDownChoice::ShutDown)),
+        VistaPower::LogOff => crate::seven_shut_down::open(Choice::LogOff),
+        VistaPower::Restart => crate::seven_shut_down::open(Choice::Restart),
+        VistaPower::ShutDown => crate::seven_shut_down::open(Choice::ShutDown),
     }
 }
 

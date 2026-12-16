@@ -99,6 +99,7 @@ mod watcher;
 mod welcome_window;
 mod win31;
 mod window_list;
+mod windows_own;
 mod zones;
 
 // The Windows side every Bevel95 program shares (fonts from GDI, the log, small helpers) lives
