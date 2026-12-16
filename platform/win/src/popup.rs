@@ -34,7 +34,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT,
-    VK_BACK, VK_SHIFT, VK_UP,
+    VK_BACK, VK_DELETE, VK_END, VK_HOME, VK_SHIFT, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow, IsWindow, KillTimer, MA_NOACTIVATE,
@@ -61,6 +61,10 @@ const HOVER_TIMER: usize = 1;
 const SCROLL_TIMER: usize = 2;
 /// 7's Start menu cross-fades between the programs and All Programs (`Popup::fade`).
 const FADE_TIMER: usize = 3;
+/// 7's Start menu's search box: its caret blinks at Windows' rate (2026-12-16). The timer is the
+/// open 7 Start menu's window's only: set as it opens, gone with the window, and it stops itself
+/// at a tick that finds its window no longer the open 7 Start menu (`caret_tick`).
+const CARET_TIMER: usize = 4;
 /// A layered menu (XP's and 7's Start menus, brief 125) presents its picture again: posted to the
 /// menu's own window by `repaint` (Windows sends a layered window no WM_PAINT), so the picture
 /// shows the menu as it stands once the change being handled is complete. Private to the menu
@@ -910,12 +914,21 @@ fn show_root(bar: HWND, kind: Kind, menu: Menu, style: MenuStyle, (layout, rect)
     };
     let start = matches!(kind, Kind::Start | Kind::XpStart(..) | Kind::SevenStart(..) | Kind::QuickList(_));
     let mut menu = menu;
+    // 7's Start menu (2026-12-16): its search box has the keyboard as it opens, the caret showing at
+    // its start and blinking while the menu is open (Windows 7).
+    let blinks = matches!(kind, Kind::SevenStart(..)) && bevel_core::seven_start::caret_blinks(&menu);
+    if blinks {
+        bevel_core::seven_start::set_caret(&mut menu, 0);
+    }
     let scale = with_app(|app| finals_scale(app, style)).unwrap_or_default();
     let finals = start_finals(&kind, &mut menu, &layout, scale);
     let aero = menu_colors().and_then(|c| seven_glass(bar, hwnd, &menu, rect, c)).map(|(a, _)| a);
     let first_frame = FirstFrame { input, ..Default::default() };
     let popup = Popup { hwnd, kind, menu, style, layout, rect, parent_entry: None, previous, tracking: false, finals, layered, coverage: Vec::new(), pending: false, first_frame, aero, fade: None };
     with_app(|app| app.menus.push(popup));
+    if blinks {
+        arm_caret(hwnd);
+    }
     if layered {
         // A layered window shows nothing until it is given its picture.
         present(hwnd);
@@ -1987,7 +2000,7 @@ fn choose(level: usize, index: usize) {
                 return;
             }
             // The search (2026-12-10): a result, a header or "See more results"; a click in the
-            // box only puts the caret there (Windows 7), so nothing happens.
+            // box keeps the menu open: its press put the caret there (`seven_box_press`).
             Some(bevel_core::seven_start::Item::Result(i)) => {
                 seven_search_choose(level, i);
                 return;
@@ -2506,9 +2519,6 @@ fn vista_column_key(vk: u16, hover: Option<usize>) -> Option<usize> {
 
 // ---- Windows 7's Start menu search (`bevel_core::seven::search`, measured 2026-12-10) ----
 
-/// The longest text the 7 Start menu's box takes (PROVISIONAL: MAX_PATH's characters).
-const SEARCH_MOST_CHARS: usize = 259;
-
 /// Whether `level` is the open 7 Start menu (the root).
 fn seven_root(level: usize) -> bool {
     level == 0 && with_app(|app| app.menus.first().is_some_and(|p| matches!(p.kind, Kind::SevenStart(..)) && !p.menu.seven.is_some_and(|s| s.vista))).unwrap_or(false)
@@ -2519,19 +2529,125 @@ fn seven_search_text(level: usize) -> Option<String> {
     with_app(|app| app.menus.get(level)?.menu.seven_search.as_ref().map(|s| s.text.clone())).flatten()
 }
 
-/// A character typed while the 7 Start menu is open goes into its search box (Windows 7: whatever
-/// has the keys in the menu). False when no 7 Start menu has the keys.
+/// A character typed while the 7 Start menu is open goes into its search box at the caret (Windows
+/// 7: the box has the keyboard however the menu is used; no character past
+/// `search::MOST_CHARS`). False when no 7 Start menu has the keys.
 fn seven_search_char(ch: char) -> bool {
     let Some(level) = deepest().filter(|&l| seven_root(l)) else {
         return false;
     };
-    let mut text = seven_search_text(level).unwrap_or_default();
-    // A search's text no longer than a path (the box shows its end).
-    if text.chars().count() < SEARCH_MOST_CHARS {
-        text.push(ch);
-        seven_search_set(level, text);
-    }
+    seven_search_edit(level, bevel_core::seven::search::Edit::Type(ch));
     true
+}
+
+/// A key's change to the 7 Start menu's search box at `level` (`search::edit`): the text changes (the
+/// search follows) or only the caret moves; either way the caret shows afresh where it now stands.
+fn seven_search_edit(level: usize, e: bevel_core::seven::search::Edit) {
+    let Some((text, at)) = with_app(|app| {
+        let menu = &app.menus.get(level)?.menu;
+        Some((bevel_core::seven_start::box_text(menu).to_string(), menu.seven_caret.at))
+    })
+    .flatten() else {
+        return;
+    };
+    let (new, at) = bevel_core::seven::search::edit(&text, at, e);
+    if new != text {
+        seven_search_set(level, new);
+    }
+    caret_to(level, at);
+}
+
+/// The caret of the 7 Start menu at `level` goes to character `at` and shows afresh (its blink
+/// starting over, as an edit box's does after a click or a key).
+fn caret_to(level: usize, at: usize) {
+    let hwnd = with_app(|app| {
+        let popup = app.menus.get_mut(level).filter(|p| matches!(p.kind, Kind::SevenStart(..)))?;
+        bevel_core::seven_start::set_caret(&mut popup.menu, at);
+        bevel_core::seven_start::caret_blinks(&popup.menu).then_some(popup.hwnd)
+    })
+    .flatten();
+    if let Some(hwnd) = hwnd {
+        arm_caret(hwnd);
+        repaint(hwnd);
+    }
+}
+
+/// The caret's blink starts (again) on the 7 Start menu's window `hwnd`: Windows' caret blink time,
+/// none when Windows' caret does not blink (the caret then stays shown).
+fn arm_caret(hwnd: HWND) {
+    // SAFETY: a plain query; a timer on our own window (set again: its count starts over).
+    unsafe {
+        let blink = windows_sys::Win32::UI::WindowsAndMessaging::GetCaretBlinkTime();
+        if blink != 0 && blink != u32::MAX {
+            SetTimer(hwnd, CARET_TIMER, blink, None);
+        } else {
+            KillTimer(hwnd, CARET_TIMER);
+        }
+    }
+}
+
+/// Whether the caret timer of window `hwnd` still has work: its window is the open root menu
+/// (`root`: the first open menu's window and menu) and that menu's caret blinks. Else the timer goes.
+fn caret_keeps_blinking(root: Option<(HWND, &Menu)>, hwnd: HWND) -> bool {
+    root.is_some_and(|(h, menu)| h == hwnd && bevel_core::seven_start::caret_blinks(menu))
+}
+
+/// The caret timer's tick: the caret shows or hides, or, its window no longer the open 7 Start menu
+/// (closed, vanished at a click, or never one), the timer stops.
+fn caret_tick(hwnd: HWND) {
+    let blinked = with_app(|app| {
+        let root = app.menus.first().map(|p| (p.hwnd, &p.menu));
+        if !caret_keeps_blinking(root, hwnd) {
+            return false;
+        }
+        bevel_core::seven_start::blink(&mut app.menus[0].menu);
+        true
+    })
+    .unwrap_or(false);
+    if blinked {
+        repaint(hwnd);
+    } else {
+        // SAFETY: our own window's timer.
+        unsafe { KillTimer(hwnd, CARET_TIMER) };
+    }
+}
+
+/// A press of the left button in the 7 Start menu's search box (Windows 7: the box keeps the
+/// keyboard and the menu stays open): the caret goes to the nearer edge of the character pressed on
+/// as the line is drawn in the window (an empty box: its start), and shows. True if it was there.
+fn seven_box_press(hwnd: HWND, x: i32, y: i32) -> bool {
+    let at = with_app(|app| {
+        let level = app.menus.iter().position(|p| p.hwnd == hwnd).filter(|&l| l == 0)?;
+        let popup = &app.menus[level];
+        if !matches!(popup.kind, Kind::SevenStart(..)) {
+            return None;
+        }
+        let (s, l) = (popup_scale(app, popup.style), &popup.layout);
+        if !bevel_core::seven_start::on_search_box(&popup.menu, s.old_in(x, l.width), s.old_in(y, l.height)) {
+            return None;
+        }
+        let sharp = seven_sharp(app, popup.style).then_some(if app.seven_smooth_letters { bevel_core::seven4::bar::Letters::Smooth } else { bevel_core::seven4::bar::Letters::Original });
+        Some((level, bevel_core::seven_start::caret_at(&popup.menu, x, s, sharp)))
+    })
+    .flatten();
+    let Some((level, at)) = at else {
+        return false;
+    };
+    close_from(level + 1);
+    caret_to(level, at);
+    true
+}
+
+/// Whether the pointer at (x, y) of the menu window `hwnd` is over the 7 Start menu's search box
+/// (its pointer is the text pointer, the I-beam, as over any edit box).
+fn on_seven_box(hwnd: HWND, x: i32, y: i32) -> bool {
+    with_app(|app| {
+        let popup = app.menus.iter().find(|p| p.hwnd == hwnd).filter(|p| matches!(p.kind, Kind::SevenStart(..)))?;
+        let (s, l) = (popup_scale(app, popup.style), &popup.layout);
+        Some(bevel_core::seven_start::on_search_box(&popup.menu, s.old_in(x, l.width), s.old_in(y, l.height)))
+    })
+    .flatten()
+    .unwrap_or(false)
 }
 
 /// The search's text becomes `text`. The first character makes the menu search (the whole menu
@@ -2615,31 +2731,42 @@ fn seven_search_files(hwnd: HWND, asked: u64) {
     });
 }
 
-/// The keys while the 7 Start menu searches (Windows 7 on the VM): Backspace takes a character
-/// back (the last one: the menu is itself again), Esc clears the text (a second Esc closes the
-/// menu, as ever), Up and Down go through the headers, results and "See more results" and back to
-/// the box, Enter opens the one chosen (else the first result), Left and Right stay in the box.
-/// True if the key was the search's.
+/// The keys while the 7 Start menu searches (Windows 7 on the VM): Backspace takes the character
+/// before the caret, Delete the one after it (the last one gone: the menu is itself again), Left,
+/// Right, Home and End move the caret in the box (2026-12-16), Esc clears the text (a second Esc,
+/// the box empty, closes the menu as ever: `search::escape`), Up and Down go through the headers,
+/// results and "See more results" and back to the box, Enter opens the one chosen (else the first
+/// result). At rest Backspace does nothing. True if the key was the search's.
 fn seven_search_key(level: usize, vk: u16) -> bool {
-    use bevel_core::seven::search;
+    use bevel_core::seven::search::{self, Edit, Escape};
     if !seven_root(level) {
         return false;
     }
     let Some(text) = seven_search_text(level) else {
         return vk == VK_BACK;
     };
+    // (the part chosen, if it is one of the results: the pointer over the box chooses the box's
+    // own entry, which is none of them)
+    let result = |menu: &Menu, l: &search::Layout| menu.hover.filter(|&h| h < l.spots.len());
     match vk {
-        VK_BACK => {
-            let mut text = text;
-            text.pop();
-            seven_search_set(level, text);
-        }
-        VK_ESCAPE => seven_search_set(level, String::new()),
+        VK_BACK => seven_search_edit(level, Edit::Back),
+        VK_DELETE => seven_search_edit(level, Edit::Delete),
+        VK_LEFT => seven_search_edit(level, Edit::Left),
+        VK_RIGHT => seven_search_edit(level, Edit::Right),
+        VK_HOME => seven_search_edit(level, Edit::Home),
+        VK_END => seven_search_edit(level, Edit::End),
+        VK_ESCAPE => match search::escape(&text) {
+            Escape::Clear => {
+                seven_search_set(level, String::new());
+                caret_to(level, 0);
+            }
+            Escape::Close => return false,
+        },
         VK_UP | VK_DOWN => {
             show_keys();
             seven_change(level, |menu| {
                 if let Some(l) = bevel_core::seven_start::search_layout(menu) {
-                    menu.hover = search::step(&l, menu.hover, vk == VK_DOWN);
+                    menu.hover = search::step(&l, result(menu, &l), vk == VK_DOWN);
                 }
                 if let Some(s) = menu.seven_search.as_mut() {
                     s.pointer = false;
@@ -2650,14 +2777,13 @@ fn seven_search_key(level: usize, vk: u16) -> bool {
             let at = with_app(|app| {
                 let menu = &app.menus.get(level)?.menu;
                 let l = bevel_core::seven_start::search_layout(menu)?;
-                menu.hover.or_else(|| search::first(&l)).or(l.spots.len().checked_sub(1))
+                result(menu, &l).or_else(|| search::first(&l)).or(l.spots.len().checked_sub(1))
             })
             .flatten();
             if let Some(i) = at {
                 seven_search_choose(level, i);
             }
         }
-        VK_LEFT | VK_RIGHT => {}
         _ => return false,
     }
     true
@@ -3368,8 +3494,12 @@ pub unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
             let on = unsafe {
                 windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut at) != 0
                     && windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut at) != 0
-            } && on_account_picture(hwnd, at.x, at.y);
-            if on && bevel_winkit::pointer::show(bevel_core::kit::Pointer::Hand) {
+            };
+            if on && on_account_picture(hwnd, at.x, at.y) && bevel_winkit::pointer::show(bevel_core::kit::Pointer::Hand) {
+                return 1;
+            }
+            // 7's search box: the text pointer (the I-beam), as over any edit box (2026-12-16).
+            if on && on_seven_box(hwnd, at.x, at.y) && bevel_winkit::pointer::show(bevel_core::kit::Pointer::Text) {
                 return 1;
             }
         }
@@ -3383,10 +3513,13 @@ pub unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
             mouse_move(hwnd, x, y);
             return 0;
         }
-        // Windows 7's All Programs (brief 120): its scroll bar and the wheel.
+        // Windows 7's search box (2026-12-16: a press places the caret); All Programs (brief 120):
+        // its scroll bar and the wheel.
         WM_LBUTTONDOWN => {
             let (x, y) = point(lparam);
-            seven_scroll_press(hwnd, x, y);
+            if !seven_box_press(hwnd, x, y) {
+                seven_scroll_press(hwnd, x, y);
+            }
             return 0;
         }
         WM_MOUSEWHEEL => {
@@ -3421,6 +3554,10 @@ pub unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
         }
         WM_TIMER if wparam == SCROLL_TIMER => {
             scroll_step(hwnd);
+            return 0;
+        }
+        WM_TIMER if wparam == CARET_TIMER => {
+            caret_tick(hwnd);
             return 0;
         }
         WM_LBUTTONUP => {
@@ -3486,6 +3623,22 @@ pub unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The idle rule of the search box's caret (2026-12-16): its timer keeps going only on the open
+    /// 7 Start menu's own window. Closed (no menu open), another menu's window in front of it at the
+    /// root, Vista's Start menu or any other menu: the tick stops the timer (and a closed menu's
+    /// window, destroyed, takes its timer with it).
+    #[test]
+    fn the_caret_blinks_only_while_sevens_start_menu_is_open() {
+        let (mine, other) = (1usize as HWND, 2usize as HWND);
+        let seven = bevel_core::seven_start::menu("User", &[], 900, bevel_core::seven::Dpi::P100);
+        let vista = bevel_core::seven_start::vista_menu("User", &[], 900, false);
+        assert!(caret_keeps_blinking(Some((mine, &seven)), mine), "open: it blinks");
+        assert!(!caret_keeps_blinking(None, mine), "closed: the timer stops");
+        assert!(!caret_keeps_blinking(Some((other, &seven)), mine), "another Start menu opened since");
+        assert!(!caret_keeps_blinking(Some((mine, &vista)), mine), "Vista's box has no caret of its own");
+        assert!(!caret_keeps_blinking(Some((mine, &Menu::default())), mine), "no Start menu of 7");
+    }
 
     /// An outside review of 2026-12-16, point 13: pictures that arrive while 7's All Programs is
     /// open go to the rows that stand for the same programs (by their place in the tree), even when

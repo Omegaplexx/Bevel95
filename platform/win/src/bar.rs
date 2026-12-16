@@ -290,7 +290,7 @@ pub static WM_TEST_ICON_CHOICE: Private = Private::new("Bevel95.Bar.TestIconChoi
 /// the bar's surfaces, not the two windows; since 2026-12-16: 4 with `lparam` above 0 at that many
 /// pixels left of the bar's right end, 10 the open bar menu's Bevel95 submenu, 11 a Jump List of a
 /// made-up program with `lparam` made-up items, 12 the previews showing slid on to the slot holding
-/// window `lparam`). Registered by name; it can only open or close
+/// window `lparam`; 13 the Start menu, as a click on Start opens it). Registered by name; it can only open or close
 /// Bevel95's own surfaces, as a click would: nothing it opens acts on anything of the person's
 /// until the person clicks in it (checked 2026-12-15, stage 9's small item).
 /// Since 2026-12-16 (the reviews of the 7 and Vista HD work) only for live tests: the bar answers it,
@@ -404,6 +404,7 @@ fn test_open(bar: HWND, what: usize, lparam: LPARAM) {
             popup::open(bar, x, placed.top + (placed.bottom - placed.top) / 2, false);
         }
         10 => popup::test_open_own_submenu(),
+        13 => popup::open_start(bar, false),
         // The previews showing slide on to the slot holding window `lparam` (as the pointer resting
         // there makes them).
         12 => {

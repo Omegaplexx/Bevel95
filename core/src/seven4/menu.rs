@@ -565,9 +565,50 @@ fn letters_drawn(
     if text.is_empty() {
         return Drawn { cut: false, end: scale.at(x1) };
     }
+    let run = lay_line(scale, how, font1, px1, stored, (x1, y1), text, clip, fit, limit);
+    draw_letters_as(fb, run.font, run.f, run.nearest, &run.shown, (run.x, run.y), color, run.clip, on_glass);
+    Drawn { cut: run.cut, end: run.pen(run.shown.len()) }
+}
+
+/// A line of letters as `letters_drawn` lays it at the final size: the stored letters and their
+/// factor, the pen's start and the cell's top on the screen, what of the text is drawn (cut where it
+/// passes its limit; `skipped`: the bytes cut off at its start), whether it was cut, the clip.
+pub(crate) struct Run<'a> {
+    font: &'a Font,
+    f: f64,
+    nearest: bool,
+    x: i32,
+    y: i32,
+    shown: std::borrow::Cow<'a, str>,
+    skipped: usize,
+    cut: bool,
+    clip: Rect,
+}
+
+impl Run<'_> {
+    /// The screen column after the first `bytes` of the drawn text (the pen there, rounded up: where
+    /// a caret after them stands).
+    fn pen(&self, bytes: usize) -> i32 {
+        self.x + (f64::from(self.font.measure(&self.shown[..bytes])) * self.f).ceil() as i32
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lay_line<'a>(
+    scale: Scale,
+    how: Letters,
+    font1: &'a Font,
+    px1: i32,
+    stored: impl Fn(i32) -> &'static Font,
+    (x1, y1): (i32, i32),
+    text: &'a str,
+    clip: Rect,
+    fit: bool,
+    limit: Option<Limit>,
+) -> Run<'a> {
     let s = f64::from(scale.quarters()) / 4.0;
     // (`least`: the factor at which the line is as wide as the 1x line times the size)
-    let (font, mut f, least) = match how {
+    let (font, mut f, least): (&'a Font, f64, f64) = match how {
         Letters::Original => (font1, s, s),
         Letters::Smooth => {
             let want = f64::from(px1) * s;
@@ -589,6 +630,7 @@ fn letters_drawn(
     let mut shown = std::borrow::Cow::Borrowed(text);
     let mut clip = clip;
     let mut cut = false;
+    let mut skipped = 0;
     if let Some(lim) = limit {
         let right = scale.at(lim.right);
         clip = Rect::new(clip.x, clip.y, (clip.right().min(right) - clip.x).max(0), clip.h);
@@ -607,6 +649,7 @@ fn letters_drawn(
                 while !t.is_empty() && end(f, t) > f64::from(right) {
                     t = &t[t.chars().next().map_or(0, char::len_utf8)..];
                 }
+                skipped = text.len() - t.len();
                 std::borrow::Cow::Borrowed(t)
             } else {
                 let whole = lim.whole.unwrap_or_else(|| text.strip_suffix("...").unwrap_or(text));
@@ -618,8 +661,7 @@ fn letters_drawn(
     let (top1, top) = (sm::capitals(font1).0, sm::capitals(font).0);
     let x = x_of(f, &shown);
     let y = (s * f64::from(y1 + top1) - f64::from(top) * f).round() as i32;
-    draw_letters_as(fb, font, f, nearest, &shown, (x, y), color, clip, on_glass);
-    Drawn { cut, end: x + (f64::from(font.measure(&shown)) * f).ceil() as i32 }
+    Run { font, f, nearest, x, y, shown, skipped, cut, clip }
 }
 
 /// A line of letters drawn whole on the bar, `font` enlarged `f` times (`bar::letters_for`), within
@@ -764,6 +806,11 @@ fn normal(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scale, 
     letters(fb, scale, how, font, px1, false, line_cell(font, line, name_x - 2, Rect::new(0, l.all_rows.y, 0, g.all_h - 1)), label, sm::ALL_TEXT, false, full);
     search_box(fb, menu, l, scale, true, full);
     letters(fb, scale, how, italic, px1, true, line_cell(italic, Line::Hint, l.search_box.x + 9, l.search_box), &menu.search_hint, sm::HINT_TEXT, false, full);
+    // The caret at the box's start, before the hint, while it shows (`sm::paint`).
+    if menu.caret.shown {
+        let x1 = l.search_box.x + ss::TEXT_IN;
+        caret(fb, l.search_box, scale.at(x1), x1, scale, full);
+    }
     let names = std::iter::once(menu.user.as_str()).chain(menu.right.iter().filter_map(|e| match e {
         RightEntry::Item(s) => Some(s.as_str()),
         RightEntry::Separator => None,
@@ -954,33 +1001,94 @@ fn searching(fb: &mut Framebuffer, menu: &SevenMenu, search: &ss::Search, l: &Me
         }
     }
     search_box(fb, menu, l, scale, false, clip);
-    // The typed text on the hint's row, its end in sight; the caret after it; the clear button.
+    // The typed text on the hint's row, its caret in sight; the caret where it stands; the clear
+    // button.
+    let b = l.search_box;
+    let line = box_text_line(menu, l, search, &results);
+    if let Some(run) = box_run(&line, scale, how, clip) {
+        draw_letters_as(fb, run.font, run.f, run.nearest, &run.shown, (run.x, run.y), ss::BOX_TEXT, run.clip, false);
+    }
+    if menu.caret.shown {
+        let (first, places, places1) = places_of(&line, scale, how, clip);
+        let k = menu.caret.at.min(search.text.chars().count()).saturating_sub(first).min(places.len() - 1);
+        caret(fb, b, places[k], places1[k.min(places1.len() - 1)], scale, clip);
+    }
+    put(fb, CLEAR, 0, (0, 0, 0, 0), results.clear, scale, clip);
+}
+
+/// The typed text's line in the search box at 1x: the first character shown, the part shown, its
+/// cell (the pen's start, the hint's row) and the 1x column it may not reach (before the clear
+/// button).
+struct BoxLine<'a> {
+    font: &'a Font,
+    px1: i32,
+    first: usize,
+    shown: &'a str,
+    cell: (i32, i32),
+    right: i32,
+}
+
+fn box_text_line<'a>(menu: &SevenMenu, l: &MenuLayout, search: &'a ss::Search, results: &ss::Layout) -> BoxLine<'a> {
+    let g = &l.geo;
+    let font = g.dpi.letters(false);
     let italic = g.dpi.letters(true);
     let (_, dy) = sm::shift(Line::Hint);
     let ((it_top, it_cap), (top, _)) = (sm::capitals(italic), sm::capitals(font));
     let b = l.search_box;
     let base_y = b.y + dy + (b.h - it_cap - 1) / 2 - it_top + it_top - top;
-    let x = b.x + 6;
-    let room = results.clear.x - x - 2;
-    let mut shown = search.text.as_str();
-    while font.measure(shown) > room && !shown.is_empty() {
-        let next = shown.chars().next().map_or(0, char::len_utf8);
-        shown = &shown[next..];
-    }
-    // (its end in sight before the clear button at the final size too: cut at its start)
-    let drawn = letters_within_at(fb, scale, how, font, px1, false, (x, base_y), shown, ss::BOX_TEXT, false, clip, Limit { right: results.clear.x - 2, whole: None, from_start: true });
-    // The caret after the letters as DRAWN at the size (an outside review of 2026-12-16: placed by
-    // the 1x line times the size, it stood before the last digit of Windows 7's wider letters), a
-    // pixel times the size wide, on the 1x caret's rows.
-    let end = x + font.measure(shown);
-    let width = (scale.at(end + 1) - scale.at(end)).max(1);
-    let ys = snapped_edges(scale, b.y + 3, b.h - 7, 0, 0);
+    let (first, shown, x) = ss::box_line(g, b, &search.text, menu.caret.at, results);
+    BoxLine { font, px1: g.dpi.segoe_px(), first, shown, cell: (x, base_y), right: results.clear.x - 2 }
+}
+
+/// The line at the final size (`letters_within`'s: within the room before the clear button, cut at
+/// its start where Windows 7's wider letters would pass it). None for an empty line.
+fn box_run<'a>(line: &BoxLine<'a>, scale: Scale, how: Letters, clip: Rect) -> Option<Run<'a>> {
+    let limit = Limit { right: line.right, whole: None, from_start: true };
+    (!line.shown.is_empty()).then(|| lay_line(scale, how, line.font, line.px1, |p| crate::text::segoe(p, false), line.cell, line.shown, clip, false, Some(limit)))
+}
+
+/// The caret's places on the screen among the shown text as DRAWN at the size (an outside review of
+/// 2026-12-16: placed by the 1x line times the size, the caret stood before the last digit of
+/// Windows 7's wider letters): the first character they count from, each place's screen column from
+/// the final run, and each place's 1x column (for the caret's width).
+fn places_of(line: &BoxLine, scale: Scale, how: Letters, clip: Rect) -> (usize, Vec<i32>, Vec<i32>) {
+    let ones = ss::stops(line.font, line.cell.0, line.shown);
+    let Some(run) = box_run(line, scale, how, clip) else {
+        return (line.first, vec![scale.at(line.cell.0)], ones);
+    };
+    // (characters cut off at its start at the final size are not drawn: the places start after them)
+    let cut = line.shown[..run.skipped].chars().count();
+    let places = std::iter::once(0).chain(run.shown.char_indices().map(|(i, c)| i + c.len_utf8())).map(|b| run.pen(b)).collect();
+    (line.first + cut, places, ones.into_iter().skip(cut).collect())
+}
+
+/// The caret at screen column `x` (1x column `x1`, for its width: a pixel times the size), on the 1x
+/// caret's rows of the box `b`.
+fn caret(fb: &mut Framebuffer, b: Rect, x: i32, x1: i32, scale: Scale, clip: Rect) {
+    let r = ss::caret_rect(b, x1);
+    let width = (scale.at(x1 + 1) - scale.at(x1)).max(1);
+    let ys = snapped_edges(scale, r.y, r.h, 0, 0);
     for yy in ys[0].max(clip.y).max(0)..ys[3].min(clip.bottom()).min(fb.height) {
-        for xx in drawn.end.max(clip.x).max(0)..(drawn.end + width).min(clip.right()).min(fb.width) {
+        for xx in x.max(clip.x).max(0)..(x + width).min(clip.right()).min(fb.width) {
             fb.pixels[(yy * fb.width + xx) as usize] = ss::BOX_TEXT;
         }
     }
-    put(fb, CLEAR, 0, (0, 0, 0, 0), results.clear, scale, clip);
+}
+
+/// The search box's caret places in the window drawn from the masters at `scale` with `how` letters
+/// (`seven_start::caret_at`): the first character they count from and each place's screen column,
+/// as the painting draws them. At rest: the box's start.
+pub(crate) fn box_places(menu: &SevenMenu, l: &MenuLayout, scale: Scale, how: Letters) -> (usize, Vec<i32>) {
+    let b = l.search_box;
+    let Some(search) = &menu.search else {
+        return (0, vec![scale.at(b.x + ss::TEXT_IN)]);
+    };
+    let g = &l.geo;
+    let results = ss::layout(g, menu.height + g.top, search);
+    let line = box_text_line(menu, l, search, &results);
+    let full = Rect::new(0, 0, scale.len(l.geo.width), scale.len(menu.height + g.top));
+    let (first, places, _) = places_of(&line, scale, how, full);
+    (first, places)
 }
 
 #[cfg(test)]

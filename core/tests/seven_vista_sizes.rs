@@ -223,7 +223,9 @@ fn the_search_caret_stands_after_the_last_letter() {
     for q in [6, 8, 12] {
         let scale = Scale::from_quarters(q);
         let draw = |query: &str| {
-            let menu = sm::SevenMenu { user: "User".into(), aero: false, search: Some(Search { text: query.into(), ..Search::default() }), ..sm::SevenMenu::default() };
+            // (the caret at the text's end, showing: as after typing)
+            let caret = bevel_core::seven::search::Caret { shown: true, ..Default::default() };
+            let menu = sm::SevenMenu { user: "User".into(), aero: false, search: Some(Search { text: query.into(), ..Search::default() }), caret, ..sm::SevenMenu::default() };
             let l = sm::layout(&menu, 2000);
             let size = (l.geo.width, menu.height + l.geo.top);
             let mut fb = Framebuffer::new(size.0, size.1, 0);

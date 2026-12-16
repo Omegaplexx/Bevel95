@@ -262,6 +262,9 @@ pub struct SevenMenu {
     /// The menu searching (`super::search`): the results in one pane across the menu, the text in
     /// the box; the right column and the user tile gone.
     pub search: Option<super::search::Search>,
+    /// The search box's caret (2026-12-16): drawn where it stands while it shows (at rest: at the
+    /// box's start, before the hint; searching: among the typed text). Never shown in Vista's menu.
+    pub caret: super::search::Caret,
 }
 
 impl Default for SevenMenu {
@@ -285,6 +288,7 @@ impl Default for SevenMenu {
             arrow_entry: None,
             aero: false,
             search: None,
+            caret: super::search::Caret::default(),
         }
     }
 }
@@ -962,6 +966,13 @@ pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout) {
     // has lost the focus: its first state, as the owner's capture of Shut down pressed shows)
     paint_search_box(fb, g, l.search_box, if menu.pressed { 0 } else { 3 });
     line_in(fb, italic, Line::Hint, l.search_box.x + 9, l.search_box, &menu.search_hint, HINT_TEXT);
+    // The caret at the box's start, before the hint (the box has the keyboard as the menu opens;
+    // the hint stays until a character is typed), while it shows.
+    if menu.caret.shown {
+        let b = l.search_box;
+        let r = super::search::caret_rect(b, b.x + super::search::TEXT_IN);
+        fb.vline(r.x, r.y, r.h, super::search::BOX_TEXT);
+    }
     let names = std::iter::once(menu.user.as_str()).chain(menu.right.iter().filter_map(|e| match e {
         RightEntry::Item(s) => Some(s.as_str()),
         RightEntry::Separator => None,
@@ -998,7 +1009,7 @@ fn paint_searching(fb: &mut Framebuffer, menu: &SevenMenu, search: &super::searc
     let ((it_top, it_cap), (top, _)) = (capitals(italic), capitals(font));
     let r = l.search_box;
     let base_y = r.y + dy + (r.h - it_cap - 1) / 2 - it_top + it_top - top;
-    ss::paint_box(fb, g, r, base_y, &search.text, &results);
+    ss::paint_box(fb, g, r, base_y, &search.text, menu.caret, &results);
     paint_shut_down(fb, menu, l);
 }
 

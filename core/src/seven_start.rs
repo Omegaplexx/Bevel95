@@ -309,6 +309,8 @@ fn seven_of(menu: &Menu) -> SevenMenu {
         arrow_entry,
         search_hint: if vista { "Start Search".into() } else { SevenMenu::default().search_hint },
         search: menu.seven_search.as_deref().cloned(),
+        // (Vista's box opens Quick Search: it never shows a caret of its own)
+        caret: search::Caret { shown: menu.seven_caret.shown && !vista, ..menu.seven_caret },
         ..SevenMenu::default()
     }
 }
@@ -476,6 +478,12 @@ pub fn set_search(menu: &mut Menu, search: Option<search::Search>) {
                 menu.entries.drain(..p);
             }
             s.pointer = false;
+            // A new text: the caret at its end and showing (an edit shows the caret afresh; the
+            // caller places it where an edit left it: `set_caret`); the same text dealt again (its
+            // files came) leaves the caret as it is.
+            if menu.seven_search.as_deref().is_none_or(|old| old.text != s.text) {
+                menu.seven_caret = search::Caret { at: s.text.chars().count(), shown: true };
+            }
             // The same text dealt again (its files came): the spot chosen stays chosen, by what it
             // stands for, not by its row.
             let kept = menu.seven_search.as_deref().filter(|old| old.text == s.text).and_then(|old| {
@@ -494,8 +502,80 @@ pub fn set_search(menu: &mut Menu, search: Option<search::Search>) {
             let saved = std::mem::take(&mut menu.seven_saved);
             menu.entries.splice(0..p, saved);
             menu.hover = None;
+            menu.seven_caret = search::Caret { at: 0, shown: true };
         }
         (false, None) => {}
+    }
+}
+
+/// The text the 7 Start menu's box holds (empty at rest).
+pub fn box_text(menu: &Menu) -> &str {
+    menu.seven_search.as_deref().map_or("", |s| s.text.as_str())
+}
+
+/// Whether the menu's search box keeps a blinking caret: Windows 7's Start menu (not Vista's, whose
+/// box opens Quick Search). Its blink runs only while such a menu is open (the platform's timer is
+/// its window's and goes with it).
+pub fn caret_blinks(menu: &Menu) -> bool {
+    menu.seven.is_some_and(|s| !s.vista)
+}
+
+/// The caret goes to character `at` of the box's text (at most its end) and shows afresh, as an
+/// edit box's does after a click or a key. Nothing for a menu whose caret does not blink.
+pub fn set_caret(menu: &mut Menu, at: usize) {
+    if caret_blinks(menu) {
+        menu.seven_caret = search::Caret { at: at.min(box_text(menu).chars().count()), shown: true };
+    }
+}
+
+/// One blink: the caret shows or hides.
+pub fn blink(menu: &mut Menu) {
+    if caret_blinks(menu) {
+        menu.seven_caret.shown = !menu.seven_caret.shown;
+    }
+}
+
+/// Whether (x, y), the menu window's 1x pixels, is where a click places the search box's caret: inside
+/// the box (its 1-pixel border included), not on the clear button while the menu searches. Never in
+/// Vista's menu.
+pub fn on_search_box(menu: &Menu, x: i32, y: i32) -> bool {
+    if !caret_blinks(menu) {
+        return false;
+    }
+    let seven = seven_of(menu);
+    let l = sm::layout(&seven, seven.height);
+    l.search_box.contains(x, y) && !search_layout(menu).is_some_and(|s| s.clear.contains(x, y))
+}
+
+/// Where a click at column `x` of the menu's window puts the caret (a character's place in the box's
+/// text): the place nearest it among those of the text as it is DRAWN in the window: the 1x line
+/// enlarged by `scale`, or, drawn sharp from the masters (`sharp`: the letters chosen), the final
+/// line's own places (the caret's place from the final text run, the review of 2026-12-16). An empty
+/// box: its start.
+pub fn caret_at(menu: &Menu, x: i32, scale: crate::scale::Scale, sharp: Option<crate::seven4::bar::Letters>) -> usize {
+    let seven = seven_of(menu);
+    let l = sm::layout(&seven, seven.height);
+    let (first, places) = match sharp {
+        Some(how) if scale.quarters() > 4 => crate::seven4::menu::box_places(&seven, &l, scale, how),
+        _ => {
+            let (first, places) = box_places_1x(&seven, &l);
+            (first, places.into_iter().map(|p| scale.at(p)).collect())
+        }
+    };
+    first + search::nearest(&places, x)
+}
+
+/// The box's caret places at 1x: the first character shown, and the 1x column of every place.
+pub(crate) fn box_places_1x(seven: &SevenMenu, l: &sm::MenuLayout) -> (usize, Vec<i32>) {
+    let b = l.search_box;
+    match &seven.search {
+        Some(s) => {
+            let g = &l.geo;
+            let results = search::layout(g, seven.height + g.top, s);
+            let (first, shown, x) = search::box_line(g, b, &s.text, seven.caret.at, &results);
+            (first, search::stops(g.dpi.letters(false), x, shown))
+        }
+        None => (0, vec![b.x + search::TEXT_IN]),
     }
 }
 
