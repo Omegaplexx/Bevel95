@@ -7,13 +7,15 @@
 //! Aero) at 100, 125, 150, 175 and 200% (2026-12-09); the platform shows it (`preview.rs`).
 //!
 //! PROVISIONAL: past 200% every measured length goes on by its last step; pictures of different
-//! heights in one row centred on the tallest; a row too wide for the screen is not shown (Windows 7
-//! shrank its pictures, then showed a list); the title's right end while the close button shows
-//! (5 before it, within the 5 pixels the captures leave open).
+//! heights in one row centred on the tallest; a row too wide for the screen at 100% is not shown
+//! (Windows 7 shrank its pictures, then showed a list; above size 1 a row is first laid at a smaller
+//! size that fits: `layout_at`); the title's right end while the close button shows (5 before it,
+//! within the 5 pixels the captures leave open).
 
 use super::Dpi;
 use crate::art::Look;
 use crate::fb::{Framebuffer, Icon, Rect};
+use crate::scale::Scale;
 
 #[derive(Clone, Copy)]
 struct Pic {
@@ -150,6 +152,9 @@ pub struct Entry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub geo: Geo,
+    /// The size the 100% layout is laid at (1 but where the 7 style is drawn from its masters above
+    /// size 1: `layout_at`); every rectangle below is in final pixels.
+    pub scale: Scale,
     /// The whole window (the frame and its shadow) on the screen.
     pub window: Rect,
     /// The frame in the window.
@@ -193,7 +198,54 @@ pub fn layout(dpi: Dpi, sizes: &[(i32, i32)], button: Rect, bar_top: i32, screen
             Entry { entry, picture, icon, close, title_x: icon.right() + 5, title_y: icon.y + (g.icon - font.height) / 2 }
         })
         .collect();
-    Some(Layout { geo: g, window, frame, entries })
+    Some(Layout { geo: g, scale: Scale::ONE, window, frame, entries })
+}
+
+/// The previews laid at `scale` (2026-12-15, stage 7: the 7 style drawn from its masters above size
+/// 1): Windows 7's 100% layout times the size, each window's picture its 1x rectangle times the size
+/// (its client area seen at 1x: `w` x `h` over the size, shrunk to fit 200 x 110 as at 100%), the
+/// frame centred on the button `button` (screen pixels), its bottom `GAP` times the size above the
+/// bar's top. A row that does not fit the screen at the size (wider than it, or its top above it: one
+/// window at 4 is 940 x 672 inside its shadow) is laid at the largest quarter size below that fits,
+/// down to 1 (a simple proportional fit: Windows 7 shrank its pictures as more windows came, then
+/// showed a list; how it shrank was never measured). At 1 the row is `layout`'s at 100%, byte for
+/// byte, and too wide for the screen it is not shown (None), as before.
+pub fn layout_at(scale: Scale, sizes: &[(i32, i32)], button: Rect, bar_top: i32, screen: Rect) -> Option<Layout> {
+    if scale.quarters() <= 4 {
+        return layout(Dpi::P100, sizes, button, bar_top, screen);
+    }
+    (5..=scale.quarters()).rev().find_map(|q| {
+        let s = Scale::from_quarters(q).with_way(scale.way);
+        let l = scaled(s, sizes, button, bar_top, screen)?;
+        (l.window.w <= screen.w && l.window.y >= screen.y).then_some(l)
+    })
+    .or_else(|| layout(Dpi::P100, sizes, button, bar_top, screen))
+}
+
+/// `layout_at` at one size above 1, whether it fits the screen or not.
+fn scaled(s: Scale, sizes: &[(i32, i32)], button: Rect, bar_top: i32, screen: Rect) -> Option<Layout> {
+    // The 1x layout's window-local rectangles (the screen and the button do not matter to them).
+    let ones: Vec<(i32, i32)> = sizes.iter().map(|&(w, h)| (s.old_fit(w.max(1)).max(1), s.old_fit(h.max(1)).max(1))).collect();
+    let one = layout(Dpi::P100, &ones, Rect::new(0, 0, 0, 0), 0, Rect::new(i32::MIN / 4, 0, i32::MAX / 2, 0))?;
+    let frame = s.rect(one.frame);
+    let (ww, wh) = (s.at(one.window.w), s.at(one.window.h));
+    let fx = button.x + (button.w - frame.w).div_euclid(2);
+    let wx = (fx - frame.x).clamp(screen.x, (screen.right() - ww).max(screen.x));
+    let fy = bar_top - s.len(GAP) - frame.h;
+    let window = Rect::new(wx, fy - frame.y, ww, wh);
+    let entries = one
+        .entries
+        .iter()
+        .map(|e| Entry {
+            entry: s.rect(e.entry),
+            picture: s.rect(e.picture),
+            icon: s.rect(e.icon),
+            close: s.rect(e.close),
+            title_x: s.at(e.title_x),
+            title_y: s.at(e.title_y),
+        })
+        .collect();
+    Some(Layout { geo: one.geo, scale: s, window, frame, entries })
 }
 
 /// One window as the previews show it.
@@ -366,7 +418,16 @@ pub fn slid(ms: f32) -> f32 {
 /// 100%, 60 a second: 10 at .30, 6 at .69, 3 at .87, 1 at .97 in; 4 at .79, 9 at .57, 14 at .29,
 /// 16 at .02 out).
 pub fn sunk(dpi: Dpi, alpha: u8) -> i32 {
-    (16 * dpi.quarters() * (255 - i32::from(alpha)) + 4 * 255 / 2) / (4 * 255)
+    sunk_quarters(dpi.quarters(), alpha)
+}
+
+/// `sunk` for previews laid out by `l`: 16 pixels times its size (`Layout::scale`, the 100% layout's).
+pub fn sunk_of(l: &Layout, alpha: u8) -> i32 {
+    sunk_quarters(l.geo.dpi.quarters() * l.scale.quarters() / 4, alpha)
+}
+
+const fn sunk_quarters(q: i32, alpha: u8) -> i32 {
+    (16 * q * (255 - alpha as i32) + 4 * 255 / 2) / (4 * 255)
 }
 
 /// A window of the shown button closed or opened: its entry goes (or comes) at once and the
@@ -428,7 +489,7 @@ pub fn between(from: &Layout, to: &Layout, p: f32) -> Layout {
             Entry { entry: m(e.entry), picture: m(e.picture), icon: m(e.icon), close: m(e.close), title_x: e.title_x + dx, title_y: e.title_y + dy }
         })
         .collect();
-    Layout { geo: to.geo, window, frame, entries }
+    Layout { geo: to.geo, scale: to.scale, window, frame, entries }
 }
 
 /// Where `from`'s pictures stand in `now` (`between`'s), as its entries do.
@@ -595,6 +656,51 @@ mod tests {
         let (cx, cy) = (c.x + c.w / 2, c.y + c.h / 2);
         assert_eq!(target_at(&now, false, cx, cy), Some((0, false)));
         assert_eq!(target_at(&now, true, cx, cy), Some((0, true)));
+    }
+
+    /// Stage 7: at size 1 `layout_at` is the 100% layout, byte for byte; above it every rectangle is
+    /// the 1x one times the size (the live picture's too), the frame's bottom 8 times the size above
+    /// the bar, centred on the button.
+    #[test]
+    fn the_previews_follow_the_size() {
+        let screen = Rect::new(0, 0, 2560, 1440);
+        let button = Rect::new(1200, 1360, 120, 80);
+        let sizes = [(584, 362), (300, 500)];
+        assert_eq!(layout_at(Scale::ONE, &sizes, button, 1360, screen), layout(Dpi::P100, &sizes, button, 1360, screen));
+        for q in [5, 6, 8, 12] {
+            let s = Scale::from_quarters(q);
+            let l = layout_at(s, &sizes, button, 1360, screen).unwrap();
+            assert_eq!(l.scale, s);
+            let ones: Vec<(i32, i32)> = sizes.iter().map(|&(w, h)| (s.old_fit(w), s.old_fit(h))).collect();
+            let one = layout(Dpi::P100, &ones, Rect::new(0, 0, 0, 0), 0, Rect::new(-100_000, 0, 1_000_000, 0)).unwrap();
+            assert_eq!(l.frame, s.rect(one.frame), "q {q}");
+            for (e, o) in l.entries.iter().zip(&one.entries) {
+                assert_eq!((e.entry, e.picture, e.icon, e.close), (s.rect(o.entry), s.rect(o.picture), s.rect(o.icon), s.rect(o.close)), "q {q}");
+            }
+            assert_eq!(l.window.y + l.frame.bottom(), 1360 - s.len(GAP), "q {q}");
+            let fx = l.window.x + l.frame.x;
+            assert!((fx + l.frame.w / 2 - (button.x + button.w / 2)).abs() <= 1, "q {q}: centred on the button");
+            assert_eq!(sunk_of(&l, 0), (16 * q + 2) / 4, "q {q}");
+        }
+    }
+
+    /// One window at 4 is 940 x 672 inside its shadow and fits a 2560 x 1440 screen; three at 4 do
+    /// not fit across it (2800 wide with their shadow), and are laid at the largest quarter size that
+    /// does (3.5: 2450; 3.75 would be 2625); a screen too
+    /// short at 4 takes a smaller size too; too wide even at 1, nothing is shown, as before.
+    #[test]
+    fn a_row_too_large_for_the_screen_is_laid_smaller() {
+        let screen = Rect::new(0, 0, 2560, 1440);
+        let button = Rect::new(500, 1280, 240, 160);
+        let four = Scale::from_quarters(16);
+        let one = layout_at(four, &[(1600, 900)], button, 1280, screen).unwrap();
+        assert_eq!((one.scale, one.frame.w, one.frame.h), (four, 940, 672));
+        let three = layout_at(four, &[(1600, 900); 3], button, 1280, screen).unwrap();
+        assert_eq!((three.scale.quarters(), three.window.w), (14, 2450));
+        assert!(three.window.w <= screen.w && three.window.x >= 0);
+        let short = layout_at(four, &[(1600, 900)], button, 600, Rect::new(0, 0, 2560, 760)).unwrap();
+        assert!(short.scale.quarters() < 16 && short.window.y >= 0, "{:?}", short.scale);
+        assert!(layout_at(four, &[(1600, 900); 20], button, 1280, screen).is_none());
     }
 
     #[test]

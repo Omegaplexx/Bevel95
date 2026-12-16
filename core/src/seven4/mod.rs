@@ -18,6 +18,8 @@
 //! - [`popup`]: popup menus, a stack's list and tooltips (stage 4).
 //! - [`frame`]: DWM's glass frame from the new 8-coefficient material; [`flyout`]: the box of hidden
 //!   icons and the Jump List; [`peek`]: Aero Peek's sheets (stage 5).
+//! - [`volume`], [`network`], [`icons`]: the flyouts and the bar's notification pictures (stage 6).
+//! - [`preview`]: the previews of a button's windows (stage 7).
 
 pub mod bar;
 pub mod flyout;
@@ -28,6 +30,7 @@ pub mod network;
 pub mod orb;
 pub mod peek;
 pub mod popup;
+pub mod preview;
 pub mod volume;
 
 use crate::fb::Rect;

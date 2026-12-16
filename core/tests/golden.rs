@@ -3876,7 +3876,66 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
             image: seven_hd_tray_icons_scene(q),
         });
     }
+    // 2026-12-15, stage 7: the previews of a button's windows drawn from their masters.
+    for (q, label) in [(6, "1-5"), (8, "2"), (16, "4")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-preview-{label}"),
+            caption: "7's previews of a button's two windows with Aero drawn from Bevel95's own masters (2026-12-15): the 100% layout times the size, the shadow (1033), the frame (1032) on the 1x glass of a made-up backdrop enlarged smoothly through its mask's fractional coverage (RGB = F + G (M - A), alpha M + S), the window in front lit, the second under the pointer with its close button and cross, the borders round the live pictures (grey stand-ins here: DWM draws them), the titles in Windows 7's own letters at the size",
+            image: seven_hd_preview_scene(q),
+        });
+    }
     scenes
+}
+
+/// 7's previews of two windows at Bevel95's size `quarters` from their masters over the made-up
+/// backdrop, the first in front, the second under the pointer; DWM's live pictures stood in for by
+/// grey rectangles where the platform would lay them.
+fn seven_hd_preview_scene(quarters: i32) -> Framebuffer {
+    use bevel_core::seven::preview::{Pointer, Shown, layout_at};
+    let scale = Scale::from_quarters(quarters);
+    let screen = Rect::new(0, 0, scale.len(640), scale.len(330));
+    let button = scale.rect(Rect::new(240, 290, 60, 40));
+    let sizes = [(scale.len(584), scale.len(362)), (scale.len(300), scale.len(500))];
+    let l = layout_at(scale, &sizes, button, scale.at(290), screen).expect("fits");
+    // The glass behind the frame: the 1x glass of the backdrop there, enlarged smoothly, DWM's
+    // reflection laid at the screen's pixels (as the platform's `reflected`).
+    let (fx, fy) = (l.window.x + l.frame.x, l.window.y + l.frame.y);
+    let (x1, y1) = (scale.old(fx), scale.old(fy));
+    let small = hd_glass(x1, y1, scale.old_cover(l.frame.w), scale.old_cover(l.frame.h));
+    let mut glass = bevel_core::seven4::preview::glass_enlarged(&small, l.frame.w, l.frame.h, scale);
+    bevel_core::seven::glass::reflect(&mut glass, fx, fy, screen.w, screen.h);
+    let icons = [icon(&COMPUTER, quarters / 4 + 1), icon(&FOLDER, quarters / 4 + 1)];
+    let shown = [Shown { title: "My Computer", icon: Some(&icons[0]), front: true }, Shown { title: "A folder with a long name that is cut", icon: Some(&icons[1]), front: false }];
+    let (mut pic, shares) = bevel_core::seven4::preview::paint(&l, &glass, &shown, Pointer { entry: Some(1), on_close: false, down: false }, bevel_core::seven4::bar::Letters::Smooth);
+    let mut shares = shares;
+    for e in &l.entries {
+        for y in e.picture.y..e.picture.bottom() {
+            for x in e.picture.x..e.picture.right() {
+                pic.set(x, y, rgb(0x9A9A9A));
+                shares[(y * pic.width + x) as usize] = 255;
+            }
+        }
+    }
+    hd_over_backdrop(&pic, &shares, scale, (l.window.x, l.window.y), (screen.w, screen.h))
+}
+
+/// 2026-12-15, stage 7: the previews drawn from their masters are as large as their window at every
+/// quarter size, their live pictures the 1x ones times the size.
+#[test]
+fn the_sharp_previews_are_their_windows_size() {
+    use bevel_core::seven::preview::{Pointer, Shown, layout_at};
+    for q in [5, 6, 7, 8, 10, 12, 16] {
+        let s = Scale::from_quarters(q);
+        let l = layout_at(s, &[(s.len(400), s.len(300))], s.rect(Rect::new(300, 500, 60, 40)), s.at(500), Rect::new(0, 0, s.len(1000), s.len(540))).unwrap();
+        assert_eq!(l.scale, s, "q {q}");
+        let glass = Framebuffer::new(l.frame.w, l.frame.h, rgb(0x335577));
+        let (pic, shares) = bevel_core::seven4::preview::paint(&l, &glass, &[Shown { title: "Notepad", icon: None, front: true }], Pointer::default(), bevel_core::seven4::bar::Letters::Smooth);
+        assert_eq!((pic.width, pic.height, shares.len() as i32), (l.window.w, l.window.h, l.window.w * l.window.h), "q {q}");
+        // A 400 x 300 client at 1x is shown 147 x 110 (shrunk to fit 200 x 110), times the size.
+        let p = l.entries[0].picture;
+        assert!((p.w - s.len(147)).abs() <= 1 && (p.h - s.len(110)).abs() <= 1, "q {q}: {p:?}");
+    }
 }
 
 /// 7's volume flyout at Bevel95's size `quarters` from its masters, with Aero on the made-up

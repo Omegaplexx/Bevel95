@@ -14,7 +14,12 @@
 //! run everything. The glass behind every place the frame can take is read when they show (the
 //! bar's glass leaves the window out, `glass::leave_out`), on the glass's thread: the bar's thread
 //! never waits for it, and until it is read the last glass read there (else the opaque colour)
-//! stands in. They show under Aero only: Windows 7 Basic keeps its tooltips and its list.
+//! stands in. They show under Aero only: Windows 7 Basic keeps its tooltips and its list. Above
+//! size 1 with `seven_drawn = upscaled` (stage 7, 2026-12-15) they are Windows 7's 100% layout times
+//! the size (`preview::layout_at`: a row too large for the screen laid at a smaller size that fits),
+//! drawn from the masters (`seven4::preview`), each thumbnail's place the 1x one times that size, the
+//! glass read at the layout's 1x pixels and enlarged smoothly; at size 1 and drawn exactly they are
+//! as before.
 //! shortcut: no tooltip of a title cut short; upgrade from captures of the VM.
 //! shortcut: a minimized window is shown whole (its title bar too) at its restored size, since it
 //! has no client area to measure; upgrade by asking DWM for its client part.
@@ -97,6 +102,9 @@ struct Open {
     fade_at: Instant,
     fading_out: bool,
     alpha: u8,
+    /// Drawn sharp from the masters at the layout's size (stage 7: the 7 style above size 1 with
+    /// `seven_drawn = upscaled`): the letters' way; None: Windows 7's 100% picture as before.
+    hd: Option<bevel_core::seven4::bar::Letters>,
 }
 
 struct State {
@@ -118,8 +126,11 @@ thread_local! {
 /// The glass's thread's word: the glass behind the previews was read (`glass_arrived`).
 const WM_GLASS: u32 = WM_APP + 1;
 
-/// `g`, the glass behind the strip `at` on `monitor`, with DWM's reflection laid over it.
-fn reflected(mut g: Framebuffer, at: Rect, monitor: &RECT) -> Framebuffer {
+/// `g`, the glass behind the strip `at` on `monitor` (read at the 1x pixels of previews laid at
+/// `factor`: above size 1 enlarged smoothly to the strip's own pixels first), with DWM's reflection
+/// laid over it at the screen's own pixels.
+fn reflected(g: Framebuffer, at: Rect, monitor: &RECT, factor: Scale) -> Framebuffer {
+    let mut g = if factor.quarters() > 4 { bevel_core::seven4::preview::glass_enlarged(&g, at.w, at.h, factor) } else { g };
     let (x, y, w, h) = (monitor.left, monitor.top, monitor.right - monitor.left, monitor.bottom - monitor.top);
     bevel_core::seven::glass::reflect(&mut g, at.x - x, at.y - y, w, h);
     g
@@ -127,11 +138,11 @@ fn reflected(mut g: Framebuffer, at: Rect, monitor: &RECT) -> Framebuffer {
 
 /// The glass behind the previews was read: laid behind them, if they still show over that strip.
 fn glass_arrived(hwnd: HWND) {
-    let Some(at) = STATE.with(|s| s.borrow().open.as_ref().map(|o| o.glass_at)) else { return };
+    let Some((at, factor)) = STATE.with(|s| s.borrow().open.as_ref().map(|o| (o.glass_at, o.layout.scale))) else { return };
     let Some((monitor, color, clear)) = with_app(|app| (app.monitor, app.seven_color, app.seven_transparency)) else { return };
     let bar = crate::bar::BAR_HWND.load(std::sync::atomic::Ordering::SeqCst) as HWND;
-    let Some((glass, true)) = crate::glass::glass_over(bar, hwnd, WM_GLASS, at, &monitor, color, clear, Scale::ONE) else { return };
-    let glass = reflected(glass, at, &monitor);
+    let Some((glass, true)) = crate::glass::glass_over(bar, hwnd, WM_GLASS, at, &monitor, color, clear, factor) else { return };
+    let glass = reflected(glass, at, &monitor, factor);
     LAST_GLASS.set(Some((at, glass.clone())));
     STATE.with(|s| {
         if let Some(o) = s.borrow_mut().open.as_mut() {
@@ -341,7 +352,7 @@ fn slide_to(task: usize) {
 /// The previews of `windows` (task button `task`'s) laid out and their thumbnails made, shown at
 /// once, with the glass read behind every place their frame can take.
 fn prepare(hwnd: HWND, task: usize, windows: Vec<HWND>) -> Option<Open> {
-    let (titles, dpi, button, bar_top, monitor, color, clear) = with_app(|app| {
+    let (titles, size, button, bar_top, monitor, color, clear) = with_app(|app| {
         if !app.aero_glass() {
             return None;
         }
@@ -349,9 +360,15 @@ fn prepare(hwnd: HWND, task: usize, windows: Vec<HWND>) -> Option<Open> {
             .iter()
             .map(|&w| app.windows.iter().find(|i| i.id == w as u64).map(|i| i.title.clone()).unwrap_or_default())
             .collect::<Vec<_>>();
-        Some((titles, app.seven_menu_dpi()?, app.button_rect(task)?, app.bar_top(), app.monitor, app.seven_color, app.seven_transparency))
+        app.seven_menu_dpi()?;
+        // Above size 1 drawn from the masters (stage 7): Windows 7's 100% layout times the size; the
+        // exact way and size 1 keep Windows 7's 100% previews at the screen's own pixels, as before.
+        let size = if app.seven_upscaled_now() { app.bar_scale() } else { Scale::ONE };
+        Some((titles, size, app.button_rect(task)?, app.bar_top(), app.monitor, app.seven_color, app.seven_transparency))
     })
     .flatten()?;
+    let hd = if size.quarters() > 4 { crate::tray_box::sharp_letters(size) } else { None };
+    let size = if hd.is_some() { size } else { Scale::ONE };
     let bar = crate::bar::BAR_HWND.load(std::sync::atomic::Ordering::SeqCst) as HWND;
     // A thumbnail of each window, and the size of what it shows.
     let mut thumbs = Vec::new();
@@ -378,29 +395,33 @@ fn prepare(hwnd: HWND, task: usize, windows: Vec<HWND>) -> Option<Open> {
         sizes.push(size);
     }
     let screen = Rect::new(monitor.left, monitor.top, monitor.right - monitor.left, monitor.bottom - monitor.top);
-    let Some(layout) = preview::layout(dpi, &sizes, button, bar_top, screen) else {
+    let Some(layout) = preview::layout_at(size, &sizes, button, bar_top, screen) else {
         unregister(&thumbs);
         return None;
     };
     // The strip every frame stands in at this size (the tallest frame's, the screen's width): the
     // same size each time, so its magnifier stays (`glass::behind`), and both places of a slide.
     let g = layout.geo;
-    let tallest = g.above + g.max_h + g.below;
-    let glass_at = Rect::new(screen.x, bar_top - preview::GAP - tallest, screen.w, tallest + preview::sunk(g.dpi, 0));
+    let factor = layout.scale;
+    let tallest = factor.len(g.above + g.max_h + g.below);
+    let glass_at = Rect::new(screen.x, bar_top - factor.len(preview::GAP) - tallest, screen.w, tallest + preview::sunk_of(&layout, 0));
     // Never waited for: until the glass's thread has read it (`WM_GLASS`), the last glass read
-    // for the same strip, else the opaque colour. The previews are drawn at Windows 7's measured
-    // size in the screen's own pixels at every size (DWM lays the thumbnails there): above size 2
-    // they are not enlarged with the bar, and their glass is the screen's own (factor 1).
-    let Some((glass, ready)) = crate::glass::glass_over(bar, hwnd, WM_GLASS, glass_at, &monitor, color, clear, Scale::ONE) else {
+    // for the same strip, else the opaque colour. At size 1 and drawn exactly the previews are
+    // Windows 7's 100% ones in the screen's own pixels (DWM lays the thumbnails there) on the
+    // screen's own glass; drawn from the masters (stage 7) the glass is read at the layout's 1x
+    // pixels and enlarged smoothly (`reflected`).
+    let Some((glass, ready)) = crate::glass::glass_over(bar, hwnd, WM_GLASS, glass_at, &monitor, color, clear, factor) else {
         unregister(&thumbs);
         return None;
     };
     let glass = match LAST_GLASS.take() {
         Some((at, last)) if !ready && at == glass_at => last,
-        _ => reflected(glass, glass_at, &monitor),
+        _ => reflected(glass, glass_at, &monitor, factor),
     };
     LAST_GLASS.set(Some((glass_at, glass.clone())));
-    let side = layout.geo.icon;
+    // (drawn sharp: each window's small picture asked at its final size)
+    let side = layout.entries.first().map_or(layout.geo.icon, |e| e.icon.w);
+    let hd = hd.filter(|_| factor.quarters() > 4);
     let icons = windows
         .iter()
         .map(|&w| with_app(|app| app.classic_window_picture(w as u64, side)).flatten().or_else(|| window_list::small_icon_at(w, side)))
@@ -428,6 +449,7 @@ fn prepare(hwnd: HWND, task: usize, windows: Vec<HWND>) -> Option<Open> {
         fade_at: Instant::now(),
         fading_out: false,
         alpha: 255,
+        hd,
     })
 }
 
@@ -489,10 +511,17 @@ fn paint(hwnd: HWND) {
         let (x0, y0) = (at.x.max(0), at.y.max(0));
         let part = Rect::new(x0, y0, at.right().min(o.glass.width) - x0, at.bottom().min(o.glass.height) - y0);
         glass.blit_part(&o.glass, part, x0 - at.x, y0 - at.y);
-        let draw = |fb: &mut Framebuffer| preview::paint(fb, &now, &glass, &shown, pointer);
-        let coverage = crate::layered::coverage_of(w, h, draw);
-        let mut over_black = Framebuffer::new(w, h, 0xFF00_0000);
-        draw(&mut over_black);
+        let (over_black, coverage) = match o.hd {
+            // Drawn sharp from the masters at the layout's size (stage 7).
+            Some(letters) => bevel_core::seven4::preview::paint(&now, &glass, &shown, pointer, letters),
+            None => {
+                let draw = |fb: &mut Framebuffer| preview::paint(fb, &now, &glass, &shown, pointer);
+                let coverage = crate::layered::coverage_of(w, h, draw);
+                let mut over_black = Framebuffer::new(w, h, 0xFF00_0000);
+                draw(&mut over_black);
+                (over_black, coverage)
+            }
+        };
         let shown_now = preview::Presented { layout: now.clone(), windows: o.windows.iter().map(|&w| w as isize).collect(), close_drawn: o.slide.is_none() };
         Some((now.window, over_black, coverage, o.alpha, shown_now))
     }) else {
@@ -597,7 +626,7 @@ impl Open {
             (None, None) => (self.layout.clone(), 1.0),
         };
         // Below their place while they fade (rising in, sinking out).
-        l.window.y += preview::sunk(l.geo.dpi, self.alpha);
+        l.window.y += preview::sunk_of(&l, self.alpha);
         (l, p)
     }
 
@@ -703,7 +732,7 @@ pub fn windows_changed() {
     let hwnd = window();
     let Some(mut old) = STATE.with(|s| s.borrow_mut().open.take()) else { return };
     let from = old.now().0;
-    let from = Layout { window: Rect { y: from.window.y - preview::sunk(from.geo.dpi, old.alpha), ..from.window }, ..from };
+    let from = Layout { window: Rect { y: from.window.y - preview::sunk_of(&from, old.alpha), ..from.window }, ..from };
     let was = windows.iter().map(|w| old.windows.iter().position(|o| o == w)).collect();
     unregister(&old.thumbs);
     if let Some(slide) = old.slide.take() {
