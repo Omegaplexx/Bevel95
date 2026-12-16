@@ -244,3 +244,34 @@ fn the_search_caret_stands_after_the_last_letter() {
         assert!(caret - ink <= scale.len(2), "at {scale}: the caret {caret} close after the letters' ink {ink}");
     }
 }
+
+/// The rightmost column in which `a` and `b` differ.
+fn last_difference(a: &Framebuffer, b: &Framebuffer) -> Option<i32> {
+    a.pixels.iter().zip(&b.pixels).enumerate().filter(|(_, (x, y))| x != y).map(|(i, _)| i as i32 % a.width).max()
+}
+
+/// Point 7 of the review: in Vista's Start menu a program's name and the account's name that fit
+/// their rows at 1x stay within them drawn from the masters at 1.25 to 4 (cut there with "..."
+/// where Vista's letters at the size are wider); never into the next pane.
+#[test]
+fn vista_names_stay_within_their_rows_at_every_size() {
+    let long = "Backup 2024 12 31 23 59 59 1234567890";
+    let menu = |program: &str, user: &str| seven_start::vista_menu(user, &[(program.into(), None)], 900, false);
+    let l = seven_start::layout(&menu(long, "User"));
+    let program_row = l.rects[0];
+    let (one, _, _) = start_menu_at(&menu(long, "User"), Scale::whole(2));
+    let (empty, _, _) = start_menu_at(&menu("", "User"), Scale::whole(2));
+    assert!(last_difference(&one, &empty).unwrap() < program_row.right(), "the case fits its row at 1x");
+    for q in 5..=16 {
+        let s = Scale::from_quarters(q);
+        let (_, big, _) = start_menu_at(&menu(long, "User"), s);
+        let (_, big_empty, _) = start_menu_at(&menu("", "User"), s);
+        let last = last_difference(&big, &big_empty).unwrap();
+        assert!(last < s.at(program_row.right()), "at {s}: the program's name ends at {last}, its row at {}", s.at(program_row.right()));
+        // The account's name, as long, in the right column: within the window's face.
+        let (_, named, _) = start_menu_at(&menu("", "Administrator account of a long name here"), s);
+        if let Some(last) = last_difference(&named, &big_empty) {
+            assert!(last < s.at(l.width - 3), "at {s}: the account's name ends at {last}");
+        }
+    }
+}

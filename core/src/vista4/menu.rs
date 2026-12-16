@@ -23,7 +23,8 @@ use crate::seven::menu::{self as sm, Hot, MenuLayout, RightEntry, SevenMenu};
 use crate::seven4::Margins;
 use crate::seven4::bar::Letters;
 use crate::seven4::menu::{
-    ALL_ARROW, BACK_ARROW, Master, SEARCH_BOX, fb_icon, fill, letters, master, paint_list, picture, put, search_focus,
+    ALL_ARROW, BACK_ARROW, Limit, Master, SEARCH_BOX, fb_icon, fill, letters_within, master, paint_list, picture, put,
+    search_focus,
 };
 use crate::vista_start as vs;
 
@@ -144,7 +145,9 @@ pub fn upscale(
             );
             picture(&mut fb, icon, scale.rect(at), full);
         }
-        letters(&mut fb, scale, how, font, 12, false, (vs::NAME_X, r.y + 10), &row.name, vs::PANE_TEXT, false, full);
+        // (within the row: an outside review of 2026-12-16 found a name that fits at 1x running into
+        // the right column at 1.5; fitted as 7's are, `letters_within`)
+        letters_within(&mut fb, scale, how, font, 12, false, (vs::NAME_X, r.y + 10), &row.name, vs::PANE_TEXT, false, full, Limit::at(r.right() - 3));
     }
     for (r, icon) in finals {
         let place = scale.rect(*r);
@@ -172,8 +175,12 @@ pub fn upscale(
         RightEntry::Item(s) => Some(s.as_str()),
         RightEntry::Separator => None,
     }));
+    // The account's name and the right column's entries within their rows, before the fold-out
+    // arrow where an entry has one.
+    let arrow_row = menu.arrow_entry.and_then(|k| right_row(menu, l, k));
     for (name, r) in names.zip(&l.entry_rows) {
-        letters(&mut fb, scale, how, font, 12, false, (vs::ENTRY_X, r.y + 9), name, vs::RIGHT_TEXT, false, full);
+        let right = if Some(*r) == arrow_row { r.right() - 14 } else { r.right() - 3 };
+        letters_within(&mut fb, scale, how, font, 12, false, (vs::ENTRY_X, r.y + 9), name, vs::RIGHT_TEXT, false, full, Limit::at(right));
     }
     if let Some(r) = menu.arrow_entry.and_then(|k| right_row(menu, l, k)) {
         put(&mut fb, RECENT_ARROW, 0, ZERO, Rect::new(r.right() - 12, r.y + 12, 4, 7), scale, full);
