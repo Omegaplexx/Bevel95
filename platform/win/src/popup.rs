@@ -2944,19 +2944,15 @@ fn popup_from_masters(app: &crate::bar::App, popup: &Popup) -> Option<Framebuffe
             // A window without a large picture of its own: its program's at the size, only where
             // the program file's small picture is the window's own pixel for pixel
             // (`bevel_core::larger`, 2026-12-15; the bar asks the store for those sizes).
-            let shown: Vec<u64> = ids.iter().copied().filter(|id| app.windows.iter().any(|w| w.id == *id)).collect();
-            shown
-                .iter()
-                .zip(popup.menu.entries.iter())
-                .map(|(&id, entry)| {
-                    app.window_icon_at(id, side).or_else(|| {
-                        let small = entry.icon.as_ref()?;
-                        let key = &app.groups.iter().find(|g| g.windows.contains(&id))?.key;
-                        let at = |n: i32| crate::seven_store::picture_at(key, n);
-                        bevel_core::larger::proven_larger(small, at(small.width).as_ref(), at(side).as_ref(), side)
-                    })
+            let open = |id: u64| app.windows.iter().any(|w| w.id == id);
+            list_pictures(ids, popup.menu.entries.len(), open, |id, k| {
+                app.window_icon_at(id, side).or_else(|| {
+                    let small = popup.menu.entries[k].icon.as_ref()?;
+                    let key = &app.groups.iter().find(|g| g.windows.contains(&id))?.key;
+                    let at = |n: i32| crate::seven_store::picture_at(key, n);
+                    bevel_core::larger::proven_larger(small, at(small.width).as_ref(), at(side).as_ref(), side)
                 })
-                .collect()
+            })
         }
         _ => Vec::new(),
     };
@@ -2970,6 +2966,14 @@ fn popup_from_masters(app: &crate::bar::App, popup: &Popup) -> Option<Framebuffe
     let (big, _) = hd::upscale(&rec, scale, letters, &bigs);
     let (w, h) = (scale.len(popup.layout.width), scale.len(popup.layout.height));
     ((big.width, big.height) == (w, h)).then_some(big)
+}
+
+/// A stack's list's larger pictures, one per entry, paired by the list's OWN ids (built with its
+/// entries when it opened, one id per entry, as a click goes by them): a window closed while the
+/// list is open keeps its row and simply has no larger picture (`picture` is not asked for it), so
+/// no other row's picture moves up into its place (the review of 2026-12-16).
+fn list_pictures<T>(ids: &[u64], entries: usize, open: impl Fn(u64) -> bool, mut picture: impl FnMut(u64, usize) -> Option<T>) -> Vec<Option<T>> {
+    ids.iter().take(entries).enumerate().map(|(k, &id)| if open(id) { picture(id, k) } else { None }).collect()
 }
 
 fn paint_menu(hwnd: HWND) {
@@ -3385,6 +3389,24 @@ pub unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stack's list of A, B, C with B closed while it is open: A's and C's rows keep their own
+    /// pictures (C's never shows on B's row), B's row has none, and B is never asked for one.
+    #[test]
+    fn a_closed_window_keeps_its_row_in_the_lists_pictures() {
+        let (a, b, c) = (11u64, 22u64, 33u64);
+        let mut asked = Vec::new();
+        let pictures = list_pictures(&[a, b, c], 3, |id| id != b, |id, k| {
+            asked.push((id, k));
+            Some(id)
+        });
+        assert_eq!(pictures, vec![Some(a), None, Some(c)]);
+        assert_eq!(asked, vec![(a, 0), (c, 2)]);
+        // Every window open: one picture per row, in the rows' order.
+        assert_eq!(list_pictures(&[a, b, c], 3, |_| true, |id, _| Some(id)), vec![Some(a), Some(b), Some(c)]);
+        // Never more pictures than rows.
+        assert_eq!(list_pictures(&[a, b, c], 2, |_| true, |id, _| Some(id)).len(), 2);
+    }
 
     #[test]
     fn start_open_needs_both_paint_and_show_in_either_order_and_counts_once() {
