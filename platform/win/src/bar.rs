@@ -836,6 +836,16 @@ impl App {
         }
     }
 
+    /// A window's picture for drawing `side` pixels square (a stack's list drawn from the masters
+    /// above size 1): the classic one Bevel95 has for it at that size, else the window's own large
+    /// picture where it is at least that large; None: the small one stands in.
+    pub fn window_icon_at(&self, id: u64, side: i32) -> Option<Icon> {
+        match self.classic_of(id) {
+            Some(kind) => Some(self.classic_picture(kind, side)),
+            None => self.big_window_icons.get(&id).cloned().flatten().filter(|i| i.width >= side),
+        }
+    }
+
     /// The bar's top on the screen, as last placed.
     pub fn bar_top(&self) -> i32 {
         self.placed.top

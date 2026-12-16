@@ -2887,6 +2887,11 @@ fn seven_wheel(hwnd: HWND, delta: i16) {
 /// The menu's picture at its window's size, painted over `back` (what its see-through pixels show:
 /// none but XP's and 7's Start menus have any).
 fn render(app: &crate::bar::App, popup: &Popup, back: u32) -> Framebuffer {
+    if seven_popup_sharp(app, popup.style)
+        && let Some(big) = popup_from_masters(app, popup)
+    {
+        return big;
+    }
     let under = Framebuffer::new(popup.layout.width, popup.layout.height, back);
     let mut fb = under.clone();
     let scale = popup_scale(app, popup.style);
@@ -2909,6 +2914,34 @@ fn render(app: &crate::bar::App, popup: &Popup, back: u32) -> Framebuffer {
         }
     }
     big
+}
+
+/// Windows 7's popup menus and a stack's list above size 1 drawn sharp from their masters
+/// (2026-12-15, stage 4): the 7 style (never Vista), `seven_drawn = upscaled`, a size above 1.
+fn seven_popup_sharp(app: &crate::bar::App, style: MenuStyle) -> bool {
+    matches!(style, MenuStyle::SevenPopup | MenuStyle::SevenList) && !app.vista() && app.seven_upscaled_now() && popup_scale(app, style).quarters() > 4
+}
+
+/// A popup menu or a stack's list drawn from the masters (`seven4::popup`): its 1x painting runs as
+/// always and what it was given is drawn anew at the size, the list's windows' pictures at their
+/// final size where the bar has them large. None: nothing was recorded (the exact way stands in).
+fn popup_from_masters(app: &crate::bar::App, popup: &Popup) -> Option<Framebuffer> {
+    use bevel_core::seven4::{bar::Letters, popup as hd};
+    let scale = popup_scale(app, popup.style);
+    let mut fb = Framebuffer::new(popup.layout.width, popup.layout.height, 0);
+    let ((), rec) = hd::record(|| paint::paint_menu(&mut fb, app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
+    let rec = rec?;
+    let bigs: Vec<Option<bevel_core::fb::Icon>> = match (&popup.kind, &rec) {
+        (Kind::Windows(ids), hd::Recorded::List { dpi, .. }) => {
+            let side = scale.len(bevel_core::seven::popup::ListGeo::of(*dpi).icon);
+            ids.iter().filter(|id| app.windows.iter().any(|w| w.id == **id)).map(|&id| app.window_icon_at(id, side)).collect()
+        }
+        _ => Vec::new(),
+    };
+    let letters = if app.seven_smooth_letters { Letters::Smooth } else { Letters::Original };
+    let (big, _) = hd::upscale(&rec, scale, letters, &bigs);
+    let (w, h) = (scale.len(popup.layout.width), scale.len(popup.layout.height));
+    ((big.width, big.height) == (w, h)).then_some(big)
 }
 
 fn paint_menu(hwnd: HWND) {

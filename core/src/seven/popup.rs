@@ -114,7 +114,7 @@ fn at_size(fb: &mut Framebuffer, pic: Pic, state: i32, x: i32, y: i32) {
 }
 
 /// The row in a font's cell where capital letters start, and how tall they are.
-fn capitals(font: &Font) -> (i32, i32) {
+pub(crate) fn capitals(font: &Font) -> (i32, i32) {
     let g = font.glyph('H');
     let rows: Vec<i32> = (0..font.height).filter(|&row| (0..g.ink_w).any(|c| g.ink[(row * g.ink_w + c) as usize])).collect();
     (rows.first().copied().unwrap_or(0), rows.len() as i32)
@@ -122,7 +122,7 @@ fn capitals(font: &Font) -> (i32, i32) {
 
 /// The top of a line of letters whose capitals are centred in `h` rows from `y` (the odd row
 /// below), moved down by `dy`.
-fn text_top(font: &Font, y: i32, h: i32, dy: i32) -> i32 {
+pub(crate) fn text_top(font: &Font, y: i32, h: i32, dy: i32) -> i32 {
     let (top, cap) = capitals(font);
     y + (h - cap - 1) / 2 - top + dy
 }
@@ -178,7 +178,7 @@ impl Geo {
 
 /// The letters' place in an entry, relative to capitals centred in it: measured per scale on the
 /// owner's captures (`probe_popup_letters`; past 200% the 200% one).
-fn text_dy(q: i32) -> i32 {
+pub(crate) fn text_dy(q: i32) -> i32 {
     [0, 1, 2, 2, 2][((q - 4).clamp(0, 4)) as usize]
 }
 
@@ -213,6 +213,10 @@ pub fn layout(menu: &Menu, dpi: Dpi) -> MenuLayout {
 
 /// Paints a popup menu (`fb` as `layout` makes it).
 pub fn paint(fb: &mut Framebuffer, menu: &Menu, l: &MenuLayout, dpi: Dpi) {
+    // (kept only while a recording runs: the menu drawn from its masters above size 1; never Vista's)
+    if !menu.vista {
+        crate::seven4::popup::note(|| crate::seven4::popup::Recorded::Popup { menu: menu.clone(), layout: l.clone(), dpi });
+    }
     let g = Geo::of(dpi);
     let q = dpi.quarters();
     let font = dpi.letters(false);
@@ -331,6 +335,7 @@ pub fn list_paint(fb: &mut Framebuffer, menu: &Menu, l: &MenuLayout, dpi: Dpi) {
     if menu.vista {
         return vista_list_paint(fb, menu, l);
     }
+    crate::seven4::popup::note(|| crate::seven4::popup::Recorded::List { menu: menu.clone(), layout: l.clone(), dpi });
     let g = ListGeo::of(dpi);
     let font = dpi.letters(false);
     nine(fb, LIST_FACE, 0, Rect::new(0, 0, l.width, l.height), (2, 2, 2, 2));
@@ -424,6 +429,7 @@ pub fn tooltip_paint_vista(fb: &mut Framebuffer, text: &str, behind: u32) {
 
 pub fn tooltip_paint(fb: &mut Framebuffer, dpi: Dpi, text: &str, behind: u32) {
     let (w, h) = (fb.width, fb.height);
+    crate::seven4::popup::note(|| crate::seven4::popup::Recorded::Tip { text: text.to_string(), size: (w, h), dpi });
     let font = dpi.letters(false);
     for y in 0..h {
         for x in 0..w {

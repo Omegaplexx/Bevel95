@@ -3769,7 +3769,175 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         caption: "The same over a dark backdrop",
         image: seven_hd_menu_corners(rgb(0x101820)),
     });
+    // 2026-12-15, stage 4: popup menus, a stack's list and tooltips drawn from their masters (the
+    // same under Aero and Basic: Windows 7's Menu, Tooltip and list pictures have no glass).
+    for (q, label) in [(6, "1-5"), (8, "2"), (16, "4")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-popup-{label}"),
+            caption: "7's popup menu (the bar's right-click menu, made-up check) drawn from Bevel95's own masters (2026-12-15): border, face, gutter, the entry under the pointer, separators, the check on its background, the submenu arrow, a grayed entry, the access keys' lines; Windows 7's own letters at the size",
+            image: seven_hd_popup_scene(q, false),
+        });
+    }
+    scenes.push(Scene {
+        section,
+        name: "win7-hd-window-menu-2".into(),
+        caption: "7's window menu at 2 from its masters: Restore, Minimize, Maximize and Close's pictures (grayed where the entry is), Close under the pointer with its shortcut",
+        image: seven_hd_popup_scene(8, true),
+    });
+    for (q, label) in [(6, "1-5"), (8, "2"), (16, "4")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-list-{label}"),
+            caption: "7's list of a stack's windows from its masters (1045, the second window under the pointer: 1034's fourth state), the windows' pictures at their final size from a large one, white letters",
+            image: seven_hd_list_scene(q),
+        });
+    }
+    for (q, label) in [(6, "1-5"), (8, "2"), (16, "4")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-tooltip-{label}"),
+            caption: "7's tooltips from their master (881) over a made-up two-coloured backdrop: the clock's and the bar's own (Start), their rounded corners' fractional coverage over what is behind",
+            image: seven_hd_tooltip_scene(q),
+        });
+    }
     scenes
+}
+
+/// 7's popup menu at Bevel95's size `quarters` drawn from its masters (`seven4::popup`): the bar's
+/// right-click menu with a check and a grayed entry, its access keys shown, the fourth entry under
+/// the pointer; or (`window`) the window menu of a maximized window, Close under the pointer.
+fn seven_hd_popup_scene(quarters: i32, window: bool) -> Framebuffer {
+    use bevel_core::paint::Mark;
+    let dpi = bevel_core::seven::Dpi::P100;
+    let scale = Scale::from_quarters(quarters);
+    let mut menu = if window {
+        let state = bevel_core::window_menu::WindowState { maximized: true, resizable: true, has_minimize_box: true, has_maximize_box: true, closable: true, ..Default::default() };
+        let mut m = bevel_core::window_menu::menu(Era::Win2000, state);
+        m.hover = Some(6);
+        m
+    } else {
+        let item = |s: &str| MenuEntry::item(s, None);
+        let mut entries = vec![MenuEntry::submenu("&Toolbars", None), MenuEntry::separator()];
+        entries.extend(["Ca&scade windows", "Show windows stac&ked", "Show windows side by s&ide", "Show the &desktop"].map(item));
+        entries.extend([MenuEntry::separator(), item("Start Tas&k Manager"), MenuEntry::separator(), item("&Lock the taskbar"), item("P&roperties")]);
+        entries[5].disabled = true;
+        entries[9].mark = Some(Mark::Check);
+        let mut m = Menu::new(entries);
+        m.hover = Some(3);
+        m.show_keys = true;
+        m
+    };
+    menu.seven_dpi = Some(dpi);
+    let layout = bevel_core::seven::popup::layout(&menu, dpi);
+    let mut fb = Framebuffer::new(layout.width, layout.height, 0);
+    let ((), rec) = bevel_core::seven4::popup::record(|| bevel_core::seven::popup::paint(&mut fb, &menu, &layout, dpi));
+    let (pic, _) = bevel_core::seven4::popup::upscale(&rec.expect("the popup was recorded"), scale, bevel_core::seven4::bar::Letters::Smooth, &[]);
+    pic
+}
+
+/// 7's list of a stack's three windows at Bevel95's size `quarters` from its masters, the second
+/// under the pointer, the first window's picture given large (as the bar has it), the others small.
+fn seven_hd_list_scene(quarters: i32) -> Framebuffer {
+    let dpi = bevel_core::seven::Dpi::P100;
+    let scale = Scale::from_quarters(quarters);
+    let mut menu = Menu::new(["Inbox - Mail", "Notes - Notepad", "Pictures"].iter().zip([&MAIL, &DOCUMENT, &FOLDER]).map(|(n, a)| MenuEntry::item(n, Some(icon(a, 1)))).collect());
+    menu.hover = Some(1);
+    menu.seven_dpi = Some(dpi);
+    let layout = bevel_core::seven::popup::list_layout(&menu, dpi);
+    let mut fb = Framebuffer::new(layout.width, layout.height, 0);
+    let ((), rec) = bevel_core::seven4::popup::record(|| bevel_core::seven::popup::list_paint(&mut fb, &menu, &layout, dpi));
+    let bigs = [Some(icon(&MAIL, 4)), None, None];
+    let (pic, _) = bevel_core::seven4::popup::upscale(&rec.expect("the list was recorded"), scale, bevel_core::seven4::bar::Letters::Smooth, &bigs);
+    pic
+}
+
+/// 7's tooltips at Bevel95's size `quarters` from their master over a made-up backdrop (left half
+/// light, right half dark): the clock's (its date) and the bar's own (Start), each laid by its
+/// shares as the layered window shows it.
+fn seven_hd_tooltip_scene(quarters: i32) -> Framebuffer {
+    use bevel_core::seven::popup as sp;
+    let dpi = bevel_core::seven::Dpi::P100;
+    let scale = Scale::from_quarters(quarters);
+    let tips: Vec<(Framebuffer, Vec<u8>)> = [("Tuesday, December 15, 2026", false), ("Start", true)]
+        .iter()
+        .map(|&(text, bar)| {
+            let (w, h) = if bar { sp::bar_tooltip_size(dpi, text) } else { sp::tooltip_size(dpi, text) };
+            let mut fb = Framebuffer::new(w, h, rgb(0xFFFFFF));
+            let ((), rec) = bevel_core::seven4::popup::record(|| sp::tooltip_paint(&mut fb, dpi, text, rgb(0xFFFFFF)));
+            match bevel_core::seven4::popup::upscale(&rec.expect("the tooltip was recorded"), scale, bevel_core::seven4::bar::Letters::Smooth, &[]) {
+                (pic, Some(shares)) => (pic, shares),
+                (pic, None) => (pic, Vec::new()),
+            }
+        })
+        .collect();
+    let pad = scale.len(6);
+    let w = tips.iter().map(|(p, _)| p.width).max().unwrap_or(0) + 2 * pad;
+    let h = tips.iter().map(|(p, _)| p.height + pad).sum::<i32>() + pad;
+    let mut out = Framebuffer::new(w, h, 0);
+    for y in 0..h {
+        for x in 0..w {
+            out.set(x, y, if x < w / 2 { rgb(0xE8E4D8) } else { rgb(0x1E3050) });
+        }
+    }
+    let mut y0 = pad;
+    for (pic, shares) in &tips {
+        for y in 0..pic.height {
+            for x in 0..pic.width {
+                let (p, a) = (pic.get(x, y), u32::from(shares[(y * pic.width + x) as usize]));
+                let b = out.get(pad + x, y0 + y);
+                let ch = |sh: u32| (((p >> sh) & 255).min(a) + (((b >> sh) & 255) * (255 - a) + 127) / 255).min(255);
+                out.set(pad + x, y0 + y, 0xFF00_0000 | ch(16) << 16 | ch(8) << 8 | ch(0));
+            }
+        }
+        y0 += pic.height + pad;
+    }
+    out
+}
+
+/// 2026-12-15, stage 4: recording a 7 popup menu's, list's and tooltip's 1x painting
+/// (`seven4::popup::record`) changes nothing of it, and what is drawn from the record is as large as
+/// the 1x picture enlarged; Vista's menus are never recorded.
+#[test]
+fn recording_the_seven_popups_does_not_change_their_painting() {
+    use bevel_core::seven::popup as sp;
+    use bevel_core::seven4::popup as hd;
+    let dpi = bevel_core::seven::Dpi::P100;
+    let mut menu = Menu::new(vec![MenuEntry::submenu("&Toolbars", None), MenuEntry::separator(), MenuEntry::item("P&roperties", None)]);
+    menu.hover = Some(2);
+    let layout = sp::layout(&menu, dpi);
+    let mut plain = Framebuffer::new(layout.width, layout.height, 0);
+    sp::paint(&mut plain, &menu, &layout, dpi);
+    let mut recorded = Framebuffer::new(layout.width, layout.height, 0);
+    let ((), rec) = hd::record(|| sp::paint(&mut recorded, &menu, &layout, dpi));
+    assert_eq!(plain, recorded);
+    let rec = rec.expect("recorded");
+    let list_layout = sp::list_layout(&menu, dpi);
+    let mut plain_list = Framebuffer::new(list_layout.width, list_layout.height, 0);
+    sp::list_paint(&mut plain_list, &menu, &list_layout, dpi);
+    let mut rec_list = Framebuffer::new(list_layout.width, list_layout.height, 0);
+    let ((), list) = hd::record(|| sp::list_paint(&mut rec_list, &menu, &list_layout, dpi));
+    assert_eq!(plain_list, rec_list);
+    let (tw, th) = sp::tooltip_size(dpi, "Start");
+    let mut plain_tip = Framebuffer::new(tw, th, rgb(0xFFFFFF));
+    sp::tooltip_paint(&mut plain_tip, dpi, "Start", rgb(0xFFFFFF));
+    let mut rec_tip = Framebuffer::new(tw, th, rgb(0xFFFFFF));
+    let ((), tip) = hd::record(|| sp::tooltip_paint(&mut rec_tip, dpi, "Start", rgb(0xFFFFFF)));
+    assert_eq!(plain_tip, rec_tip);
+    for q in [5, 6, 8, 11, 16] {
+        let s = Scale::from_quarters(q);
+        for (rec, (w, h)) in [(&rec, (layout.width, layout.height)), (list.as_ref().expect("list"), (list_layout.width, list_layout.height)), (tip.as_ref().expect("tip"), (tw, th))] {
+            let (pic, shares) = hd::upscale(rec, s, bevel_core::seven4::bar::Letters::Smooth, &[]);
+            assert_eq!((pic.width, pic.height), (s.len(w), s.len(h)), "{q}");
+            if let Some(shares) = shares {
+                assert_eq!(shares.len(), (pic.width * pic.height) as usize);
+            }
+        }
+    }
+    let mut vista = menu.clone();
+    vista.vista = true;
+    let ((), none) = hd::record(|| sp::paint(&mut plain, &vista, &layout, dpi));
+    assert!(none.is_none(), "Vista's menus are never recorded");
 }
 
 /// 2026-12-15: recording 7's Start menu's 1x painting (`seven4::menu::record`) changes nothing of it,

@@ -1,0 +1,266 @@
+//! Windows 7's popup menus, a stack's list of windows and its tooltips above size 1, drawn sharp from
+//! the masters (stage 4, 2026-12-15).
+//!
+//! As the bar and the Start menu: the 1x painting runs as always (`seven::popup::paint`,
+//! `list_paint`, `tooltip_paint`), what it was given is recorded (`record`, `note`), and the picture
+//! is drawn anew at the size from that record (`upscale`, `tip`), its 100% layout times the size;
+//! nothing of it is the 1x picture enlarged:
+//! - a popup menu (the bar's right-click menu and its submenus, Bevel95's own submenu among them, a
+//!   slot's window menu, the notification icons' menus): the border (975), the face (974), the
+//!   gutter (979), the entry under the pointer (980), the separator (981), the check's background
+//!   (978) and the check or bullet (the 96 DPI design at every size, as the hand-off asks), the
+//!   submenu arrow (982), the window menu's four pictures (983 to 986), the letters by
+//!   `seven_letters`, the access key's line one pixel times the size;
+//! - a stack's list: its face (1045), the entry under the pointer (1034, its fourth state), the
+//!   windows' pictures at their final size (their large picture where the bar has it), white letters;
+//! - a tooltip (881): its rounded corners' fractional coverage given to the layered window as each
+//!   pixel's share (the hand-off: "composite the edge coverage over the actual background").
+//!
+//! Size 1, `seven_drawn = exact` and Vista never come here (the platform's gate; Vista's menus are
+//! never recorded).
+
+use std::cell::RefCell;
+
+use super::bar::Letters;
+use super::menu::{Master, fill, letters, letters_fit, master, picture, put};
+use crate::art::Look;
+use crate::fb::{Framebuffer, Icon, Rect};
+use crate::paint::{EntryKind, Mark, Menu, MenuGlyph, MenuLayout};
+use crate::scale::Scale;
+use crate::seven::Dpi;
+use crate::seven::popup::{self as sp, Geo, ListGeo};
+use crate::text::split_access_key;
+
+/// What a 1x painting of one of Windows 7's popup surfaces was given.
+#[derive(Clone, Debug)]
+pub enum Recorded {
+    /// A popup menu and its layout (`seven::popup::paint`).
+    Popup { menu: Menu, layout: MenuLayout, dpi: Dpi },
+    /// A stack's list of windows (`seven::popup::list_paint`).
+    List { menu: Menu, layout: MenuLayout, dpi: Dpi },
+    /// A tooltip: its text and its 1x size (`seven::popup::tooltip_paint`).
+    Tip { text: String, size: (i32, i32), dpi: Dpi },
+}
+
+thread_local! {
+    static RECORD: RefCell<Option<Option<Recorded>>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` (a 1x painting) and gives back what the last popup surface painted in it was given.
+pub fn record<R>(f: impl FnOnce() -> R) -> (R, Option<Recorded>) {
+    RECORD.with(|r| *r.borrow_mut() = Some(None));
+    let out = f();
+    let rec = RECORD.with(|r| r.borrow_mut().take()).flatten();
+    (out, rec)
+}
+
+/// Called by the 1x painters: what they were given, made (`make`) and kept only while a recording
+/// runs.
+pub(crate) fn note(make: impl FnOnce() -> Recorded) {
+    RECORD.with(|r| {
+        if let Some(slot) = r.borrow_mut().as_mut() {
+            *slot = Some(make());
+        }
+    });
+}
+
+// The masters (the hand-off's `menus-popup` and, for the list, `preview`).
+const BORDER: Master = master!("seven4/popup-border-975", 12, 12, 1);
+const FACE: Master = master!("seven4/popup-background-974", 4, 4, 1);
+const GUTTER: Master = master!("seven4/popup-gutter-979", 12, 4, 1);
+const ITEM: Master = master!("seven4/popup-item-980", 28, 84, 4);
+const SEPARATOR: Master = master!("seven4/popup-separator-981", 4, 24, 1);
+const CHECK_BACK: Master = master!("seven4/popup-check-back-978", 28, 28, 3);
+const CHECK: Master = master!("seven4/popup-check-96", 64, 64, 4);
+const ARROW: Master = master!("seven4/popup-arrow-982", 36, 36, 2);
+const CLOSE: Master = master!("seven4/popup-close-983", 44, 40, 2);
+const MAXIMIZE: Master = master!("seven4/popup-maximize-984", 44, 40, 2);
+const MINIMIZE: Master = master!("seven4/popup-minimize-985", 44, 40, 2);
+const RESTORE: Master = master!("seven4/popup-restore-986", 44, 40, 2);
+const TIP: Master = master!("seven4/tooltip-881", 36, 88, 1);
+const LIST_FACE: Master = master!("seven4/stack-list-1045", 20, 20, 1);
+const LIST_HOT: Master = master!("seven4/stack-list-hot-1034", 28, 56, 5);
+
+const ZERO: super::Margins = (0, 0, 0, 0);
+
+/// A label with its access key ("&") at the 1x cell (x, y), the key's line under it when `keys`.
+#[allow(clippy::too_many_arguments)]
+fn label(fb: &mut Framebuffer, scale: Scale, how: Letters, dpi: Dpi, (x, y): (i32, i32), text: &str, color: u32, keys: bool, clip: Rect) {
+    let font = dpi.letters(false);
+    let (plain, key) = split_access_key(text);
+    letters(fb, scale, how, font, dpi.segoe_px(), false, (x, y), &plain, color, false, clip);
+    if let Some(k) = key.filter(|_| keys) {
+        let before: String = plain.chars().take(k).collect();
+        let ch: String = plain.chars().skip(k).take(1).collect();
+        let (x0, w) = (x + font.measure(&before), font.measure(&ch).max(1));
+        fill(fb, Rect::new(x0, y + font.ascent + 1, w, 1), scale, color, clip);
+    }
+}
+
+/// The popup menu drawn at `scale` (above 1) from what its 1x painting was given: the picture, as
+/// large as the 1x one enlarged (`Scale::len` of its width and height), opaque.
+pub fn upscale_popup(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: Letters) -> Framebuffer {
+    let g = Geo::of(dpi);
+    let q = dpi.quarters();
+    let font = dpi.letters(false);
+    let (w, h) = (l.width, l.height);
+    let mut fb = Framebuffer::new(scale.len(w), scale.len(h), 0);
+    let clip = Rect::new(0, 0, fb.width, fb.height);
+    put(&mut fb, BORDER, 0, (1, 1, 1, 1), Rect::new(0, 0, w, h), scale, clip);
+    let inner = Rect::new(g.border, g.border, w - 2 * g.border, h - 2 * g.border);
+    put(&mut fb, FACE, 0, ZERO, inner, scale, clip);
+    put(&mut fb, GUTTER, 0, (0, 2, 0, 0), Rect::new(g.border, g.border, g.gutter, inner.h), scale, clip);
+    for (i, (e, r)) in menu.entries.iter().zip(&l.rects).enumerate() {
+        if e.kind == EntryKind::Separator {
+            put(&mut fb, SEPARATOR, 0, ZERO, Rect::new(g.border + g.gutter, r.y + 1, w - 2 * g.border - g.gutter, 6), scale, clip);
+            continue;
+        }
+        if menu.hover == Some(i) {
+            put(&mut fb, ITEM, if e.disabled { 3 } else { 1 }, (3, 3, 3, 3), *r, scale, clip);
+        }
+        let off = i32::from(e.disabled);
+        if let Some(mark) = e.mark {
+            // (the 1x painting's square of the check and 6, centred in the entry; the check the 96
+            // DPI design's 16 centred in it)
+            let side = g.check + 6;
+            let back = Rect::new(g.border, r.y + (r.h - side) / 2, side, side);
+            put(&mut fb, CHECK_BACK, 1 - off, (3, 3, 3, 3), back, scale, clip);
+            let state = match mark {
+                Mark::Check => off,
+                Mark::Bullet => 2 + off,
+            };
+            let c = g.check;
+            put(&mut fb, CHECK, state, ZERO, Rect::new(back.x + (back.w - c) / 2, back.y + (back.h - c) / 2, c, c), scale, clip);
+        }
+        if let Some(glyph) = e.glyph {
+            let pic = match glyph {
+                MenuGlyph::Restore => RESTORE,
+                MenuGlyph::Minimize => MINIMIZE,
+                MenuGlyph::Maximize => MAXIMIZE,
+                MenuGlyph::Close => CLOSE,
+            };
+            put(&mut fb, pic, off, ZERO, Rect::new(g.border + (g.gutter - 11) / 2, r.y + (r.h - 10) / 2, 11, 10), scale, clip);
+        }
+        let color = if e.disabled { sp::DISABLED } else { sp::TEXT };
+        let (text, shortcut) = e.parts();
+        let y = sp::text_top(font, r.y, r.h, sp::text_dy(q));
+        label(&mut fb, scale, how, dpi, (g.text_x, y), text, color, menu.show_keys, clip);
+        if let Some(s) = shortcut {
+            let right = g.border + 22;
+            letters(&mut fb, scale, how, font, dpi.segoe_px(), false, (w - right - font.measure(s), y), s, color, false, clip);
+        }
+        if e.kind == EntryKind::Submenu {
+            put(&mut fb, ARROW, off, ZERO, Rect::new(w - 19, r.y + (r.h - 9) / 2, 9, 9), scale, clip);
+        }
+    }
+    opaque(fb)
+}
+
+/// The colours over black made opaque (a plain window shows them so; the 1x painting is laid over
+/// black the same way).
+fn opaque(mut fb: Framebuffer) -> Framebuffer {
+    for p in &mut fb.pixels {
+        *p |= 0xFF00_0000;
+    }
+    fb
+}
+
+/// A stack's list drawn at `scale` (above 1) from what its 1x painting was given; `bigs`: each
+/// window's large picture where the bar has one (drawn at the final size instead of the entry's
+/// small one).
+pub fn upscale_list(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: Letters, bigs: &[Option<Icon>]) -> Framebuffer {
+    let g = ListGeo::of(dpi);
+    let font = dpi.letters(false);
+    let mut fb = Framebuffer::new(scale.len(l.width), scale.len(l.height), 0);
+    let clip = Rect::new(0, 0, fb.width, fb.height);
+    put(&mut fb, LIST_FACE, 0, (2, 2, 2, 2), Rect::new(0, 0, l.width, l.height), scale, clip);
+    for (i, (e, r)) in menu.entries.iter().zip(&l.rects).enumerate() {
+        if menu.hover == Some(i) {
+            put(&mut fb, LIST_HOT, 3, (3, 3, 3, 6), *r, scale, clip);
+        }
+        let row = Rect::new(r.x, r.y, r.w, g.pitch);
+        let place = Rect::new(r.x + g.icon_x, row.y + (row.h - g.icon) / 2, g.icon, g.icon);
+        match (bigs.get(i).cloned().flatten(), &e.icon) {
+            (Some(big), _) => picture(&mut fb, &big, scale.rect(place), clip),
+            (None, Some(icon)) => {
+                let at = Rect::new(place.x + (g.icon - icon.width) / 2, place.y + (g.icon - icon.height) / 2, icon.width, icon.height);
+                picture(&mut fb, icon, scale.rect(at), clip);
+            }
+            (None, None) => {}
+        }
+        let y = sp::text_top(font, row.y, row.h, 1);
+        label(&mut fb, scale, how, dpi, (r.x + g.icon_x + g.icon + g.gap, y), &e.label, sp::LIST_TEXT, false, clip);
+    }
+    opaque(fb)
+}
+
+/// A tooltip for `text`, 1x size `size`, drawn at `scale` (above 1) from its master: the picture
+/// over black and each pixel's share (its rounded corners fractional), as a layered window takes
+/// them.
+pub fn tip(text: &str, size: (i32, i32), dpi: Dpi, scale: Scale, how: Letters) -> (Framebuffer, Vec<u8>) {
+    let (w, h) = size;
+    let font = dpi.letters(false);
+    let mut fb = Framebuffer::new(scale.len(w), scale.len(h), 0);
+    let clip = Rect::new(0, 0, fb.width, fb.height);
+    put(&mut fb, TIP, 0, (4, 4, 4, 4), Rect::new(0, 0, w, h), scale, clip);
+    let x = 6 * dpi.quarters() / 4;
+    // (the box hugs its text: Windows 7's own letters kept within the 1x line times the size)
+    letters_fit(&mut fb, scale, how, font, dpi.segoe_px(), false, (x, sp::text_top(font, 0, h, 0)), text, sp::TIP_TEXT, false, clip, true);
+    let shares = fb.pixels.iter().map(|p| (p >> 24) as u8).collect();
+    (opaque(fb), shares)
+}
+
+/// What was recorded drawn at `scale`: a menu's or list's opaque picture (`bigs` the list's large
+/// pictures), or a tooltip's picture and shares.
+pub fn upscale(rec: &Recorded, scale: Scale, how: Letters, bigs: &[Option<Icon>]) -> (Framebuffer, Option<Vec<u8>>) {
+    match rec {
+        Recorded::Popup { menu, layout, dpi } => (upscale_popup(menu, layout, *dpi, scale, how), None),
+        Recorded::List { menu, layout, dpi } => (upscale_list(menu, layout, *dpi, scale, how, bigs), None),
+        Recorded::Tip { text, size, dpi } => {
+            let (pic, shares) = tip(text, *size, *dpi, scale, how);
+            (pic, Some(shares))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every master is as large as its frames.
+    #[test]
+    fn every_master_has_its_frames() {
+        for (m, frames) in [
+            (BORDER, 1),
+            (FACE, 1),
+            (GUTTER, 1),
+            (ITEM, 4),
+            (SEPARATOR, 1),
+            (CHECK_BACK, 3),
+            (CHECK, 4),
+            (ARROW, 2),
+            (CLOSE, 2),
+            (MAXIMIZE, 2),
+            (MINIMIZE, 2),
+            (RESTORE, 2),
+            (TIP, 1),
+            (LIST_FACE, 1),
+            (LIST_HOT, 5),
+        ] {
+            assert_eq!(m.pic.bytes().len() as i32, m.w * m.h * 4 * frames, "{}", m.key);
+        }
+    }
+
+    /// The tooltip's corners are see-through and its middle opaque, at every quarter size.
+    #[test]
+    fn a_tooltip_has_soft_corners_and_an_opaque_middle() {
+        for q in 5..=16 {
+            let s = Scale::from_quarters(q);
+            let (pic, shares) = tip("Start", (37, 20), Dpi::P100, s, Letters::Smooth);
+            assert_eq!((pic.width, pic.height), (s.len(37), s.len(20)));
+            assert_eq!(shares[0], 0, "q {q}");
+            assert_eq!(shares[(pic.height / 2 * pic.width + pic.width / 2) as usize], 255, "q {q}");
+            assert!(shares.iter().any(|&a| a > 0 && a < 255), "q {q}: a fractional edge");
+        }
+    }
+}

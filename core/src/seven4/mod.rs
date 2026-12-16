@@ -14,10 +14,13 @@
 //!   column at any quarter size and any place.
 //! - [`orb`]: the Start orb from its 8x strip (limited Lanczos 3).
 //! - [`bar`]: the taskbar and the orb, Aero and Basic (stage 2).
+//! - [`menu`]: the Start menu (stage 3).
+//! - [`popup`]: popup menus, a stack's list and tooltips (stage 4).
 
 pub mod bar;
 pub mod menu;
 pub mod orb;
+pub mod popup;
 
 use crate::fb::Rect;
 use crate::scale::Scale;

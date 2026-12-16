@@ -72,11 +72,11 @@ pub(crate) fn note(menu: &SevenMenu, l: &MenuLayout) {
 /// A master: its key, its bytes (premultiplied RGBA8), its width and one frame's height (frames
 /// stacked down).
 #[derive(Clone, Copy)]
-struct Master {
-    key: &'static str,
-    pic: Pic,
-    w: i32,
-    h: i32,
+pub(super) struct Master {
+    pub(super) key: &'static str,
+    pub(super) pic: Pic,
+    pub(super) w: i32,
+    pub(super) h: i32,
 }
 
 macro_rules! master {
@@ -84,6 +84,7 @@ macro_rules! master {
         Master { key: $key, pic: crate::art::pic_exactly::<{ $w * $h * $frames * 4 }>($key, Look::Win7), w: $w, h: $h }
     };
 }
+pub(super) use master;
 
 // Aero's body (the hand-off's `menu`), its masks, and the search view's.
 const LEFT: Master = master!("seven4/menu-left-811", 80, 1368, 1);
@@ -152,7 +153,7 @@ fn widths(e: [i32; 4]) -> [i32; 3] {
 /// Frame `frame` of `m` laid into the 1x rectangle `r` (its slice margins `m1` in 1x pixels; the
 /// master's are four times them) at `scale`: where it goes on the screen, and the picture, made
 /// once and kept.
-fn framed(m: Master, frame: i32, m1: Margins, r: Rect, scale: Scale) -> (i32, i32, Rc<Pm>) {
+pub(super) fn framed(m: Master, frame: i32, m1: Margins, r: Rect, scale: Scale) -> (i32, i32, Rc<Pm>) {
     let xs = snapped_edges(scale, r.x, r.w, m1.0, m1.1);
     let ys = snapped_edges(scale, r.y, r.h, m1.2, m1.3);
     let pic = STORE.with(|s| {
@@ -165,7 +166,7 @@ fn framed(m: Master, frame: i32, m1: Margins, r: Rect, scale: Scale) -> (i32, i3
 
 /// A premultiplied pixel over another (its alpha too), each channel `s + d (255 - a) / 255`.
 #[inline]
-fn over_pm(dst: u32, src: u32) -> u32 {
+pub(super) fn over_pm(dst: u32, src: u32) -> u32 {
     let a = src >> 24;
     if a == 255 || dst == 0 {
         return src;
@@ -178,7 +179,7 @@ fn over_pm(dst: u32, src: u32) -> u32 {
 }
 
 /// `pic` laid at (x, y) over the canvas (premultiplied, its alpha kept), within `clip`.
-fn lay(fb: &mut Framebuffer, pic: &Pm, x: i32, y: i32, clip: Rect) {
+pub(super) fn lay(fb: &mut Framebuffer, pic: &Pm, x: i32, y: i32, clip: Rect) {
     let (x0, y0) = (x.max(clip.x).max(0), y.max(clip.y).max(0));
     let (x1, y1) = ((x + pic.w).min(clip.right()).min(fb.width), (y + pic.h).min(clip.bottom()).min(fb.height));
     for yy in y0..y1 {
@@ -195,7 +196,7 @@ fn lay(fb: &mut Framebuffer, pic: &Pm, x: i32, y: i32, clip: Rect) {
 
 /// Frame `frame` of `m` into the 1x rectangle `r` (margins `m1`), laid over the canvas within `clip`.
 #[allow(clippy::too_many_arguments)]
-fn put(fb: &mut Framebuffer, m: Master, frame: i32, m1: Margins, r: Rect, scale: Scale, clip: Rect) {
+pub(super) fn put(fb: &mut Framebuffer, m: Master, frame: i32, m1: Margins, r: Rect, scale: Scale, clip: Rect) {
     if r.w <= 0 || r.h <= 0 {
         return;
     }
@@ -204,7 +205,7 @@ fn put(fb: &mut Framebuffer, m: Master, frame: i32, m1: Margins, r: Rect, scale:
 }
 
 /// A one-coloured 1x rectangle `r` (a line of the search's headers, the caret) at the size.
-fn fill(fb: &mut Framebuffer, r: Rect, scale: Scale, color: u32, clip: Rect) {
+pub(super) fn fill(fb: &mut Framebuffer, r: Rect, scale: Scale, color: u32, clip: Rect) {
     if r.w <= 0 || r.h <= 0 {
         return;
     }
@@ -218,7 +219,7 @@ fn fill(fb: &mut Framebuffer, r: Rect, scale: Scale, color: u32, clip: Rect) {
 
 /// A straight-alpha picture resampled into the screen rectangle `r` (premultiplied first: no dark
 /// fringe), laid over the canvas within `clip`.
-fn picture(fb: &mut Framebuffer, icon: &Icon, r: Rect, clip: Rect) {
+pub(super) fn picture(fb: &mut Framebuffer, icon: &Icon, r: Rect, clip: Rect) {
     if icon.width <= 0 || icon.height <= 0 || r.w <= 0 || r.h <= 0 {
         return;
     }
@@ -399,7 +400,14 @@ fn compose(fb: &mut Framebuffer, cover: &[u8], l: &MenuLayout, scale: Scale, o: 
 /// (`Letters::Original`), their ink's left and capitals' top on the 1x ones times the size; on
 /// glass as Windows 7 draws letters there.
 #[allow(clippy::too_many_arguments)]
-fn letters(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, (x1, y1): (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect) {
+pub(super) fn letters(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, cell: (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect) {
+    letters_fit(fb, scale, how, font1, px1, italic, cell, text, color, on_glass, clip, false);
+}
+
+/// `letters`, and with `fit` Windows 7's own letters made a little smaller where they would be wider
+/// than the 1x line times the size (a box that hugs its text, as a tooltip: its margin kept).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn letters_fit(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, (x1, y1): (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect, fit: bool) {
     if text.is_empty() {
         return;
     }
@@ -409,7 +417,13 @@ fn letters(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: 
         Letters::Smooth => {
             let want = f64::from(px1) * s;
             let base = [24, 21, 18, 15, 12].into_iter().find(|&p| f64::from(p) <= want + 1e-9).unwrap_or(12);
-            (crate::text::segoe(base, italic), want / f64::from(base))
+            let font = crate::text::segoe(base, italic);
+            let mut f = want / f64::from(base);
+            let (wide, room) = (f64::from(font.measure(text)) * f, f64::from(font1.measure(text)) * s);
+            if fit && wide > room && wide > 0.0 {
+                f *= room / wide;
+            }
+            (font, f)
         }
     };
     let nearest = how == Letters::Original && scale.is_whole();
@@ -535,7 +549,7 @@ fn normal(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scale, 
 }
 
 /// A straight-alpha picture at its own size with its top-left at (x, y) (premultiplied over).
-fn fb_icon(fb: &mut Framebuffer, icon: &Icon, x: i32, y: i32) {
+pub(super) fn fb_icon(fb: &mut Framebuffer, icon: &Icon, x: i32, y: i32) {
     for iy in 0..icon.height {
         for ix in 0..icon.width {
             let (px, py) = (x + ix, y + iy);
