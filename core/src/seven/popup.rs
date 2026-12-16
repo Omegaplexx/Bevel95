@@ -84,7 +84,7 @@ pub const TIP_TEXT: u32 = 0xFF57_5757;
 /// Vista's unavailable entries' letters (Menu part 8, states 4 to 6) and how far its shortcut
 /// texts end before the menu's right edge (the window menu's "Alt+F4").
 pub const VISTA_DISABLED: u32 = 0xFF80_8080;
-const VISTA_SHORTCUT_RIGHT: i32 = 9;
+pub(crate) const VISTA_SHORTCUT_RIGHT: i32 = 9;
 
 /// Lays state `state` of `pic` as a nine-grid (margins left, right, top, bottom) over `r`.
 fn nine(fb: &mut Framebuffer, pic: Pic, state: i32, r: Rect, m: (i32, i32, i32, i32)) {
@@ -193,10 +193,9 @@ pub fn layout(menu: &Menu, dpi: Dpi) -> MenuLayout {
 
 /// Paints a popup menu (`fb` as `layout` makes it).
 pub fn paint(fb: &mut Framebuffer, menu: &Menu, l: &MenuLayout, dpi: Dpi) {
-    // (kept only while a recording runs: the menu drawn from its masters above size 1; never Vista's)
-    if !menu.vista {
-        crate::seven4::popup::note(|| crate::seven4::popup::Recorded::Popup { menu: menu.clone(), layout: l.clone(), dpi });
-    }
+    // (kept only while a recording runs: the menu drawn from its masters above size 1; Vista's from
+    // its own, `menu.vista`, since 2026-12-15)
+    crate::seven4::popup::note(|| crate::seven4::popup::Recorded::Popup { menu: menu.clone(), layout: l.clone(), dpi });
     let g = Geo::of(dpi);
     let font = dpi.letters(false);
     let (w, h) = (l.width, l.height);
@@ -335,8 +334,8 @@ pub fn list_paint(fb: &mut Framebuffer, menu: &Menu, l: &MenuLayout, dpi: Dpi) {
 /// two Notepads): entries 26 apart with no room above and below, the picture 12 in and centred in
 /// its entry, the letters 7 after it; 25 right of the longest name (PROVISIONAL: one capture).
 const VISTA_LIST_PITCH: i32 = 26;
-const VISTA_LIST_ICON_X: i32 = 12;
-const VISTA_LIST_TEXT_GAP: i32 = 7;
+pub(crate) const VISTA_LIST_ICON_X: i32 = 12;
+pub(crate) const VISTA_LIST_TEXT_GAP: i32 = 7;
 const VISTA_LIST_RIGHT: i32 = 25;
 
 fn vista_list_layout(menu: &Menu) -> MenuLayout {
@@ -349,6 +348,7 @@ fn vista_list_layout(menu: &Menu) -> MenuLayout {
 }
 
 fn vista_list_paint(fb: &mut Framebuffer, menu: &Menu, l: &MenuLayout) {
+    crate::seven4::popup::note(|| crate::seven4::popup::Recorded::List { menu: menu.clone(), layout: l.clone(), dpi: Dpi::P100 });
     let font = Dpi::P100.letters(false);
     nine(fb, VISTA_LIST_FACE, 0, Rect::new(0, 0, l.width, l.height), (2, 3, 2, 3));
     for (i, (e, r)) in menu.entries.iter().zip(&l.rects).enumerate() {
@@ -393,6 +393,7 @@ pub fn tooltip_size_vista(text: &str) -> (i32, i32) {
 /// letters in 575757 (TooltipStyle) 6 in.
 pub fn tooltip_paint_vista(fb: &mut Framebuffer, text: &str, behind: u32) {
     let (w, h) = (fb.width, fb.height);
+    crate::seven4::popup::note(|| crate::seven4::popup::Recorded::VistaTip { text: text.to_string(), size: (w, h) });
     let font = Dpi::P100.letters(false);
     for y in 0..h {
         for x in 0..w {

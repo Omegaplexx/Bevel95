@@ -58,14 +58,14 @@ pub const ARROW_W: i32 = 23;
 pub const NAME_X: i32 = 49;
 pub const ENTRY_X: i32 = LEFT_W + 15;
 /// The bold words' ink boxes: from x 49, 10 rows into All Programs' rows.
-const WORD_X: i32 = 49;
-const WORD_DOWN: i32 = 10;
+pub(crate) const WORD_X: i32 = 49;
+pub(crate) const WORD_DOWN: i32 = 10;
 /// Colours: the program names (the theme's StartPanel part 4 text, 282828), the right column's,
 /// the search hint's, the search band's line.
 pub const PANE_TEXT: u32 = 0xFF28_2828;
 pub const RIGHT_TEXT: u32 = 0xFFFF_FFFF;
 pub const HINT_TEXT: u32 = 0xFF57_5757;
-const BAND_LINE: u32 = 0xFF73_7373;
+pub(crate) const BAND_LINE: u32 = 0xFF73_7373;
 /// A pixel of the pictures below this alpha is see-through (the window's shape).
 const SHAPE_ALPHA: u32 = 10;
 
@@ -118,13 +118,13 @@ const WORD_BACK: (i32, i32, crate::art::Pic) = (28, 9, crate::art::pic_exactly::
 
 /// The states of the power and lock buttons (explorer.exe's 7051, 7052, 7053) and of the arrow
 /// button (712): normal, under the pointer, pressed.
-const NORMAL: i32 = 0;
-const BUTTON_HOT: i32 = 2;
-const BUTTON_PRESSED: i32 = 1;
-const SPLIT_HOT: i32 = 1;
-const SPLIT_PRESSED: i32 = 2;
+pub(crate) const NORMAL: i32 = 0;
+pub(crate) const BUTTON_HOT: i32 = 2;
+pub(crate) const BUTTON_PRESSED: i32 = 1;
+pub(crate) const SPLIT_HOT: i32 = 1;
+pub(crate) const SPLIT_PRESSED: i32 = 2;
 /// All Programs' row under the pointer: the state of 697.
-const ALL_HOT_STATE: i32 = 1;
+pub(crate) const ALL_HOT_STATE: i32 = 1;
 
 /// Every length of the menu (Windows 7's `Geo` at 100% with Vista's widths and foot).
 pub fn geo() -> Geo {
@@ -290,6 +290,8 @@ fn fold_arrow(fb: &mut Framebuffer, r: Rect) {
 /// Paints the menu into `fb` (at least `W` x the menu's height, its top left at (0, 0)): the
 /// window's see-through pixels keep what `fb` holds there.
 pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout) {
+    // (kept only while a recording runs: the menu drawn from its masters above size 1, `vista4`)
+    crate::vista4::menu::note(menu, l);
     let h = menu.height;
     for y in 0..h {
         for x in 0..W {

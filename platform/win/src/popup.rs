@@ -2914,8 +2914,10 @@ fn render(app: &crate::bar::App, popup: &Popup, back: u32) -> Framebuffer {
 
 /// Windows 7's popup menus and a stack's list above size 1 drawn sharp from their masters
 /// (2026-12-15, stage 4): the 7 style (never Vista), `seven_drawn = upscaled`, a size above 1.
+/// Vista's menus and group list since 2026-12-15 (`vista_drawn = upscaled`), from Vista's own masters.
 fn seven_popup_sharp(app: &crate::bar::App, style: MenuStyle) -> bool {
-    matches!(style, MenuStyle::SevenPopup | MenuStyle::SevenList) && !app.vista() && app.seven_upscaled_now() && popup_scale(app, style).quarters() > 4
+    let sharp = if app.vista() { app.vista_upscaled_now() } else { app.seven_upscaled_now() };
+    matches!(style, MenuStyle::SevenPopup | MenuStyle::SevenList) && sharp && popup_scale(app, style).quarters() > 4
 }
 
 /// A popup menu or a stack's list drawn from the masters (`seven4::popup`): its 1x painting runs as
@@ -2934,7 +2936,13 @@ fn popup_from_masters(app: &crate::bar::App, popup: &Popup) -> Option<Framebuffe
         }
         _ => Vec::new(),
     };
-    let letters = if app.seven_smooth_letters { Letters::Smooth } else { Letters::Original };
+    let letters = if app.vista() {
+        app.vista_letters()
+    } else if app.seven_smooth_letters {
+        Letters::Smooth
+    } else {
+        Letters::Original
+    };
     let (big, _) = hd::upscale(&rec, scale, letters, &bigs);
     let (w, h) = (scale.len(popup.layout.width), scale.len(popup.layout.height));
     ((big.width, big.height) == (w, h)).then_some(big)
@@ -3048,6 +3056,11 @@ fn new_picture(app: &mut crate::bar::App, hwnd: HWND) -> Option<(Rect, Framebuff
     {
         return Some(picture);
     }
+    if vista_sharp(app, app.menus[i].style)
+        && let Some(picture) = vista_drawn_from_masters(app, i, scale)
+    {
+        return Some(picture);
+    }
     if app.menus[i].aero.is_some() && scale.quarters() != 4 {
         return enlarged_on_glass(app, i, scale);
     }
@@ -3106,6 +3119,39 @@ fn drawn_from_masters(app: &mut crate::bar::App, i: usize, scale: Scale) -> Opti
     let fit: Vec<u8> = fit.collect();
     app.menus[i].coverage = fit.clone();
     Some((rect, exact, fit))
+}
+
+/// Vista's Start menu above size 1 drawn sharp from its masters (2026-12-15): the Vista style,
+/// `vista_drawn = upscaled`, a size above 1.
+fn vista_sharp(app: &crate::bar::App, style: MenuStyle) -> bool {
+    style == MenuStyle::SevenStart && app.vista_upscaled_now() && popup_scale(app, style).quarters() > 4
+}
+
+/// Vista's Start menu drawn from its masters (`vista4::menu`): its 1x painting runs as always and
+/// what it was given is drawn anew at the size, the program pictures at their final size, the
+/// letters by `vista_letters`; its top corners' fractional coverage the window's shares. None:
+/// nothing was recorded (the exact way stands in).
+fn vista_drawn_from_masters(app: &mut crate::bar::App, i: usize, scale: Scale) -> Option<(Rect, Framebuffer, Vec<u8>)> {
+    use bevel_core::vista4::menu;
+    let popup = &app.menus[i];
+    let mut fb = Framebuffer::new(popup.layout.width, popup.layout.height, 0);
+    let ((), rec) = menu::record(|| paint::paint_menu(&mut fb, app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
+    let rec = rec?;
+    let (picture, shares) = menu::upscale(&rec, scale, app.vista_letters(), (popup.layout.width, popup.layout.height), &popup.finals);
+    let rect = popup.rect;
+    let (picture, shares) = if (picture.width, picture.height) == (rect.w, rect.h) {
+        (picture, shares)
+    } else {
+        // (the window's own size, as `layered::present` takes nothing else)
+        let mut exact = Framebuffer::new(rect.w, rect.h, 0xFF00_0000);
+        exact.blit(&picture, 0, 0);
+        let fit = (0..rect.h).flat_map(|y| (0..rect.w).map(move |x| (x, y))).map(|(x, y)| {
+            if x < picture.width && y < picture.height { shares[(y * picture.width + x) as usize] } else { 0 }
+        });
+        (exact, fit.collect())
+    };
+    app.menus[i].coverage = shares.clone();
+    Some((rect, picture, shares))
 }
 
 /// 7's Start menu on glass above size 2 (2026-12-12): drawn at its 1x pixels (its pictures at the

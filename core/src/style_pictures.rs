@@ -313,7 +313,7 @@ fn frame_of(strip: &Icon, size: i32, i: usize) -> Icon {
 }
 
 /// `src` over `dst`, both straight ARGB.
-fn over_straight(dst: u32, src: u32) -> u32 {
+pub(crate) fn over_straight(dst: u32, src: u32) -> u32 {
     let (sa, da) = (src >> 24, dst >> 24);
     if sa == 255 || da == 0 {
         return src;

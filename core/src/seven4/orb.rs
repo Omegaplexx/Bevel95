@@ -68,14 +68,22 @@ pub fn sample(strip: &[u8], state: usize, w: usize, h: usize, cx: f64) -> Vec<u8
     assert!(state < 3 && w > 0 && h > 0 && cx.is_finite());
     let src = &strip[state * FRAME..(state + 1) * FRAME];
     let s = h as f64 / 320.0;
-    let cols = axis(FRAME_W, w, s, cx - 240.0 * s);
-    let rows = axis(FRAME_H, h, s, h as f64 / 2.0 - 180.0 * s);
-    let mut tmp = vec![[0.0; 4]; FRAME_H * w];
-    for y in 0..FRAME_H {
+    sample_frame(src, (FRAME_W, FRAME_H), (w, h), s, (cx - 240.0 * s, h as f64 / 2.0 - 180.0 * s))
+}
+
+/// One frame `src` (`fw` x `fh` premultiplied RGBA8) drawn `w` x `h` with the limited Lanczos 3 at
+/// scale `s` on both axes, the frame's origin at `origin` (in output pixels): the sampler every orb
+/// shares (7's above, centred on the bar; Vista's from its top left, `vista4::bar`).
+pub fn sample_frame(src: &[u8], (fw, fh): (usize, usize), (w, h): (usize, usize), s: f64, origin: (f64, f64)) -> Vec<u8> {
+    assert_eq!(src.len(), fw * fh * 4, "one frame");
+    let cols = axis(fw, w, s, origin.0);
+    let rows = axis(fh, h, s, origin.1);
+    let mut tmp = vec![[0.0; 4]; fh * w];
+    for y in 0..fh {
         for (x, col) in cols.iter().enumerate() {
             let p = &mut tmp[y * w + x];
             for &(j, f) in &col.taps {
-                let i = 4 * (y * FRAME_W + j);
+                let i = 4 * (y * fw + j);
                 for c in 0..4 {
                     p[c] += f64::from(src[i + c]) * f;
                 }
@@ -95,7 +103,7 @@ pub fn sample(strip: &[u8], state: usize, w: usize, h: usize, cx: f64) -> Vec<u8
             let (mut lo, mut hi) = ([255u8; 4], [0u8; 4]);
             for y in row.lo..=row.hi {
                 for j in col.lo..=col.hi {
-                    let i = 4 * (y * FRAME_W + j);
+                    let i = 4 * (y * fw + j);
                     for c in 0..4 {
                         lo[c] = lo[c].min(src[i + c]);
                         hi[c] = hi[c].max(src[i + c]);

@@ -567,6 +567,8 @@ fn properties_scene(theme: &Theme, era: Era, fonts: &Fonts, sheet: properties::S
         xp_upscaled: false,
         seven_upscaled: true,
         seven_smooth_letters: true,
+        vista_upscaled: true,
+        vista_smooth_letters: true,
         portable: false,
         desktop_shortcuts: false,
         pointers: Default::default(),
@@ -619,6 +621,8 @@ fn settings_values(theme: &Theme, era: Era) -> properties::Values {
         xp_upscaled: false,
         seven_upscaled: true,
         seven_smooth_letters: true,
+        vista_upscaled: true,
+        vista_smooth_letters: true,
         portable: false,
         desktop_shortcuts: false,
         pointers: Default::default(),
@@ -658,6 +662,8 @@ fn quarter_size_scene(theme: &Theme, era: Era, fonts: &Fonts, open: Option<prope
         xp_upscaled: false,
         seven_upscaled: true,
         seven_smooth_letters: true,
+        vista_upscaled: true,
+        vista_smooth_letters: true,
         portable: false,
         desktop_shortcuts: false,
         pointers: Default::default(),
@@ -858,6 +864,8 @@ fn programs_scene(theme: &Theme, era: Era, fonts: &Fonts, shown: Shown) -> Frame
         xp_upscaled: false,
         seven_upscaled: true,
         seven_smooth_letters: true,
+        vista_upscaled: true,
+        vista_smooth_letters: true,
         portable: false,
         desktop_shortcuts: false,
         pointers: Default::default(),
@@ -3758,6 +3766,21 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
             image: seven_hd_tooltip_scene(q),
         });
     }
+    // 2026-12-15: the Vista style. Size 1 as it paints today (the reference for the future), and above
+    // size 1 drawn sharp from its own masters (`vista_drawn = upscaled`, the default).
+    let vsection = "Windows Vista (bar style)";
+    scenes.push(Scene { section: vsection, name: "vista-bar-1".into(), caption: "Vista bar at size 1 as painted today (made-up names): Quick Launch with Show desktop under the pointer, a button in front, a group of two, a flashing one, two notification icons behind the arrow, the clock; the orb's rows above the bar (its own window) over a made-up backdrop", image: vista_bar_scene(4, None, false) });
+    scenes.push(Scene { section: vsection, name: "vista-start-menu-1".into(), caption: "Vista's Start menu at size 1 as painted today over a made-up backdrop (made-up names; the user \"User\"; Documents under the pointer)", image: vista_menu_scene(4) });
+    scenes.push(Scene { section: vsection, name: "vista-popup-1".into(), caption: "Vista's popup menu at size 1 as painted today: the bar's right-click menu with a made-up check, a grayed entry, an entry under the pointer", image: vista_popup_scene(4) });
+    scenes.push(Scene { section: vsection, name: "vista-tooltip-1".into(), caption: "Vista's tooltip at size 1 as painted today over a made-up two-coloured backdrop", image: vista_tooltip_scene(4) });
+    for (q, label) in [(6, "1-5"), (8, "2"), (16, "4")] {
+        scenes.push(Scene { section: vsection, name: format!("vista-hd-bar-{label}"), caption: "Vista bar drawn from Bevel95's own masters (2026-12-15): the 100% layout times the size, every part sampled at the size, the letters Segoe UI at the size; the orb one sample split between its own window above the bar and the bar (no seam)", image: vista_bar_scene(q, None, false) });
+        scenes.push(Scene { section: vsection, name: format!("vista-hd-start-menu-{label}"), caption: "Vista's Start menu drawn from its masters: the body with its top corners' fractional coverage, the tile, the rows, the search box with its magnifier and hint, the power, lock and arrow buttons, the bold words Vista's own; Documents under the pointer", image: vista_menu_scene(q) });
+        scenes.push(Scene { section: vsection, name: format!("vista-hd-popup-{label}"), caption: "Vista's popup menu drawn from its masters (Vista's own entry under the pointer, check background; the border, face, gutter, check, arrow and separator 7's, byte for byte Vista's at 100%)", image: vista_popup_scene(q) });
+        scenes.push(Scene { section: vsection, name: format!("vista-hd-tooltip-{label}"), caption: "Vista's tooltip from its master (771's), its rounded corners' coverage over what is behind", image: vista_tooltip_scene(q) });
+    }
+    scenes.push(Scene { section: vsection, name: "vista-hd-orb-2".into(), caption: "The Vista orb at 2: resting, under the pointer, held, the menu open; each the cap above the bar and the bar's part from one sample", image: vista_orb_scene(8) });
+    scenes.push(Scene { section: vsection, name: "vista-hd-list-2".into(), caption: "Vista's group list at 2 from its masters: the dark face, the second entry under the pointer, the windows' pictures (the first given large), white names", image: vista_list_scene(8) });
     // 2026-12-15, stage 5: DWM's frame from the new material, the box of hidden icons, the Jump
     // List and Aero Peek's sheets drawn sharp at the size.
     for (q, label) in [(6, "1-5"), (8, "2"), (16, "4")] {
@@ -4203,6 +4226,247 @@ fn seven_hd_list_scene(quarters: i32) -> Framebuffer {
     pic
 }
 
+/// The made-up Vista bar of the golden pictures: Quick Launch (Show desktop under the pointer, a
+/// folder), a button in front, a group of two, a flashing one, two notification icons behind the
+/// arrow, the clock.
+fn vista_bar_state(pointer: Option<paint::PointerPart>, down: bool, open: bool) -> Bar {
+    Bar {
+        tasks: vec![task("Inbox - Mail", &MAIL, TaskState::Active), task("Notes", &DOCUMENT, TaskState::Normal), task("Pictures", &FOLDER, TaskState::Flashing)],
+        task_windows: vec![1, 2, 1],
+        tray: vec![Some(icon(&COMPUTER, 1)), Some(icon(&FOLDER, 1))],
+        xp_arrow: Some(false),
+        clock: "3:45 PM".into(),
+        clock_widest: WIDEST.into(),
+        quick_launch: Some(bevel_core::quick_launch::Band { icons: vec![Some(bevel_core::vista::show_desktop_picture()), Some(icon(&FOLDER, 1))], hot: Some(0), ..Default::default() }),
+        pointer,
+        pointer_down: down,
+        start_pressed: open,
+        ..Bar::default()
+    }
+}
+
+/// A made-up backdrop: tilted bands of four colours.
+fn bands_at(x: i32, y: i32, cell: i32) -> u32 {
+    [rgb(0x3A6EA5), rgb(0xE8C547), rgb(0x2D8A4E), rgb(0xB03A48)][((x + y / 2) / cell.max(1)) as usize % 4]
+}
+
+/// The Vista bar at Bevel95's size `quarters` (size 1: the 1x painting itself; above: drawn from its
+/// masters, `vista4::bar`), 640 1x columns, under a strip of made-up backdrop with the orb's rows
+/// above the bar laid over it as its own window shows them: the cap and the bar meet here as on the
+/// screen.
+fn vista_bar_scene(quarters: i32, pointer: Option<paint::PointerPart>, down: bool) -> Framebuffer {
+    vista_bar_scene_open(quarters, pointer, down, false)
+}
+
+fn vista_bar_scene_open(quarters: i32, pointer: Option<paint::PointerPart>, down: bool, open: bool) -> Framebuffer {
+    let theme = &bevel_core::theme::WINVISTA;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    let scale = Scale::from_quarters(quarters);
+    let bar = vista_bar_state(pointer, down, open);
+    let mut bar_fb = Framebuffer::new(640, bevel_core::vista::H, 0);
+    let pic = if quarters == 4 {
+        paint::paint_bar(&mut bar_fb, theme, &fonts, &bar);
+        bar_fb
+    } else {
+        let (_, rec) = bevel_core::vista4::bar::record(|| paint::paint_bar(&mut bar_fb, theme, &fonts, &bar));
+        bevel_core::vista4::bar::upscale(&rec.expect("the Vista bar was recorded"), scale, bevel_core::seven4::bar::Letters::Smooth)
+    };
+    let cap_h = scale.len(bevel_core::vista::ORB_TOP_H);
+    let top = cap_h + scale.len(6);
+    let mut screen = Framebuffer::new(pic.width, top + pic.height, 0);
+    for y in 0..top {
+        for x in 0..pic.width {
+            screen.set(x, y, bands_at(x, y, scale.len(37)));
+        }
+    }
+    screen.blit(&pic, 0, top);
+    let state = bevel_core::vista::orb_state(&bar);
+    if quarters == 4 {
+        let mut c = part_of(&screen, Rect::new(0, top - cap_h, bevel_core::vista::ORB_W, cap_h));
+        bevel_core::vista::paint_orb_top(&mut c, state);
+        screen.blit(&c, 0, top - cap_h);
+    } else {
+        let cap = bevel_core::vista4::bar::cap(state, scale);
+        for y in 0..cap.h {
+            for x in 0..cap.w {
+                screen.over_premultiplied(x, top - cap_h + y, cap.get(x, y));
+            }
+        }
+    }
+    screen
+}
+
+/// The Vista orb at Bevel95's size `quarters` in its four looks side by side (resting, under the
+/// pointer, held, the menu open): each the cap over the backdrop and the bar's part under it.
+fn vista_orb_scene(quarters: i32) -> Framebuffer {
+    use bevel_core::paint::PointerPart;
+    let states = [(None, false, false), (Some(PointerPart::Start), false, false), (Some(PointerPart::Start), true, false), (None, false, true)];
+    let s = Scale::from_quarters(quarters);
+    let (w, h) = (s.len(80), s.len(6) + s.len(8) + s.len(30));
+    let mut out = Framebuffer::new(w * 4, h, rgb(0xFFFFFF));
+    for (i, &(pointer, down, open)) in states.iter().enumerate() {
+        let pic = vista_bar_scene_open(quarters, pointer, down, open);
+        out.blit(&part_of(&pic, Rect::new(0, 0, w, h)), w * i as i32, 0);
+    }
+    out
+}
+
+/// Vista's Start menu at Bevel95's size `quarters` (size 1: the 1x painting; above: from its masters,
+/// `vista4::menu`), laid by its window's shares over the made-up backdrop. Made-up names; the user
+/// "User"; Documents under the pointer.
+fn vista_menu_scene(quarters: i32) -> Framebuffer {
+    let theme = &bevel_core::theme::WINVISTA;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    let scale = Scale::from_quarters(quarters);
+    let programs: Vec<(String, Option<Icon>)> = [("Notes", &DOCUMENT), ("Mail", &MAIL), ("Calculator", &COMPUTER), ("Pictures Viewer", &FOLDER)].iter().map(|(n, a)| (n.to_string(), Some(icon(a, 2)))).collect();
+    let mut menu = bevel_core::seven_start::vista_menu("User", &programs, 569, false);
+    menu.hover = menu.entries.iter().position(|e| e.label == "Documents");
+    let layout = bevel_core::seven_start::layout(&menu);
+    let (w1, h1) = (layout.width, layout.height);
+    let (picture, cover) = if quarters == 4 {
+        let paint_on = |back: u32| {
+            let mut fb = Framebuffer::new(w1, h1, back);
+            paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::SevenStart, &layout);
+            fb
+        };
+        let (black, white) = (paint_on(rgb(0x000000)), paint_on(rgb(0xFFFFFF)));
+        let cover = bevel_core::fb::coverage(&black, &white);
+        (black, cover)
+    } else {
+        let mut fb = Framebuffer::new(w1, h1, 0);
+        let ((), rec) = bevel_core::vista4::menu::record(|| paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::SevenStart, &layout));
+        bevel_core::vista4::menu::upscale(&rec.expect("the Vista Start menu was recorded"), scale, bevel_core::seven4::bar::Letters::Smooth, (w1, h1), &[])
+    };
+    let mut out = Framebuffer::new(picture.width, picture.height, 0);
+    for y in 0..picture.height {
+        for x in 0..picture.width {
+            let i = (y * picture.width + x) as usize;
+            let (p, a) = (picture.get(x, y), u32::from(cover[i]));
+            let b = bands_at(x, y, scale.len(37));
+            let ch = |sh: u32| (((p >> sh) & 255).min(a) + (((b >> sh) & 255) * (255 - a) + 127) / 255).min(255);
+            out.set(x, y, 0xFF00_0000 | ch(16) << 16 | ch(8) << 8 | ch(0));
+        }
+    }
+    out
+}
+
+/// Vista's popup menu (the bar's right-click menu, made-up check) at Bevel95's size `quarters`.
+fn vista_popup_scene(quarters: i32) -> Framebuffer {
+    use bevel_core::paint::Mark;
+    let dpi = bevel_core::seven::Dpi::P100;
+    let item = |s: &str| MenuEntry::item(s, None);
+    let mut entries = vec![MenuEntry::submenu("&Toolbars", None), MenuEntry::separator()];
+    entries.extend(["Ca&scade Windows", "Show Windows S&tacked", "Show Windows Side by S&ide", "Show the &Desktop"].map(item));
+    entries.extend([MenuEntry::separator(), item("Tas&k Manager"), MenuEntry::separator(), item("&Lock the Taskbar"), item("P&roperties")]);
+    entries[5].disabled = true;
+    entries[9].mark = Some(Mark::Check);
+    let mut menu = Menu::new(entries);
+    menu.hover = Some(3);
+    menu.show_keys = true;
+    menu.vista = true;
+    menu.seven_dpi = Some(dpi);
+    let layout = bevel_core::seven::popup::layout(&menu, dpi);
+    let mut fb = Framebuffer::new(layout.width, layout.height, rgb(0x000000));
+    if quarters == 4 {
+        bevel_core::seven::popup::paint(&mut fb, &menu, &layout, dpi);
+        return fb;
+    }
+    let ((), rec) = bevel_core::seven4::popup::record(|| bevel_core::seven::popup::paint(&mut fb, &menu, &layout, dpi));
+    bevel_core::seven4::popup::upscale(&rec.expect("the popup was recorded"), Scale::from_quarters(quarters), bevel_core::seven4::bar::Letters::Smooth, &[]).0
+}
+
+/// Vista's group list of three windows at Bevel95's size `quarters` from its masters, the second
+/// under the pointer, the first window's picture given large.
+fn vista_list_scene(quarters: i32) -> Framebuffer {
+    let dpi = bevel_core::seven::Dpi::P100;
+    let mut menu = Menu::new(["Inbox - Mail", "Notes - Notepad", "Pictures"].iter().zip([&MAIL, &DOCUMENT, &FOLDER]).map(|(n, a)| MenuEntry::item(n, Some(icon(a, 1)))).collect());
+    menu.hover = Some(1);
+    menu.vista = true;
+    menu.seven_dpi = Some(dpi);
+    let layout = bevel_core::seven::popup::list_layout(&menu, dpi);
+    let mut fb = Framebuffer::new(layout.width, layout.height, 0);
+    let ((), rec) = bevel_core::seven4::popup::record(|| bevel_core::seven::popup::list_paint(&mut fb, &menu, &layout, dpi));
+    let bigs = [Some(icon(&MAIL, 4)), None, None];
+    bevel_core::seven4::popup::upscale(&rec.expect("the list was recorded"), Scale::from_quarters(quarters), bevel_core::seven4::bar::Letters::Smooth, &bigs).0
+}
+
+/// Vista's tooltip ("Show desktop") at Bevel95's size `quarters` over a made-up backdrop, left half
+/// light, right half dark: size 1 painted over each; above, from its master by its shares.
+fn vista_tooltip_scene(quarters: i32) -> Framebuffer {
+    use bevel_core::seven::popup as sp;
+    let scale = Scale::from_quarters(quarters);
+    let text = "Show desktop";
+    let (w, h) = sp::tooltip_size_vista(text);
+    let pad = scale.len(6);
+    let (pw, ph) = (scale.len(w), scale.len(h));
+    let mut out = Framebuffer::new(2 * pw + 3 * pad, ph + 2 * pad, 0);
+    for y in 0..out.height {
+        for x in 0..out.width {
+            out.set(x, y, if x < out.width / 2 { rgb(0xE8E4D8) } else { rgb(0x1E3050) });
+        }
+    }
+    for (k, x0) in [pad, 2 * pad + pw].into_iter().enumerate() {
+        let behind = if k == 0 { rgb(0xE8E4D8) } else { rgb(0x1E3050) };
+        let mut fb = Framebuffer::new(w, h, behind);
+        if quarters == 4 {
+            sp::tooltip_paint_vista(&mut fb, text, behind);
+            out.blit(&fb, x0, pad);
+            continue;
+        }
+        let ((), rec) = bevel_core::seven4::popup::record(|| sp::tooltip_paint_vista(&mut fb, text, behind));
+        let (pic, shares) = bevel_core::seven4::popup::upscale(&rec.expect("the tooltip was recorded"), scale, bevel_core::seven4::bar::Letters::Smooth, &[]);
+        let shares = shares.expect("a tooltip's shares");
+        for y in 0..pic.height {
+            for x in 0..pic.width {
+                let (p, a) = (pic.get(x, y), u32::from(shares[(y * pic.width + x) as usize]));
+                let b = out.get(x0 + x, pad + y);
+                let ch = |sh: u32| (((p >> sh) & 255).min(a) + (((b >> sh) & 255) * (255 - a) + 127) / 255).min(255);
+                out.set(x0 + x, pad + y, 0xFF00_0000 | ch(16) << 16 | ch(8) << 8 | ch(0));
+            }
+        }
+    }
+    out
+}
+
+/// 2026-12-15: recording the Vista bar's and Start menu's 1x painting (`vista4::bar::record`,
+/// `vista4::menu::record`) changes nothing of it; what is drawn from the records is as large as the
+/// 1x picture enlarged.
+#[test]
+fn recording_the_vista_bar_and_menu_does_not_change_their_painting() {
+    let theme = &bevel_core::theme::WINVISTA;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    let bar = vista_bar_state(None, false, false);
+    let (mut plain, mut recorded) = (Framebuffer::new(640, 30, 0), Framebuffer::new(640, 30, 0));
+    let a = paint::paint_bar(&mut plain, theme, &fonts, &bar);
+    let (b, rec) = bevel_core::vista4::bar::record(|| paint::paint_bar(&mut recorded, theme, &fonts, &bar));
+    assert_eq!(plain, recorded);
+    assert_eq!(a, b);
+    let rec = rec.expect("recorded");
+    for q in [5, 6, 7, 8, 11, 16] {
+        let s = Scale::from_quarters(q);
+        let pic = bevel_core::vista4::bar::upscale(&rec, s, bevel_core::seven4::bar::Letters::Smooth);
+        assert_eq!((pic.width, pic.height), (s.len(640), s.len(30)), "{q}");
+    }
+    let ((), none) = bevel_core::vista4::bar::record(|| ());
+    assert!(none.is_none());
+    let mut menu = bevel_core::seven_start::vista_menu("User", &[], 569, false);
+    menu.hover = Some(1);
+    let layout = bevel_core::seven_start::layout(&menu);
+    let (mut plain, mut recorded) = (Framebuffer::new(layout.width, layout.height, 0), Framebuffer::new(layout.width, layout.height, 0));
+    paint::paint_menu(&mut plain, theme, &fonts, &menu, MenuStyle::SevenStart, &layout);
+    let ((), rec) = bevel_core::vista4::menu::record(|| paint::paint_menu(&mut recorded, theme, &fonts, &menu, MenuStyle::SevenStart, &layout));
+    assert_eq!(plain, recorded);
+    let rec = rec.expect("recorded");
+    for q in [5, 6, 8, 12] {
+        let s = Scale::from_quarters(q);
+        let (pic, cover) = bevel_core::vista4::menu::upscale(&rec, s, bevel_core::seven4::bar::Letters::Smooth, (layout.width, layout.height), &[]);
+        assert_eq!((pic.width, pic.height, cover.len() as i32), (s.len(layout.width), s.len(layout.height), s.len(layout.width) * s.len(layout.height)), "{q}");
+    }
+}
+
 /// 7's tooltips at Bevel95's size `quarters` from their master over a made-up backdrop (left half
 /// light, right half dark): the clock's (its date) and the bar's own (Start), each laid by its
 /// shares as the layered window shows it.
@@ -4285,10 +4549,16 @@ fn recording_the_seven_popups_does_not_change_their_painting() {
             }
         }
     }
+    // Vista's (2026-12-15): recorded too, as `menu.vista` (drawn from Vista's own masters), its 1x
+    // painting unchanged by the recording.
     let mut vista = menu.clone();
     vista.vista = true;
-    let ((), none) = hd::record(|| sp::paint(&mut plain, &vista, &layout, dpi));
-    assert!(none.is_none(), "Vista's menus are never recorded");
+    let mut plain_vista = Framebuffer::new(layout.width, layout.height, 0);
+    sp::paint(&mut plain_vista, &vista, &layout, dpi);
+    let mut rec_vista = Framebuffer::new(layout.width, layout.height, 0);
+    let ((), some) = hd::record(|| sp::paint(&mut rec_vista, &vista, &layout, dpi));
+    assert_eq!(plain_vista, rec_vista);
+    assert!(matches!(some, Some(hd::Recorded::Popup { menu, .. }) if menu.vista), "Vista's menus are recorded as Vista's");
 }
 
 /// 2026-12-15: recording 7's Start menu's 1x painting (`seven4::menu::record`) changes nothing of it,

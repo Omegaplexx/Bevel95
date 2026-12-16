@@ -597,10 +597,12 @@ pub enum SizeAnswer {
 
 /// Whether `scale` is faithful under bar style `style`, so chosen without the warning: the whole
 /// sizes under the classic looks and XP; under Windows 7 every size (brief 118: Windows 7 had
-/// custom scalings; since 2026-12-15 every size is its 100% layout times the size).
+/// custom scalings; since 2026-12-15 every size is its 100% layout times the size); under Vista too
+/// since the same day (Vista had 120 and 144 DPI; its 100% layout times the size everywhere: the bar,
+/// the orb's cap above it, the Start menu standing on the bar, the notification area).
 pub fn faithful(style: crate::theme::BarStyle, scale: Scale) -> bool {
     match style {
-        crate::theme::BarStyle::Seven => true,
+        crate::theme::BarStyle::Seven | crate::theme::BarStyle::Vista => true,
         _ => scale.is_whole(),
     }
 }

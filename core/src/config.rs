@@ -105,6 +105,11 @@ pub struct Config {
     /// sharp: Windows 7's own font at the final pixel size (`smooth`, the default), or the 100%
     /// letters enlarged (`original`). Written only when changed.
     pub seven_smooth_letters: bool,
+    /// `vista_drawn = upscaled | exact` and `vista_letters = smooth | original` (2026-12-15): the same
+    /// two choices for the Vista style (its own masters, `vista4`), the same defaults. Each written
+    /// only when changed.
+    pub vista_upscaled: bool,
+    pub vista_smooth_letters: bool,
     /// `xp_folders = own | windows` (written by nobody; default own): under XP's bar style the
     /// desktop's and the XP Start menu's folders open Bevel95's own XP folder window, or Windows' own.
     pub xp_folders_own: bool,
@@ -350,6 +355,8 @@ impl Default for Config {
             xp_upscaled: true,
             seven_upscaled: true,
             seven_smooth_letters: true,
+            vista_upscaled: true,
+            vista_smooth_letters: true,
             xp_folders_own: true,
             icon_style: crate::icon_style::IconStyle::Classic,
         }
@@ -392,6 +399,7 @@ era = win95
 # seven_peek = no: resting on Show desktop no longer peeks at the desktop. Above size 1:
 # seven_drawn = upscaled (sharp from Bevel95's larger pictures, the default) or exact (the 100%
 # picture enlarged); seven_letters = smooth (Windows 7's font at the size, the default) or original.
+# Under Vista the same two: vista_drawn = upscaled or exact, vista_letters = smooth or original.
 
 # Colors: true (True Color), 256 (256 Colors: each look as its Windows looked on a 256-color
 # screen) or 16 (16 Colors: as on a 16-color screen, a PC without its display driver).
@@ -645,6 +653,17 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 "smooth" => config.seven_smooth_letters = true,
                 "original" => config.seven_smooth_letters = false,
                 _ => warn("seven_letters must be smooth or original"),
+            },
+            // The same two of the Vista style (2026-12-15).
+            "vista_drawn" => match value.as_str() {
+                "upscaled" => config.vista_upscaled = true,
+                "exact" => config.vista_upscaled = false,
+                _ => warn("vista_drawn must be exact or upscaled"),
+            },
+            "vista_letters" => match value.as_str() {
+                "smooth" => config.vista_smooth_letters = true,
+                "original" => config.vista_smooth_letters = false,
+                _ => warn("vista_letters must be smooth or original"),
             },
             // Windows XP's "Hide inactive icons" (Taskbar Properties under the XP style): not among
             // the flags `flag_settings` writes; written only when it is changed.
@@ -1167,6 +1186,13 @@ mod tests {
         assert!(!c.seven_upscaled && !c.seven_smooth_letters && w.is_empty());
         let (c, w) = parse("seven_drawn = sharp\nseven_letters = big\n");
         assert!(c.seven_upscaled && c.seven_smooth_letters && w.len() == 2, "wrong words: the defaults, said");
+        // Vista's own two (2026-12-15), apart from 7's.
+        let c = parse("").0;
+        assert!(c.vista_upscaled && c.vista_smooth_letters);
+        let (c, w) = parse("vista_drawn = exact\nvista_letters = original\n");
+        assert!(!c.vista_upscaled && !c.vista_smooth_letters && c.seven_upscaled && c.seven_smooth_letters && w.is_empty());
+        let (c, w) = parse("vista_drawn = sharp\nvista_letters = big\n");
+        assert!(c.vista_upscaled && c.vista_smooth_letters && w.len() == 2);
         assert!(parse("").0.xp_folders_own && !parse("xp_folders = windows\n").0.xp_folders_own);
         assert!(parse("xp_folders = own\n").0.xp_folders_own && parse("xp_folders = maybe\n").0.xp_folders_own);
     }

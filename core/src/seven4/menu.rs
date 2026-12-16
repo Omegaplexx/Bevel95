@@ -72,19 +72,23 @@ pub(crate) fn note(menu: &SevenMenu, l: &MenuLayout) {
 /// A master: its key, its bytes (premultiplied RGBA8), its width and one frame's height (frames
 /// stacked down).
 #[derive(Clone, Copy)]
-pub(super) struct Master {
-    pub(super) key: &'static str,
-    pub(super) pic: Pic,
-    pub(super) w: i32,
-    pub(super) h: i32,
+pub(crate) struct Master {
+    pub(crate) key: &'static str,
+    pub(crate) pic: Pic,
+    pub(crate) w: i32,
+    pub(crate) h: i32,
 }
 
+/// A master of the 7 style (`seven4/...`), or of another look's (`vista4/...`: `master!(Vista, ...)`).
 macro_rules! master {
     ($key:literal, $w:literal, $h:literal, $frames:literal) => {
         Master { key: $key, pic: crate::art::pic_exactly::<{ $w * $h * $frames * 4 }>($key, Look::Win7), w: $w, h: $h }
     };
+    ($look:ident, $key:literal, $w:literal, $h:literal, $frames:literal) => {
+        crate::seven4::menu::Master { key: $key, pic: crate::art::pic_exactly::<{ $w * $h * $frames * 4 }>($key, crate::art::Look::$look), w: $w, h: $h }
+    };
 }
-pub(super) use master;
+pub(crate) use master;
 
 // Aero's body (the hand-off's `menu`), its masks, and the search view's.
 const LEFT: Master = master!("seven4/menu-left-811", 80, 1368, 1);
@@ -119,11 +123,11 @@ const SHUT: Master = master!("seven4/menu-shutdown-787", 96, 96, 3);
 const SHUT_ARROW: Master = master!("seven4/menu-shutdown-arrow-767", 92, 96, 3);
 const LIST_HOT: Master = master!("seven4/menu-list-hot-603", 28, 296, 1);
 const SELECTED: Master = master!("seven4/menu-search-selected-601", 28, 296, 1);
-const SEARCH_BOX: Master = master!("seven4/menu-search-box-864", 36, 92, 4);
+pub(crate) const SEARCH_BOX: Master = master!("seven4/menu-search-box-864", 36, 92, 4);
 const MORE: Master = master!("seven4/menu-search-more", 64, 72, 1);
 // The glyphs (`menu-glyphs`).
-const ALL_ARROW: Master = master!("seven4/menu-all-programs-arrow-96", 72, 72, 1);
-const BACK_ARROW: Master = master!("seven4/menu-back-arrow-96", 72, 72, 1);
+pub(crate) const ALL_ARROW: Master = master!("seven4/menu-all-programs-arrow-96", 72, 72, 1);
+pub(crate) const BACK_ARROW: Master = master!("seven4/menu-back-arrow-96", 72, 72, 1);
 const SUBMENU: Master = master!("seven4/menu-submenu-arrow-96", 16, 28, 1);
 const SHUT_GLYPH: Master = master!("seven4/menu-shutdown-glyph-96", 24, 36, 3);
 const GLASS: Master = master!("seven4/menu-search-glass-4", 60, 60, 1);
@@ -153,7 +157,7 @@ fn widths(e: [i32; 4]) -> [i32; 3] {
 /// Frame `frame` of `m` laid into the 1x rectangle `r` (its slice margins `m1` in 1x pixels; the
 /// master's are four times them) at `scale`: where it goes on the screen, and the picture, made
 /// once and kept.
-pub(super) fn framed(m: Master, frame: i32, m1: Margins, r: Rect, scale: Scale) -> (i32, i32, Rc<Pm>) {
+pub(crate) fn framed(m: Master, frame: i32, m1: Margins, r: Rect, scale: Scale) -> (i32, i32, Rc<Pm>) {
     let xs = snapped_edges(scale, r.x, r.w, m1.0, m1.1);
     let ys = snapped_edges(scale, r.y, r.h, m1.2, m1.3);
     let pic = STORE.with(|s| {
@@ -166,7 +170,7 @@ pub(super) fn framed(m: Master, frame: i32, m1: Margins, r: Rect, scale: Scale) 
 
 /// A premultiplied pixel over another (its alpha too), each channel `s + d (255 - a) / 255`.
 #[inline]
-pub(super) fn over_pm(dst: u32, src: u32) -> u32 {
+pub(crate) fn over_pm(dst: u32, src: u32) -> u32 {
     let a = src >> 24;
     if a == 255 || dst == 0 {
         return src;
@@ -179,7 +183,7 @@ pub(super) fn over_pm(dst: u32, src: u32) -> u32 {
 }
 
 /// `pic` laid at (x, y) over the canvas (premultiplied, its alpha kept), within `clip`.
-pub(super) fn lay(fb: &mut Framebuffer, pic: &Pm, x: i32, y: i32, clip: Rect) {
+pub(crate) fn lay(fb: &mut Framebuffer, pic: &Pm, x: i32, y: i32, clip: Rect) {
     let (x0, y0) = (x.max(clip.x).max(0), y.max(clip.y).max(0));
     let (x1, y1) = ((x + pic.w).min(clip.right()).min(fb.width), (y + pic.h).min(clip.bottom()).min(fb.height));
     for yy in y0..y1 {
@@ -196,7 +200,7 @@ pub(super) fn lay(fb: &mut Framebuffer, pic: &Pm, x: i32, y: i32, clip: Rect) {
 
 /// Frame `frame` of `m` into the 1x rectangle `r` (margins `m1`), laid over the canvas within `clip`.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn put(fb: &mut Framebuffer, m: Master, frame: i32, m1: Margins, r: Rect, scale: Scale, clip: Rect) {
+pub(crate) fn put(fb: &mut Framebuffer, m: Master, frame: i32, m1: Margins, r: Rect, scale: Scale, clip: Rect) {
     if r.w <= 0 || r.h <= 0 {
         return;
     }
@@ -205,7 +209,7 @@ pub(super) fn put(fb: &mut Framebuffer, m: Master, frame: i32, m1: Margins, r: R
 }
 
 /// A one-coloured 1x rectangle `r` (a line of the search's headers, the caret) at the size.
-pub(super) fn fill(fb: &mut Framebuffer, r: Rect, scale: Scale, color: u32, clip: Rect) {
+pub(crate) fn fill(fb: &mut Framebuffer, r: Rect, scale: Scale, color: u32, clip: Rect) {
     if r.w <= 0 || r.h <= 0 {
         return;
     }
@@ -219,7 +223,7 @@ pub(super) fn fill(fb: &mut Framebuffer, r: Rect, scale: Scale, color: u32, clip
 
 /// A straight-alpha picture resampled into the screen rectangle `r` (premultiplied first: no dark
 /// fringe), laid over the canvas within `clip`.
-pub(super) fn picture(fb: &mut Framebuffer, icon: &Icon, r: Rect, clip: Rect) {
+pub(crate) fn picture(fb: &mut Framebuffer, icon: &Icon, r: Rect, clip: Rect) {
     if icon.width <= 0 || icon.height <= 0 || r.w <= 0 || r.h <= 0 {
         return;
     }
@@ -400,14 +404,14 @@ fn compose(fb: &mut Framebuffer, cover: &[u8], l: &MenuLayout, scale: Scale, o: 
 /// (`Letters::Original`), their ink's left and capitals' top on the 1x ones times the size; on
 /// glass as Windows 7 draws letters there.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn letters(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, cell: (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect) {
+pub(crate) fn letters(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, cell: (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect) {
     letters_fit(fb, scale, how, font1, px1, italic, cell, text, color, on_glass, clip, false);
 }
 
 /// `letters`, and with `fit` Windows 7's own letters made a little smaller where they would be wider
 /// than the 1x line times the size (a box that hugs its text, as a tooltip: its margin kept).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn letters_fit(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, cell: (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect, fit: bool) {
+pub(crate) fn letters_fit(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, cell: (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect, fit: bool) {
     letters_in(fb, scale, how, font1, px1, |p| crate::text::segoe(p, italic), cell, text, color, on_glass, clip, fit);
 }
 
@@ -479,7 +483,7 @@ fn normal(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scale, 
     let (font, italic) = (menu.dpi.letters(false), menu.dpi.letters(true));
     let px1 = menu.dpi.segoe_px();
     if let Some(list) = &menu.list {
-        paint_list(fb, menu, list, l, scale, how);
+        paint_list(fb, menu, list, l, scale, how, LIST_HOT, false);
     }
     let zero = (0, 0, 0, 0);
     put(fb, LINE, 0, zero, Rect::new(sm::PANE_X + 2 + (g.pane_w - 232) / 2, l.line_row, 232, 1), scale, full);
@@ -559,7 +563,7 @@ fn normal(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scale, 
 }
 
 /// A straight-alpha picture at its own size with its top-left at (x, y) (premultiplied over).
-pub(super) fn fb_icon(fb: &mut Framebuffer, icon: &Icon, x: i32, y: i32) {
+pub(crate) fn fb_icon(fb: &mut Framebuffer, icon: &Icon, x: i32, y: i32) {
     for iy in 0..icon.height {
         for ix in 0..icon.width {
             let (px, py) = (x + ix, y + iy);
@@ -623,9 +627,12 @@ fn shut_down(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, scale: Scal
 }
 
 /// All Programs opened in place (`sm::paint_list` at the size): white over its rows' area, a row
-/// under the pointer (603), the rows' pictures and names, the scroll bar from its masters (the
-/// track, the thumb with its gripper, the arrow buttons and their glyphs); within the area only.
-fn paint_list(fb: &mut Framebuffer, menu: &SevenMenu, list: &sm::List, l: &MenuLayout, scale: Scale, how: Letters) {
+/// under the pointer (`hot`: 7's 603; Vista's 567, `vista4::menu`), the rows' pictures and names
+/// (`vista`: Vista's cell, 2 below the row's top), the scroll bar from its masters (the track, the
+/// thumb with its gripper, the arrow buttons and their glyphs: Vista's are 7's, byte for byte);
+/// within the area only.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_list(fb: &mut Framebuffer, menu: &SevenMenu, list: &sm::List, l: &MenuLayout, scale: Scale, how: Letters, hot: Master, vista: bool) {
     let g = &l.geo;
     let a = l.list_area;
     if a.w <= 0 || a.h <= 0 {
@@ -638,13 +645,13 @@ fn paint_list(fb: &mut Framebuffer, menu: &SevenMenu, list: &sm::List, l: &MenuL
     for ((i, r), icon_box) in l.list_rows.iter().zip(&l.list_icons) {
         let row = &list.rows[*i];
         if menu.hot == Some(Hot::ListRow(*i)) {
-            put(fb, LIST_HOT, 0, (3, 3, 3, 3), Rect::new(r.x + 2, r.y, r.w - 4, g.list_pitch), scale, clip);
+            put(fb, hot, 0, (3, 3, 3, 3), Rect::new(r.x + 2, r.y, r.w - 4, g.list_pitch), scale, clip);
         }
         let b = *icon_box;
         if let Some(icon) = &row.icon {
             picture(fb, icon, scale.rect(Rect::new(b.x + (b.w - icon.width) / 2, b.y + (b.h - icon.height) / 2, icon.width, icon.height)), clip);
         }
-        let cell = line_cell(font, Line::List, b.right() + 5, Rect::new(r.x, r.y, r.w, g.list_pitch));
+        let cell = if vista { (b.right() + 5, r.y + 2) } else { line_cell(font, Line::List, b.right() + 5, Rect::new(r.x, r.y, r.w, g.list_pitch)) };
         letters(fb, scale, how, font, menu.dpi.segoe_px(), false, cell, &row.name, sm::LIST_TEXT, false, clip);
     }
     if let Some(s) = l.scroll {

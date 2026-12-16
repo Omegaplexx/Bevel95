@@ -628,6 +628,9 @@ pub struct App {
     /// letters there Windows 7's own at the size (`seven_letters`; 2026-12-15).
     pub seven_upscaled: bool,
     pub seven_smooth_letters: bool,
+    /// The same two of the Vista style (`vista_drawn`, `vista_letters`; 2026-12-15).
+    pub vista_upscaled: bool,
+    pub vista_smooth_letters: bool,
     /// Quick Launch: whether it shows, its icons, the one under the pointer and the one held down.
     pub ql: quick_launch::State,
     /// Auto hide: how many pixels of the bar are on the screen now, how many it is sliding
@@ -774,6 +777,17 @@ impl App {
     /// `seven_drawn = upscaled`, Aero and Basic alike (2026-12-15).
     pub fn seven_upscaled_now(&self) -> bool {
         self.bar_style == bevel_core::theme::BarStyle::Seven && self.seven_upscaled && self.scale.quarters() > 4
+    }
+
+    /// The Vista bar, its orb's cap, Start menu, menus and tooltips are drawn sharp from their
+    /// masters (`vista4`): the Vista style above size 1 with `vista_drawn = upscaled` (2026-12-15).
+    pub fn vista_upscaled_now(&self) -> bool {
+        self.vista() && self.vista_upscaled && self.scale.quarters() > 4
+    }
+
+    /// The Vista style's letters where it is drawn sharp (`vista_letters`).
+    pub fn vista_letters(&self) -> bevel_core::seven4::bar::Letters {
+        if self.vista_smooth_letters { bevel_core::seven4::bar::Letters::Smooth } else { bevel_core::seven4::bar::Letters::Original }
     }
 
     /// A 7 task button is being dragged (held and moved past the drag threshold).
@@ -1334,6 +1348,8 @@ pub fn run() -> u32 {
             xp_upscaled: settings.xp_upscaled,
             seven_upscaled: settings.seven_upscaled,
             seven_smooth_letters: settings.seven_smooth_letters,
+            vista_upscaled: settings.vista_upscaled,
+            vista_smooth_letters: settings.vista_smooth_letters,
             ql: quick_launch::State::new(settings.quick_launch),
             shown_px: 0,
             target_px: 0,
@@ -4322,6 +4338,22 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
         // SAFETY: our own window.
         unsafe { InvalidateRect(bar, null(), 0) };
     }
+    // The Vista style's same two (2026-12-15, its own values): the bar and the orb's cap anew.
+    let (up, smooth) = (values.vista_upscaled, values.vista_smooth_letters);
+    let was = with_app(|app| (std::mem::replace(&mut app.vista_upscaled, up), std::mem::replace(&mut app.vista_smooth_letters, smooth)));
+    if let Some((was_up, was_smooth)) = was
+        && (was_up, was_smooth) != (up, smooth)
+    {
+        if was_up != up {
+            save_setting("vista_drawn", if up { "upscaled" } else { "exact" });
+        }
+        if was_smooth != smooth {
+            save_setting("vista_letters", if smooth { "smooth" } else { "original" });
+        }
+        log(&format!("Vista above size 1: {}, {} letters", if up { "upscaled" } else { "exact" }, if smooth { "smooth" } else { "original" }));
+        // SAFETY: our own window.
+        unsafe { InvalidateRect(bar, null(), 0) };
+    }
     // The look's mouse pointers (written only when the setting changed; a choice that is the
     // default on this PC leaves it absent: the review of 2026-12-08, 6): on or off at once. Ticked
     // again by the person (unticked and ticked): the bar tries afresh, also after it stepped aside.
@@ -4941,7 +4973,7 @@ fn paint_bar(bar: HWND) {
         // Under XP's and 7's styles their own pictures (2026-12-03): XP's speaker and network (its
         // battery pictures are 2000's own), 7's at the scale's size.
         // (drawn from the masters above size 1, 7's own pictures at the final size: 16 x the size)
-        let seven_px = if app.seven_upscaled_now() { app.bar_scale().len(16) } else { 16 };
+        let seven_px = if app.seven_upscaled_now() || app.vista_upscaled_now() { app.bar_scale().len(16) } else { 16 };
         let (network, power, speaker) = {
             use bevel_core::style_pictures as sp;
             match app.bar_style {
@@ -4951,6 +4983,16 @@ fn paint_bar(bar: HWND) {
                 theme::BarStyle::Seven if app.seven_upscaled_now() => {
                     use bevel_core::seven4::icons;
                     (icons::network(&app.network, seven_px), icons::power(&app.power, seven_px), icons::speaker(app.volume_level, app.volume_muted, seven_px))
+                }
+                // Vista above size 1 drawn from its masters (2026-12-15): Vista's own pictures, drawn
+                // new from its 100% ones, at the final size (at size 1 it still borrows 7's).
+                theme::BarStyle::Vista if app.vista_upscaled_now() => {
+                    use bevel_core::vista4::{TrayPicture, battery_picture, tray_picture};
+                    (
+                        tray_picture(TrayPicture::network(&app.network), seven_px),
+                        battery_picture(&app.power, seven_px),
+                        tray_picture(TrayPicture::speaker(app.volume_level, app.volume_muted), seven_px),
+                    )
                 }
                 theme::BarStyle::Seven | theme::BarStyle::Vista => (
                     sp::seven_network(&app.network, seven_px),
@@ -5002,9 +5044,9 @@ fn paint_bar(bar: HWND) {
             .chain(icons.iter().map(|i| {
                 if i.is_volume() {
                     Some(speaker.clone())
-                } else if app.bar_style == theme::BarStyle::Seven {
+                } else if app.bar_style == theme::BarStyle::Seven || app.vista_upscaled_now() {
                     // (whole: the 7 painting shrinks it to 16 itself, the masters' way draws it at its
-                    // final size)
+                    // final size; Vista's drawn from its masters too, 2026-12-15)
                     i.picture.clone()
                 } else {
                     i.picture.as_ref().map(|p| p.downscaled(16))
@@ -5297,12 +5339,18 @@ fn paint_bar(bar: HWND) {
         // The 7 style above size 1 drawn sharp from its masters (2026-12-15): the 1x painting's
         // record drawn anew at the size.
         let seven_sharp = app.seven_upscaled_now();
+        // The Vista style likewise (2026-12-15, `vista4::bar`).
+        let mut vista_record = None;
         let (layout, ops, seven_record) = if upscaled {
             let (layout, ops) = bevel_core::xp4::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state));
             (layout, ops, None)
         } else if seven_sharp {
             let (layout, rec) = bevel_core::seven4::bar::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state));
             (layout, Vec::new(), rec)
+        } else if app.vista_upscaled_now() {
+            let (layout, rec) = bevel_core::vista4::bar::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state));
+            vista_record = rec;
+            (layout, Vec::new(), None)
         } else {
             (paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state), Vec::new(), None)
         };
@@ -5328,6 +5376,8 @@ fn paint_bar(bar: HWND) {
         } else if let Some(rec) = &seven_record {
             use bevel_core::seven4::bar::Letters;
             bevel_core::seven4::bar::upscale(rec, bar_scale, if app.seven_smooth_letters { Letters::Smooth } else { Letters::Original })
+        } else if let Some(rec) = &vista_record {
+            bevel_core::vista4::bar::upscale(rec, bar_scale, app.vista_letters())
         } else {
             bar_scale.enlarge(&fb)
         };
@@ -5541,6 +5591,11 @@ fn final_pictures(app: &App, state: &mut Bar, width_1x: i32) -> Vec<(Rect, Icon)
     if !app.bar_style.is_later() {
         return Vec::new();
     }
+    // Vista: only where it is drawn from its masters (2026-12-15); its 1x picture enlarged draws its
+    // own 16 x 16 pictures as ever (size 1 unchanged).
+    if app.vista() && !app.vista_upscaled_now() {
+        return Vec::new();
+    }
     let boxes = paint::live_icon_boxes(app.theme, &app.fonts(), width_1x, state);
     let mut wanted: Vec<(String, i32)> = Vec::new();
     let mut out = Vec::new();
@@ -5558,6 +5613,8 @@ fn final_pictures(app: &App, state: &mut Bar, width_1x: i32) -> Vec<(Rect, Icon)
             // (`xp_icons`' rule; at size 1 the band's own, as XP drew it), the person's shortcut's
             // own from the store, as a task button's program file.
             LiveIcon::Quick(i) => match app.ql.items.get(i) {
+                // (Vista's built-in icons are drawn by `vista4::bar`: Show desktop from its master)
+                Some(bevel_core::quick_launch::Item::Builtin(_)) if app.vista() => None,
                 Some(bevel_core::quick_launch::Item::Builtin(b)) if side > 16 => {
                     Some(bevel_core::xp_icons::icon(bevel_core::quick_launch::xp_picture(*b), side))
                 }

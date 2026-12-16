@@ -119,6 +119,7 @@ pub mod window_menu;
 pub mod jpeg;
 pub mod vista;
 pub mod vista_start;
+pub mod vista4;
 pub mod xp;
 pub mod xp_cascade;
 pub mod xp_desktop;

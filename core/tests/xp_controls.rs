@@ -188,6 +188,8 @@ fn sheet_page(sheet: bevel_core::properties::Sheet, page: usize) -> Framebuffer 
         xp_upscaled: true,
         seven_upscaled: true,
         seven_smooth_letters: true,
+        vista_upscaled: true,
+        vista_smooth_letters: true,
         portable: false,
         desktop_shortcuts: false,
         pointers: Default::default(),

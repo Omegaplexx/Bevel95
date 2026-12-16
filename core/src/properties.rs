@@ -92,6 +92,10 @@ pub struct Values {
     /// Windows 7 group (2026-12-15).
     pub seven_upscaled: bool,
     pub seven_smooth_letters: bool,
+    /// The same two choices of the Vista style (`vista_drawn`, `vista_letters`; 2026-12-15): the Theme
+    /// page's Windows Vista group, the same option buttons (`Part::SevenDrawn`, `SevenLetters`).
+    pub vista_upscaled: bool,
+    pub vista_smooth_letters: bool,
     /// This copy is a portable one (its settings beside its program): the General page then shows
     /// its Desktop shortcuts group (brief 128). Not a setting: what the copy is.
     pub portable: bool,
@@ -784,6 +788,21 @@ impl Properties {
         self.values.bar_style == BarStyle::Seven
     }
 
+    fn vista(&self) -> bool {
+        self.values.bar_style == BarStyle::Vista
+    }
+
+    /// The style shown is drawn from its masters above size 1 (7 or Vista, `*_drawn = upscaled`).
+    fn drawn_sharp(&self) -> bool {
+        (self.seven() && self.values.seven_upscaled) || (self.vista() && self.values.vista_upscaled)
+    }
+
+    /// The 7 or Vista style's two choices above size 1 (`Part::SevenDrawn`, `SevenLetters`): how it
+    /// is drawn and its letters, the style's own values.
+    fn drawn_values(&self) -> (bool, bool) {
+        if self.vista() { (self.values.vista_upscaled, self.values.vista_smooth_letters) } else { (self.values.seven_upscaled, self.values.seven_smooth_letters) }
+    }
+
     /// The Desktop page has its "Desktop Icons..." button (GitHub issue 18) in the 95 look (which
     /// had no Effects page); in the 98 and 2000 looks the icons are taken off and put back in Display
     /// Properties > Effects, their Windows' own place (the owner, 2026-12-02), and under the XP style
@@ -1014,17 +1033,18 @@ impl Properties {
             // (Since 2026-12-15 the 7 style drawn exactly is its 100% picture enlarged, as XP's: the
             // ways apply there at a size between whole numbers, which its list always offers.)
             Part::WayList => {
-                !(self.seven() && self.values.seven_upscaled)
+                !self.drawn_sharp()
                     && !(self.xp() && self.values.xp_upscaled)
-                    && (self.quarters || self.seven())
+                    && (self.quarters || self.seven() || self.vista())
                     && !self.values.scale.is_whole()
             }
             // The XP style's own choice, shown only under it (brief 123).
             Part::XpDrawn(_) => self.xp(),
-            // The 7 style's own (2026-12-15); its letters matter only where it is drawn sharp.
-            Part::SevenDrawn(_) => self.seven(),
-            Part::SevenLetters(_) => self.seven() && self.values.seven_upscaled,
-            Part::Check(Check::QuarterSizes) if self.seven() => false,
+            // The 7 style's own (2026-12-15), and Vista's (the same day, its own two values); the
+            // letters matter only where it is drawn sharp.
+            Part::SevenDrawn(_) => self.seven() || self.vista(),
+            Part::SevenLetters(_) => self.drawn_sharp(),
+            Part::Check(Check::QuarterSizes) if self.seven() || self.vista() => false,
             Part::Check(Check::Aero) => self.seven(),
             // Only Aero has glass: its colour and transparency are grey under Basic (the person,
             // 2026-12-12: "Yes gray out"), and keep what they hold.
@@ -1120,6 +1140,8 @@ impl Properties {
             // A look, as the Look list's entry for it.
             look @ (Part::Look(_) | Part::LookXp | Part::LookSeven | Part::LookVista | Part::LookWin31) => set_look(v, look),
             Part::XpDrawn(up) => v.xp_upscaled = up,
+            Part::SevenDrawn(up) if v.bar_style == BarStyle::Vista => v.vista_upscaled = up,
+            Part::SevenLetters(smooth) if v.bar_style == BarStyle::Vista => v.vista_smooth_letters = smooth,
             Part::SevenDrawn(up) => v.seven_upscaled = up,
             Part::SevenLetters(smooth) => v.seven_smooth_letters = smooth,
             Part::WinKey(key) => v.windows_key = key,
@@ -1215,8 +1237,8 @@ impl Properties {
         for part in controls(self.era, self.xp(), self.current_page()) {
             let stop = match part {
                 Part::XpDrawn(_) => Part::XpDrawn(self.values.xp_upscaled),
-                Part::SevenDrawn(_) => Part::SevenDrawn(self.values.seven_upscaled),
-                Part::SevenLetters(_) => Part::SevenLetters(self.values.seven_smooth_letters),
+                Part::SevenDrawn(_) => Part::SevenDrawn(self.drawn_values().0),
+                Part::SevenLetters(_) => Part::SevenLetters(self.drawn_values().1),
                 Part::WinKey(_) => Part::WinKey(self.values.windows_key),
                 Part::Lines(_) => Part::Lines(self.values.monitor_lines),
                 Part::Shown(_) => Part::Shown(self.values.programs),
@@ -1709,6 +1731,19 @@ fn seven_options() -> [(Part, i32, i32); 4] {
     ]
 }
 
+/// The Vista style's group (2026-12-15): the same two choices as 7's (its own values), as XP's
+/// option buttons on their rows (16 below the group's top, the letters 20 under them); the group
+/// 57 high, as XP's.
+const VISTA_GROUP_H: i32 = 57;
+fn vista_options() -> [(Part, i32, i32); 4] {
+    [
+        (Part::SevenDrawn(false), XP_DRAWN_X[0], 16),
+        (Part::SevenDrawn(true), XP_DRAWN_X[1], 16),
+        (Part::SevenLetters(true), XP_DRAWN_X[0], 36),
+        (Part::SevenLetters(false), XP_DRAWN_X[1], 36),
+    ]
+}
+
 /// Under the Look group: what XP, Vista and 7 are, in one plain line.
 const SIX_NOTE: &str = "XP, Vista and 7: taskbar and Start menu only, a first version.";
 /// The line in the XP group: whose enlargement the upscaled pictures are (brief 121).
@@ -1945,6 +1980,10 @@ pub fn layout(p: &Properties, fonts: &Fonts) -> PropertiesLayout {
                 parts.push((Part::AeroList, aero_field(g)));
                 parts.push(check(Part::Check(Check::Transparency), TRANSPARENCY_X, g.style_y + AERO_FIELD_DY + 4));
                 for (part, x, dy) in seven_options() {
+                    parts.push((part, Rect::new(x, g.style_y + dy, 17 + label_w(part) + 1, 16)));
+                }
+            } else if p.vista() {
+                for (part, x, dy) in vista_options() {
                     parts.push((part, Rect::new(x, g.style_y + dy, 17 + label_w(part) + 1, 16)));
                 }
             }
@@ -2457,6 +2496,16 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
                     let on = match part {
                         Part::SevenDrawn(up) => p.values.seven_upscaled == up,
                         Part::SevenLetters(smooth) => p.values.seven_smooth_letters == smooth,
+                        _ => false,
+                    };
+                    option(fb, part, on, x, g.style_y + dy);
+                }
+            } else if p.vista() {
+                group_box(fb, c, font, Rect::new(24, g.style_y, 296, VISTA_GROUP_H), "Windows Vista above size 1", false);
+                for (part, x, dy) in vista_options() {
+                    let on = match part {
+                        Part::SevenDrawn(up) => p.values.vista_upscaled == up,
+                        Part::SevenLetters(smooth) => p.values.vista_smooth_letters == smooth,
                         _ => false,
                     };
                     option(fb, part, on, x, g.style_y + dy);
@@ -3206,6 +3255,8 @@ mod tests {
             xp_upscaled: false,
             seven_upscaled: true,
             seven_smooth_letters: true,
+            vista_upscaled: true,
+            vista_smooth_letters: true,
             portable: false,
             desktop_shortcuts: false,
             pointers: PointerChoice::default(),
@@ -4762,12 +4813,51 @@ mod tests {
         assert!(p.choose(Part::SevenLetters(false)) && !p.values.seven_smooth_letters && p.changed);
         assert!(p.choose(Part::SevenDrawn(false)) && !p.values.seven_upscaled);
         assert!(!p.enabled(Part::SevenLetters(true)) && !p.tab_stops().iter().any(|s| matches!(s, Part::SevenLetters(_))), "exact: the letters grey");
-        for style in [BarStyle::Classic, BarStyle::Xp, BarStyle::Vista] {
+        assert!(p.values.vista_upscaled && p.values.vista_smooth_letters, "Vista's own values untouched");
+        for style in [BarStyle::Classic, BarStyle::Xp] {
             let mut v = values();
             v.bar_style = style;
             let mut q = Properties::new(Sheet::Bevel95, Era::Win2000, v);
             q.show_page(THEME);
             assert!(!q.enabled(Part::SevenDrawn(true)) && !q.tab_stops().iter().any(|s| matches!(s, Part::SevenDrawn(_) | Part::SevenLetters(_))), "{style:?}");
+        }
+    }
+
+    /// The Vista style's two choices (2026-12-15): the same option buttons as 7's in a group of its
+    /// own, acting on Vista's own values (7's untouched); the letters grey while drawn exactly; the
+    /// quarter sizes offered as under 7 (every size its 100% layout times the size); the group within
+    /// the page in both fonts.
+    #[test]
+    fn vista_has_its_own_drawing_and_letters_choices() {
+        let mut v = values();
+        v.bar_style = BarStyle::Vista;
+        v.era = Era::Win2000;
+        let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, v);
+        p.show_page(THEME);
+        assert!(p.values.vista_upscaled && p.values.vista_smooth_letters, "the defaults");
+        let stops = p.tab_stops();
+        assert!(stops.contains(&Part::SevenDrawn(true)) && stops.contains(&Part::SevenLetters(true)));
+        assert_eq!((p.access_key('x'), p.access_key('u')), (Some(Part::SevenDrawn(false)), Some(Part::SevenDrawn(true))));
+        assert!(p.choose(Part::SevenLetters(false)) && !p.values.vista_smooth_letters && p.changed);
+        assert!(p.choose(Part::SevenDrawn(false)) && !p.values.vista_upscaled);
+        assert!(p.values.seven_upscaled && p.values.seven_smooth_letters, "7's own untouched");
+        assert!(!p.enabled(Part::SevenLetters(true)), "exact: the letters grey");
+        assert!(!p.enabled(Part::Check(Check::QuarterSizes)), "the quarter sizes always offered");
+        assert_eq!(p.choices(Part::SizeList).len(), MENU_SCALES.len());
+        for (era, face) in [(Era::Win95, "MS Sans Serif"), (Era::Win2000, "Tahoma")] {
+            use crate::kit::Form;
+            let font = crate::text::stored(face, 11, false).unwrap();
+            let fonts = Fonts { regular: &font, bold: &font };
+            let mut w = PropertiesWindow::new(Properties::new(Sheet::Bevel95, era, Values { era, ..v }), &fonts);
+            w.props.show_page(THEME);
+            w.layout(&fonts);
+            let g = theme_form(&w.props);
+            let group = Rect::new(24, g.style_y, 296, VISTA_GROUP_H);
+            assert!(group.bottom() <= PAGE.bottom() - 8);
+            for (part, ..) in vista_options() {
+                let r = w.rect(part).expect("shown under Vista");
+                assert!(group.contains(r.x, r.y) && r.bottom() <= group.bottom() && r.right() <= group.right() - 4, "{era:?} {part:?}");
+            }
         }
     }
 

@@ -3440,6 +3440,25 @@ dialog unit).
 - The list's words, from each PC's desk.cpl string table: 98 "16 Color", "256 Color", "True Color (32 bit)";
   2000 "16 Colors", "256 Colors", "True Color (32 bit)".
 - The list's focus: dots with black between, as on the Background page's Display list.
+## The Vista style above size 1: the 100% layout times the size, drawn from Bevel95's masters (2026-12-15, `core/src/vista4/`)
+
+Every rectangle is the 100% one above times the size, both edges of a slice on the screen's pixels first; each part
+sampled once from its 4x master (the orb from its 8x drawing) straight into its rectangle. Margins in 1x pixels
+(the masters' are four times them).
+
+| Part | Master and slices |
+|---|---|
+| Bar | its one column (4x120) sampled to the bar's height, repeated |
+| Task button | six states (536x116 each), margins 7, 7, 15, 13 (the delivery's: the redrawn ends whole on a 41-wide button; 5 at 100%); flashing: its own strip, the same margins |
+| Quick Launch | button six states (52x116), margins 6, 6, 15, 13; chevron 17x30 three states; Show desktop's 16x13 at the button's x + 3, row 9 |
+| Notification area | arrow 19x20 three states, open or not, 5 down; the icons and the clock as at 100% |
+| Group marker | 7x4 at the button's right - 11 + d, row 13 + d (d: a pushed-in button's 1) |
+| Orb | one sample of its 60x46 drawing (three 480x368 frames) by the limited Lanczos 3 at the quarters / 32 from its top left: 15 x quarters wide, 2 x quarters rows above the bar (the cap's own window) and the bar's height under them, from the bar's top: one sample for both windows |
+| Start menu | left pane 708 (13, 6, 13, 0), All Programs' rows 696 (13, 6, 4, 18), right column 706 (0, 7, 7, 2); the search band by rule (its 737373 line a 1x pixel times the size); the top corners' fractional coverage the window's shares (the lower corners square); line 711, separators 707, tile 62x62, row under the pointer 567 (3), All Programs under the pointer 697 state 1 (2, 2, 11, 6), arrows 18x18 and the search box (Windows 7's 864: 756 at 100% byte for byte; 3, 5, 5, 5), magnifier 17x17, hint 61x9, bold words 71x12 and 28x9, fold-out arrow 4x7, power and lock 53x24, the arrow button 23x24 (3 all round) with its 7x9 glyph |
+| Popups | Vista's entry under the pointer (6, 6, 4, 4) and check background (3); the rest Windows 7's masters (Vista's 100% pictures of them are 7's byte for byte; the separator's every row 981's) |
+| Group list | face (2, 3, 2, 3), entry under the pointer state 1 (1, 2, 1, 1) at 2, 1 in, 4 narrower and a row shorter |
+| Tooltip | its master (4 all round), its rounded corners' coverage the window's shares |
+
 ## The 7 style above size 1: the 100% layout times the size, drawn from Bevel95's masters (2026-12-15, `core/src/seven4/`)
 
 Not measured on Windows: Bevel95's own rule. Every size keeps Windows 7's 100% (96 DPI) layout, enlarged.

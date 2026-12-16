@@ -344,6 +344,8 @@ pub(super) fn sixteen_cases(out: &mut Vec<Case>, f95: &Fonts, f2k: &Fonts) {
                 xp_upscaled: false,
                 seven_upscaled: true,
                 seven_smooth_letters: true,
+                vista_upscaled: true,
+                vista_smooth_letters: true,
                 portable: false,
                 desktop_shortcuts: false,
                 pointers: Default::default(),

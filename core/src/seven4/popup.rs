@@ -40,6 +40,9 @@ pub enum Recorded {
     List { menu: Menu, layout: MenuLayout, dpi: Dpi },
     /// A tooltip: its text and its 1x size (`seven::popup::tooltip_paint`).
     Tip { text: String, size: (i32, i32), dpi: Dpi },
+    /// Vista's tooltip (`seven::popup::tooltip_paint_vista`), 2026-12-15. (Vista's menus and its
+    /// group list are `Popup` and `List` with `menu.vista`.)
+    VistaTip { text: String, size: (i32, i32) },
 }
 
 thread_local! {
@@ -80,6 +83,15 @@ const RESTORE: Master = master!("seven4/popup-restore-986", 44, 40, 2);
 const TIP: Master = master!("seven4/tooltip-881", 36, 88, 1);
 const LIST_FACE: Master = master!("seven4/stack-list-1045", 20, 20, 1);
 const LIST_HOT: Master = master!("seven4/stack-list-hot-1034", 28, 56, 5);
+// Vista's own (2026-12-15, the delivery's `popup`): the entry under the pointer, the check's
+// background, the group's dark list and its entry, the tooltip. The border, face, gutter, check,
+// arrow, window commands and separator are 7's above: Vista's 100% pictures of them are Windows 7's
+// byte for byte (the separator's every row 981's).
+const V_ITEM: Master = master!(Vista, "vista4/menu-hot", 52, 84, 4);
+const V_CHECK_BACK: Master = master!(Vista, "vista4/menu-check-back", 28, 28, 3);
+const V_LIST_FACE: Master = master!(Vista, "vista4/group-list", 212, 196, 1);
+const V_LIST_HOT: Master = master!(Vista, "vista4/group-list-hot", 424, 108, 3);
+const V_TIP: Master = master!(Vista, "vista4/tooltip", 40, 88, 1);
 
 const ZERO: super::Margins = (0, 0, 0, 0);
 
@@ -115,7 +127,11 @@ pub fn upscale_popup(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: L
             continue;
         }
         if menu.hover == Some(i) {
-            put(&mut fb, ITEM, if e.disabled { 3 } else { 1 }, (3, 3, 3, 3), *r, scale, clip);
+            if menu.vista {
+                put(&mut fb, V_ITEM, if e.disabled { 3 } else { 1 }, (6, 6, 4, 4), *r, scale, clip);
+            } else {
+                put(&mut fb, ITEM, if e.disabled { 3 } else { 1 }, (3, 3, 3, 3), *r, scale, clip);
+            }
         }
         let off = i32::from(e.disabled);
         if let Some(mark) = e.mark {
@@ -123,7 +139,7 @@ pub fn upscale_popup(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: L
             // DPI design's 16 centred in it)
             let side = g.check + 6;
             let back = Rect::new(g.border, r.y + (r.h - side) / 2, side, side);
-            put(&mut fb, CHECK_BACK, 1 - off, (3, 3, 3, 3), back, scale, clip);
+            put(&mut fb, if menu.vista { V_CHECK_BACK } else { CHECK_BACK }, 1 - off, (3, 3, 3, 3), back, scale, clip);
             let state = match mark {
                 Mark::Check => off,
                 Mark::Bullet => 2 + off,
@@ -140,12 +156,16 @@ pub fn upscale_popup(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: L
             };
             put(&mut fb, pic, off, ZERO, Rect::new(g.border + (g.gutter - 11) / 2, r.y + (r.h - 10) / 2, 11, 10), scale, clip);
         }
-        let color = if e.disabled { sp::DISABLED } else { sp::TEXT };
+        let color = match (e.disabled, menu.vista) {
+            (true, true) => sp::VISTA_DISABLED,
+            (true, false) => sp::DISABLED,
+            _ => sp::TEXT,
+        };
         let (text, shortcut) = e.parts();
         let y = sp::text_top(font, r.y, r.h, sp::TEXT_DY);
         label(&mut fb, scale, how, dpi, (g.text_x, y), text, color, menu.show_keys, clip);
         if let Some(s) = shortcut {
-            let right = g.border + 22;
+            let right = if menu.vista { sp::VISTA_SHORTCUT_RIGHT } else { g.border + 22 };
             letters(&mut fb, scale, how, font, dpi.segoe_px(), false, (w - right - font.measure(s), y), s, color, false, clip);
         }
         if e.kind == EntryKind::Submenu {
@@ -168,6 +188,9 @@ fn opaque(mut fb: Framebuffer) -> Framebuffer {
 /// window's large picture where the bar has one (drawn at the final size instead of the entry's
 /// small one).
 pub fn upscale_list(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: Letters, bigs: &[Option<Icon>]) -> Framebuffer {
+    if menu.vista {
+        return upscale_vista_list(menu, l, scale, how, bigs);
+    }
     let g = ListGeo::of(dpi);
     let font = dpi.letters(false);
     let mut fb = Framebuffer::new(scale.len(l.width), scale.len(l.height), 0);
@@ -193,15 +216,53 @@ pub fn upscale_list(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: Le
     opaque(fb)
 }
 
+/// Vista's group list (`seven::popup::vista_list_paint`) at `scale` from its masters: the dark face
+/// (margins 2, 3, 2, 3), the entry under the pointer (its second state, at 2, 1 in, 4 narrower and a
+/// row shorter: margins 1, 2, 1, 1), the windows' pictures at their final size where the bar has
+/// them large (`bigs`), else resampled, the white names.
+fn upscale_vista_list(menu: &Menu, l: &MenuLayout, scale: Scale, how: Letters, bigs: &[Option<Icon>]) -> Framebuffer {
+    let dpi = Dpi::P100;
+    let font = dpi.letters(false);
+    let mut fb = Framebuffer::new(scale.len(l.width), scale.len(l.height), 0);
+    let clip = Rect::new(0, 0, fb.width, fb.height);
+    put(&mut fb, V_LIST_FACE, 0, (2, 3, 2, 3), Rect::new(0, 0, l.width, l.height), scale, clip);
+    for (i, (e, r)) in menu.entries.iter().zip(&l.rects).enumerate() {
+        if menu.hover == Some(i) {
+            put(&mut fb, V_LIST_HOT, 1, (1, 2, 1, 1), Rect::new(r.x + 2, r.y + 1, r.w - 4, r.h - 1), scale, clip);
+        }
+        let place = Rect::new(r.x + sp::VISTA_LIST_ICON_X, r.y + (r.h - 16) / 2, 16, 16);
+        match (bigs.get(i).cloned().flatten(), &e.icon) {
+            (Some(big), _) => picture(&mut fb, &big, scale.rect(place), clip),
+            (None, Some(icon)) => {
+                let at = Rect::new(place.x + (16 - icon.width) / 2, r.y + (r.h - icon.height) / 2, icon.width, icon.height);
+                picture(&mut fb, icon, scale.rect(at), clip);
+            }
+            (None, None) => {}
+        }
+        let y = sp::text_top(font, r.y, r.h, 0);
+        label(&mut fb, scale, how, dpi, (r.x + sp::VISTA_LIST_ICON_X + 16 + sp::VISTA_LIST_TEXT_GAP, y), &e.label, sp::LIST_TEXT, false, clip);
+    }
+    opaque(fb)
+}
+
 /// A tooltip for `text`, 1x size `size`, drawn at `scale` (above 1) from its master: the picture
 /// over black and each pixel's share (its rounded corners fractional), as a layered window takes
 /// them.
 pub fn tip(text: &str, size: (i32, i32), dpi: Dpi, scale: Scale, how: Letters) -> (Framebuffer, Vec<u8>) {
+    tip_of(TIP, text, size, dpi, scale, how)
+}
+
+/// Vista's tooltip (its own master, 771's) at `scale`, as `tip`.
+pub fn vista_tip(text: &str, size: (i32, i32), scale: Scale, how: Letters) -> (Framebuffer, Vec<u8>) {
+    tip_of(V_TIP, text, size, Dpi::P100, scale, how)
+}
+
+fn tip_of(master: Master, text: &str, size: (i32, i32), dpi: Dpi, scale: Scale, how: Letters) -> (Framebuffer, Vec<u8>) {
     let (w, h) = size;
     let font = dpi.letters(false);
     let mut fb = Framebuffer::new(scale.len(w), scale.len(h), 0);
     let clip = Rect::new(0, 0, fb.width, fb.height);
-    put(&mut fb, TIP, 0, (4, 4, 4, 4), Rect::new(0, 0, w, h), scale, clip);
+    put(&mut fb, master, 0, (4, 4, 4, 4), Rect::new(0, 0, w, h), scale, clip);
     let x = 6;
     // (the box hugs its text: Windows 7's own letters kept within the 1x line times the size)
     letters_fit(&mut fb, scale, how, font, dpi.segoe_px(), false, (x, sp::text_top(font, 0, h, 0)), text, sp::TIP_TEXT, false, clip, true);
@@ -217,6 +278,10 @@ pub fn upscale(rec: &Recorded, scale: Scale, how: Letters, bigs: &[Option<Icon>]
         Recorded::List { menu, layout, dpi } => (upscale_list(menu, layout, *dpi, scale, how, bigs), None),
         Recorded::Tip { text, size, dpi } => {
             let (pic, shares) = tip(text, *size, *dpi, scale, how);
+            (pic, Some(shares))
+        }
+        Recorded::VistaTip { text, size } => {
+            let (pic, shares) = vista_tip(text, *size, scale, how);
             (pic, Some(shares))
         }
     }
