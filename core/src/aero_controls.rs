@@ -299,6 +299,17 @@ pub fn scroll_bar(fb: &mut Framebuffer, bar: Rect, thumb: Rect, up_held: bool, d
     }
 }
 
+/// The same scroll bar when it cannot be used (everything fits: Run's short list): the track and
+/// both arrows in their disabled states, no thumb (the theme's state 4 of each arrow, 4 of the track).
+pub fn scroll_bar_disabled(fb: &mut Framebuffer, bar: Rect) {
+    lay(fb, &SCROLL_TRACK, 3, Rect::new(bar.x, bar.y, bar.w, bar.h));
+    let side = bar.w.min(17).min(bar.h / 2);
+    for (r, s) in [(Rect::new(bar.x, bar.y, bar.w, side), 3), (Rect::new(bar.x, bar.bottom() - side, bar.w, side), 7)] {
+        lay(fb, &SCROLL_ARROW, s, r);
+        lay(fb, &SCROLL_GLYPH, s, Rect::new(r.x + (r.w - 13 + 1) / 2, r.y + 2, 13, 13));
+    }
+}
+
 pub const TAB: Row = Row { name: "tab", bytes: pic!("seven/aero-tab-item", 5, 95), width: 5, states: 5, margins: (2, 2, 13, 4), tile: false, premultiplied: true, hd: H_TAB };
 
 /// Every row of the table.
