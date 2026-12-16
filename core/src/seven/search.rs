@@ -103,7 +103,7 @@ pub struct Layout {
 }
 
 /// The lengths at 100% (`Geo::top` and the window's height aside), measured on the VM.
-mod at100 {
+pub(crate) mod at100 {
     /// The first header's block starts this far down the menu (the pane's top is 9).
     pub const LIST_TOP: i32 = 15;
     /// A header's block (4 rows above its box, 1 below), its box, its line's row in the box, its
@@ -228,7 +228,7 @@ pub fn layout(g: &Geo, h: i32, search: &Search) -> Layout {
 }
 
 /// The search box (its 1-pixel border), as `menu::layout` places it.
-fn search_box(g: &Geo, h: i32) -> Rect {
+pub(crate) fn search_box(g: &Geo, h: i32) -> Rect {
     Rect::new(21, h - g.band_h + 12, g.pane_w - 28, g.box_h)
 }
 
@@ -307,7 +307,7 @@ pub fn part_at(g: &Geo, x: i32, y: i32, h: i32) -> u32 {
 }
 
 /// `text` cut to `w` pixels with "..." at its end, as DT_END_ELLIPSIS.
-fn ellipsized(font: &Font, text: &str, w: i32) -> String {
+pub(crate) fn ellipsized(font: &Font, text: &str, w: i32) -> String {
     if font.measure(text) <= w {
         return text.to_string();
     }

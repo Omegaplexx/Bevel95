@@ -849,7 +849,7 @@ pub fn part_at(g: &Geo, x: i32, y: i32, h: i32) -> u32 {
 }
 
 /// The row in a font's cell where capital letters start, and how tall they are.
-pub(super) fn capitals(font: &Font) -> (i32, i32) {
+pub(crate) fn capitals(font: &Font) -> (i32, i32) {
     let g = font.glyph('H');
     let rows: Vec<i32> = (0..font.height).filter(|&row| (0..g.ink_w).any(|c| g.ink[(row * g.ink_w + c) as usize])).collect();
     (rows.first().copied().unwrap_or(0), rows.len() as i32)
@@ -865,7 +865,7 @@ pub(crate) fn text_in(fb: &mut Framebuffer, font: &Font, x: i32, r: Rect, s: &st
 /// Where Windows 7 put each line of letters relative to `text_in`'s place, measured on the owner's
 /// captures at 100..200% (brief 120; past 200% the 200% shift, PROVISIONAL): (right, down).
 #[derive(Clone, Copy)]
-enum Line {
+pub(crate) enum Line {
     Program,
     AllPrograms,
     Hint,
@@ -876,7 +876,7 @@ enum Line {
     Back,
 }
 
-fn shift(line: Line, q: i32) -> (i32, i32) {
+pub(crate) fn shift(line: Line, q: i32) -> (i32, i32) {
     let at = |t: [i32; 5]| t[((q - 4).clamp(0, 4)) as usize];
     match line {
         Line::List => (0, at([1, 1, 2, 2, 2])),
@@ -992,6 +992,9 @@ pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout) {
     if menu.vista {
         return crate::vista_start::paint(fb, menu, l);
     }
+    // (the 7 style above size 1 draws it again from the masters: what it was given, kept while a
+    // recording runs; nothing else)
+    crate::seven4::menu::note(menu, l);
     let (font, italic) = (menu.dpi.letters(false), menu.dpi.letters(true));
     let g = &l.geo;
     let h = menu.height + g.top;

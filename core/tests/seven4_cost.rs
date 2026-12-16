@@ -126,6 +126,42 @@ fn where_a_glass_frame_goes() {
     }
 }
 
+/// 7's Start menu drawn from its masters (`seven4::menu::upscale`) with Aero at 1.5, 2 and 4: the
+/// first drawing (every master sampled, the body laid on its glass) and a drawing after it (a part
+/// under the pointer changed: the body kept).
+#[test]
+#[ignore = "timings, by hand"]
+fn the_start_menu_from_its_masters() {
+    use bevel_core::paint::MenuStyle;
+    let theme = &bevel_core::theme::WIN7;
+    let font = bevel_core::text::stored("Tahoma", 11, false).unwrap();
+    let fonts = Fonts { regular: &font, bold: &font };
+    for q in [6, 8, 16] {
+        let s = Scale::from_quarters(q);
+        let mut menu = bevel_core::seven_start::menu("User", &[("Notes".to_string(), None)], 4000, bevel_core::seven::Dpi::P100);
+        if let Some(m) = menu.seven.as_mut() {
+            m.aero = true;
+        }
+        let layout = bevel_core::seven_start::layout(&menu);
+        let body = bevel_core::seven_start::glass_rect(&menu).unwrap();
+        let g = Framebuffer::new(body.w, body.h, 0xFF40_6080);
+        let mut fb = Framebuffer::new(layout.width, layout.height, 0);
+        let mut draw = |hover: Option<usize>| {
+            menu.hover = hover;
+            let ((), rec) = bevel_core::seven4::menu::record(|| paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::SevenStart, &layout));
+            let glass = bevel_core::seven4::menu::OnGlass { glass: &g, at: (0, 400), screen: (2560, 1440) };
+            let t = Instant::now();
+            std::hint::black_box(bevel_core::seven4::menu::upscale(&rec.unwrap(), s, bevel_core::seven4::bar::Letters::Smooth, (layout.width, layout.height), &[], Some(glass)));
+            t.elapsed().as_micros()
+        };
+        let first = draw(None);
+        let again = median(11, || {
+            std::hint::black_box(draw(Some(3)));
+        });
+        println!("size {s}: the Start menu ({} x {}) drawn first {first} us, again with a part under the pointer {again} us", s.len(layout.width), s.len(layout.height));
+    }
+}
+
 #[test]
 #[ignore = "timings, by hand"]
 fn the_glass_before_and_after() {

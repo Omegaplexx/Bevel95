@@ -3465,6 +3465,28 @@ scale = bar height / 320, centred on 1x column 27 and the bar's middle row, in a
 limited Lanczos 3 (equal byte for byte to the delivery's 87 reference pictures). Windows 7 Basic: the opaque
 body A7C0DC under the same masters, Show desktop over the end zone, the arrow up (pressed) while its box is open.
 
+The Start menu drawn from its masters (stage 3, `core/src/seven4/menu.rs`): its 100% layout times the size (the
+window, every row and every point the pointer is tested at are the 1x ones times the size). The body's pieces and
+slice margins (1x, left, right, top, bottom; the masters' four times): Aero's left 811 (13, 6, 14, 0) and right
+808 (0, 8, 8, 0) with their coverage masks, All Programs' rows 806 (9, 2, 30, 0), the band 813 (24, 19, 23, 29)
+and beside it 804 (0, 2, 10, 43); searching, the pane 812 (13, 13, 14, 0) with its mask, the band 814 (24, 21,
+23, 29) and its right return (0, 14, 23, 29). Basic's own: left (13, 6, 14, 0), right (0, 8, 8, 0), 771 (9, 2,
+30, 0), 783 (24, 19, 23, 29), 769 (0, 2, 0, 2); searching, the pane 782 down to 29 rows above the band, its
+continuation (13, 13, 0, 0) for those 29 rows, 784 and its return as Aero's. On Aero's glass each pixel is
+RGB = F + G (M - A), alpha M (F, A the body premultiplied and its alpha, M the mask's coverage or, without a
+mask, full wherever the body is; G the 1x glass enlarged bilinearly with DWM's window reflection at the
+screen's own pixels, 0.75 of it, centred on a window 20 columns a quarter wider than the menu). The parts
+over it: the line 816 (232 x 1) and separators 810 (133 x 2) whole; a program row under the pointer 795
+frame 2 (3 on each side), All Programs 756 frame 1 (2, 2, 11, 6), a right-column entry its glass highlight
+(6 on each side: the delivery's, where the 1x one has 3); Shut down 787 (4, 3, 4, 4) and its arrow 767 (2, 4,
+4, 4); the search box 864 frame 3 laid first, then its state's frame (3, 5, 5, 5; the bands' masters have no
+inset of their own); the scroll bar's track 728 (10, 3, 0, 0), thumb 733 (8, 8, 5, 5), gripper whole,
+buttons 717 (8 each side), glyphs 13 x 13 centred; the user tile's frame (64 x 64 from its 256-pixel master)
+over the picture resampled to 48 x 48 an eighth in. Searching, Shut down's name is black and its glyph the
+dark one (6 x 9, 8 columns and 7 rows into the arrow part) over the masters' light band (PROVISIONAL for Aero:
+the delivery's proof and Windows 7 Basic's capture show it so; no Aero capture of it). Letters as the bar's,
+the header's from the 15 px sheet; on the right column's glass as Windows 7 draws letters there.
+
 Letters (`seven_letters = smooth`): Segoe UI 9 pt at 3 px a quarter (15, 18, 21, 24 px stored for 1.25 to 2);
 above 2 the 24 px letters' ClearType levels enlarged bilinearly by 3 x quarters / 24 (PROVISIONAL until those
 sizes are captured); the clock's digits' tops on the 1x rows (8, 25) times the size, each line centred in the

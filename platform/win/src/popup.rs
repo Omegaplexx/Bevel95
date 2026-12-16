@@ -750,7 +750,17 @@ fn is_seven(style: MenuStyle) -> bool {
 /// Windows 7's menus above 2, whose pictures are drawn at the measured size and enlarged with the
 /// menu (2026-12-08), so 1.
 fn finals_scale(app: &crate::bar::App, style: MenuStyle) -> Scale {
+    // (7's Start menu drawn from its masters above size 1: its pictures at their final size)
+    if seven_sharp(app, style) {
+        return popup_scale(app, style);
+    }
     if is_seven(style) && !app.vista() { Scale::ONE } else { popup_scale(app, style) }
+}
+
+/// 7's Start menu above size 1 drawn sharp from its masters (2026-12-15, stage 3): the 7 style
+/// (never Vista), `seven_drawn = upscaled`, a size above 1.
+fn seven_sharp(app: &crate::bar::App, style: MenuStyle) -> bool {
+    style == MenuStyle::SevenStart && app.seven_upscaled_now() && popup_scale(app, style).quarters() > 4
 }
 
 /// Under the 7 style (brief 120): Windows' own popup menus in Windows 7's look, and a stack's list
@@ -3004,6 +3014,11 @@ fn new_picture(app: &mut crate::bar::App, hwnd: HWND) -> Option<(Rect, Framebuff
     let i = app.menus.iter().position(|p| p.hwnd == hwnd)?;
     app.menus[i].pending = false;
     let scale = popup_scale(app, app.menus[i].style);
+    if seven_sharp(app, app.menus[i].style)
+        && let Some(picture) = drawn_from_masters(app, i, scale)
+    {
+        return Some(picture);
+    }
     if app.menus[i].aero.is_some() && scale.quarters() != 4 {
         return enlarged_on_glass(app, i, scale);
     }
@@ -3026,6 +3041,42 @@ fn new_picture(app: &mut crate::bar::App, hwnd: HWND) -> Option<(Rect, Framebuff
     let mut exact = Framebuffer::new(popup.rect.w, popup.rect.h, 0xFF00_0000);
     exact.blit(&black, 0, 0);
     Some((popup.rect, exact, Vec::new()))
+}
+
+/// 7's Start menu above size 1 drawn from its masters (2026-12-15, stage 3; Aero and Basic): its
+/// 1x painting runs as always and what it was given is drawn anew at the size
+/// (`seven4::menu::upscale`), on its glass under Aero (the glass read at the 1x pixels as for the
+/// enlarged menu, enlarged smoothly there), the program pictures at their final size, the letters
+/// by `seven_letters`. None: nothing was recorded (the exact way stands in).
+fn drawn_from_masters(app: &mut crate::bar::App, i: usize, scale: Scale) -> Option<(Rect, Framebuffer, Vec<u8>)> {
+    use bevel_core::seven4::{bar::Letters, menu};
+    let began = bevel_winkit::perf::enabled().then(std::time::Instant::now);
+    let letters = if app.seven_smooth_letters { Letters::Smooth } else { Letters::Original };
+    let popup = &app.menus[i];
+    let mut fb = Framebuffer::new(popup.layout.width, popup.layout.height, 0);
+    let ((), rec) = menu::record(|| paint::paint_menu(&mut fb, app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
+    let rec = rec?;
+    let glass = popup.aero.as_ref().map(|(g, m)| menu::OnGlass { glass: g, at: (popup.rect.x - m.x, popup.rect.y - m.y), screen: (m.w, m.h) });
+    let (picture, shares) = menu::upscale(&rec, scale, letters, (popup.layout.width, popup.layout.height), &popup.finals, glass);
+    if let Some(began) = began {
+        let draw_ms = began.elapsed().as_millis();
+        let quarters = scale.quarters();
+        log(&format!("timings: 7's Start menu drawn from its masters in {draw_ms} ms (size {quarters} quarters)"));
+    }
+    let rect = popup.rect;
+    app.menus[i].coverage = shares.clone();
+    if (picture.width, picture.height) == (rect.w, rect.h) {
+        return Some((rect, picture, shares));
+    }
+    // (the window's own size, as `layered::present` takes nothing else)
+    let mut exact = Framebuffer::new(rect.w, rect.h, 0xFF00_0000);
+    exact.blit(&picture, 0, 0);
+    let fit = (0..rect.h).flat_map(|y| (0..rect.w).map(move |x| (x, y))).map(|(x, y)| {
+        if x < picture.width && y < picture.height { shares[(y * picture.width + x) as usize] } else { 0 }
+    });
+    let fit: Vec<u8> = fit.collect();
+    app.menus[i].coverage = fit.clone();
+    Some((rect, exact, fit))
 }
 
 /// 7's Start menu on glass above size 2 (2026-12-12): drawn at its 1x pixels (its pictures at the

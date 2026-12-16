@@ -3728,7 +3728,79 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         caption: "The orb at 2 from its 8x strip: resting, under the pointer, held, the menu open; Aero above, Basic below",
         image: seven_hd_orb_scene(),
     });
+    // 2026-12-15, stage 3: 7's Start menu drawn from its masters above size 1.
+    for (q, label) in [(6, "1-5"), (8, "2"), (16, "4")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-start-aero-{label}"),
+            caption: "7's Start menu with Aero drawn from Bevel95's own masters (2026-12-15): the 100% layout times the size, the body laid on its glass with the masks' fractional coverage (the 1x glass of the made-up backdrop enlarged smoothly), every part sampled at the size, Windows 7's own letters at the size; Documents under the pointer",
+            image: seven_hd_menu_scene(q, true, MenuView::Normal, None),
+        });
+    }
+    for (q, label) in [(6, "1-5"), (8, "2"), (16, "4")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-start-basic-{label}"),
+            caption: "The same in Windows 7 Basic: its own body's masters, opaque but for the curved top corners' fractional edge",
+            image: seven_hd_menu_scene(q, false, MenuView::Normal, None),
+        });
+    }
+    scenes.push(Scene {
+        section,
+        name: "win7-hd-start-search-2".into(),
+        caption: "7's Start menu searching at 2, Aero, from its masters: the one pane (812 with its mask), two groups of results, the first chosen (601), the box with the text, its caret and the clear button",
+        image: seven_hd_menu_scene(8, true, MenuView::Search, None),
+    });
+    scenes.push(Scene {
+        section,
+        name: "win7-hd-start-all-programs-2".into(),
+        caption: "7's Start menu at 2, Aero, All Programs opened in place from its masters: a row under the pointer (603), the scroll bar's track, thumb, gripper and arrow buttons, Back",
+        image: seven_hd_menu_scene(8, true, MenuView::AllPrograms, None),
+    });
+    scenes.push(Scene {
+        section,
+        name: "win7-hd-start-corners-light-2".into(),
+        caption: "The Aero menu's top corners at 2 over a light backdrop (enlarged 4x for the eye): the masks' fractional coverage, the glass through it",
+        image: seven_hd_menu_corners(rgb(0xF0F0F0)),
+    });
+    scenes.push(Scene {
+        section,
+        name: "win7-hd-start-corners-dark-2".into(),
+        caption: "The same over a dark backdrop",
+        image: seven_hd_menu_corners(rgb(0x101820)),
+    });
     scenes
+}
+
+/// 2026-12-15: recording 7's Start menu's 1x painting (`seven4::menu::record`) changes nothing of it,
+/// Aero and Basic, and the record is what was painted; the menu drawn from its masters is as large as
+/// its window at the size.
+#[test]
+fn recording_the_seven_start_menu_does_not_change_its_painting() {
+    let theme = &bevel_core::theme::WIN7;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    for aero in [false, true] {
+        let programs: Vec<(String, Option<Icon>)> = vec![("Notes".into(), Some(icon(&DOCUMENT, 2)))];
+        let mut menu = bevel_core::seven_start::menu("User", &programs, 4000, bevel_core::seven::Dpi::P100);
+        if let Some(s) = menu.seven.as_mut() {
+            s.aero = aero;
+        }
+        let layout = bevel_core::seven_start::layout(&menu);
+        let mut plain = Framebuffer::new(layout.width, layout.height, 0);
+        paint::paint_menu(&mut plain, theme, &fonts, &menu, MenuStyle::SevenStart, &layout);
+        let mut recorded = Framebuffer::new(layout.width, layout.height, 0);
+        let ((), rec) = bevel_core::seven4::menu::record(|| paint::paint_menu(&mut recorded, theme, &fonts, &menu, MenuStyle::SevenStart, &layout));
+        assert_eq!(plain, recorded, "aero {aero}");
+        let rec = rec.expect("recorded");
+        assert_eq!(rec.menu.aero, aero);
+        for q in [5, 6, 8, 11, 16] {
+            let s = bevel_core::scale::Scale::from_quarters(q);
+            let (pic, cover) = bevel_core::seven4::menu::upscale(&rec, s, bevel_core::seven4::bar::Letters::Smooth, (layout.width, layout.height), &[], None);
+            assert_eq!((pic.width, pic.height), (s.len(layout.width), s.len(layout.height)), "{q}");
+            assert_eq!(cover.len(), (pic.width * pic.height) as usize);
+        }
+    }
 }
 
 /// The 7 bar with Aero (Sky, Enable transparency) at Bevel95's size `quarters` above 2 over a
@@ -3847,6 +3919,111 @@ fn seven_hd_scene(quarters: i32, aero: bool, upscaled: bool, letters: bevel_core
     };
     screen.blit(&pic, 0, top);
     screen
+}
+
+/// What 7's Start menu shows in a golden picture drawn from its masters (`seven_hd_menu_scene`).
+#[derive(Clone, Copy, PartialEq)]
+enum MenuView {
+    /// The programs, Documents under the pointer.
+    Normal,
+    /// Searching "p": two groups of results, the first chosen.
+    Search,
+    /// All Programs opened in place, its scroll bar, a row under the pointer.
+    AllPrograms,
+}
+
+/// 7's Start menu at Bevel95's size `quarters` drawn from its masters (`seven4::menu`, 2026-12-15),
+/// with Aero (Sky, Enable transparency; the 1x glass of the made-up backdrop, as the bar reads it)
+/// or Windows 7 Basic, laid as its layered window shows over the backdrop: tilted bands, or one
+/// colour (`plain`). Made-up names; the user "User".
+fn seven_hd_menu_scene(quarters: i32, aero: bool, view: MenuView, plain: Option<u32>) -> Framebuffer {
+    use bevel_core::seven::glass;
+    use bevel_core::seven::menu::{List, ListRow};
+    use bevel_core::seven::search::{Group, Hit, Kind, Search};
+    let theme = &bevel_core::theme::WIN7;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    let scale = bevel_core::scale::Scale::from_quarters(quarters);
+    let programs: Vec<(String, Option<Icon>)> = [("Notes", &DOCUMENT), ("Mail", &MAIL), ("Calculator", &COMPUTER), ("Pictures Viewer", &FOLDER)].iter().map(|(n, a)| (n.to_string(), Some(icon(a, 2)))).collect();
+    let mut menu = bevel_core::seven_start::menu("User", &programs, 4000, bevel_core::seven::Dpi::P100);
+    if let Some(s) = menu.seven.as_mut() {
+        s.aero = aero;
+    }
+    match view {
+        MenuView::Normal => menu.hover = Some(programs.len() + 4),
+        MenuView::Search => {
+            let hits = |names: &[&str], art: &[&str; 16]| names.iter().map(|n| Hit { name: n.to_string(), icon: Some(icon(art, 1)), target: String::new() }).collect::<Vec<_>>();
+            let search = Search {
+                text: "p".into(),
+                groups: vec![
+                    Group { kind: Kind::Programs, total: 3, hits: hits(&["Paint", "Pictures Viewer", "Phone Book"], &COMPUTER) },
+                    Group { kind: Kind::ControlPanel, total: 2, hits: hits(&["Power Options", "Programs and Features"], &FOLDER) },
+                ],
+                pointer: false,
+            };
+            bevel_core::seven_start::set_search(&mut menu, Some(search));
+        }
+        MenuView::AllPrograms => {
+            let rows = (0..30)
+                .map(|k| ListRow { name: format!("Program {k}"), icon: Some(icon(if k % 3 == 0 { &FOLDER } else { &DOCUMENT }, 1)), depth: i32::from(k > 3 && k < 7), folder: k % 3 == 0, path: Vec::new(), item: Some(k as usize) })
+                .collect();
+            bevel_core::seven_start::open_list(&mut menu, List { rows, top: 0, open: Vec::new() });
+            menu.hover = Some(2);
+        }
+    }
+    let layout = bevel_core::seven_start::layout(&menu);
+    let (w1, h1) = (layout.width, layout.height);
+    let backdrop = |x: f64, y: f64| -> u32 {
+        plain.unwrap_or_else(|| {
+            let k = ((x + y / 2.0) / 37.0).floor() as i64;
+            [rgb(0x3A6EA5), rgb(0xE8C547), rgb(0x2D8A4E), rgb(0xB03A48)][k.rem_euclid(4) as usize]
+        })
+    };
+    // The 1x glass behind the menu's glass rows (as the platform reads it: the screen round them).
+    let body = bevel_core::seven_start::glass_rect(&menu);
+    let on_glass = body.map(|b| {
+        let (rx, ry) = (glass::REACH_X, glass::REACH_Y);
+        let mut around = Framebuffer::new(b.w + 2 * rx, b.h + 2 * ry, 0);
+        for y in 0..around.height {
+            for x in 0..around.width {
+                around.set(x, y, backdrop(f64::from(x - rx) + 0.5, f64::from(b.y + y - ry) + 0.5));
+            }
+        }
+        let mut g = glass::glass(&around, rx, ry, b.w, b.h, &glass::Colorization::default());
+        glass::reflect(&mut g, 40, 200 + b.y, 1280, 1024);
+        g
+    });
+    let mut fb = Framebuffer::new(w1, h1, 0);
+    let ((), rec) = bevel_core::seven4::menu::record(|| paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::SevenStart, &layout));
+    let rec = rec.expect("the 7 Start menu was recorded");
+    let glass = on_glass.as_ref().map(|g| bevel_core::seven4::menu::OnGlass { glass: g, at: (scale.len(40), scale.len(200)), screen: (scale.len(1280), scale.len(1024)) });
+    let (picture, cover) = bevel_core::seven4::menu::upscale(&rec, scale, bevel_core::seven4::bar::Letters::Smooth, (w1, h1), &[], glass);
+    let s = f64::from(quarters) / 4.0;
+    let mut out = Framebuffer::new(picture.width, picture.height, 0);
+    for y in 0..picture.height {
+        for x in 0..picture.width {
+            let i = (y * picture.width + x) as usize;
+            let (p, a) = (picture.get(x, y), u32::from(cover[i]));
+            let b = backdrop((f64::from(x) + 0.5) / s, (f64::from(y) + 0.5) / s);
+            let ch = |sh: u32| (((p >> sh) & 255) + (((b >> sh) & 255) * (255 - a) + 127) / 255).min(255);
+            out.set(x, y, 0xFF00_0000 | ch(16) << 16 | ch(8) << 8 | ch(0));
+        }
+    }
+    out
+}
+
+/// The top corners of 7's Start menu at 2 drawn from its masters over one colour (`plain`), each a
+/// 48 x 40 square of the menu's corner enlarged 4x for the eye (nearest), left and right side by side.
+fn seven_hd_menu_corners(plain: u32) -> Framebuffer {
+    let pic = seven_hd_menu_scene(8, true, MenuView::Normal, Some(plain));
+    let top = 2 * 28;
+    let (w, h) = (48, 40);
+    let left = part_of(&pic, Rect::new(0, top, w, h));
+    let right = part_of(&pic, Rect::new(pic.width - w, top, w, h));
+    let mut out = Framebuffer::new(2 * 4 * w + 8, 4 * h, rgb(0xFFFFFF));
+    out.blit(&bevel_core::scale::upscale(&left, 4), 0, 0);
+    out.blit(&bevel_core::scale::upscale(&right, 4), 4 * w + 8, 0);
+    out
 }
 
 /// The orb at size 2, drawn from its 8x strip over Aero's glass and over Basic: resting, under the

@@ -16,6 +16,7 @@
 //! - [`bar`]: the taskbar and the orb, Aero and Basic (stage 2).
 
 pub mod bar;
+pub mod menu;
 pub mod orb;
 
 use crate::fb::Rect;
