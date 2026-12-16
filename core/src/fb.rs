@@ -215,11 +215,16 @@ impl Framebuffer {
         }
     }
 
-    /// Copies the part `part` of `src` with its top-left at (x, y), clipped.
+    /// Copies the part `part` of `src` with its top-left at (x, y), clipped (on both pictures: a
+    /// part reaching past `src` copies only what `src` has; GitHub issue 68).
     pub fn blit_part(&mut self, src: &Framebuffer, part: Rect, x: i32, y: i32) {
         for sy in 0..part.h {
             for sx in 0..part.w {
-                self.set(x + sx, y + sy, src.get(part.x + sx, part.y + sy));
+                let (px, py) = (part.x + sx, part.y + sy);
+                if px < 0 || py < 0 || px >= src.width || py >= src.height {
+                    continue;
+                }
+                self.set(x + sx, y + sy, src.get(px, py));
             }
         }
     }
