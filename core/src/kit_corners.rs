@@ -6,27 +6,38 @@
 //! outline and the cut disagreed and nothing behind the window showed through the edge.
 //!
 //! Now each corner pixel is the frame's master sampled at the final size (`aero_controls::
-//! sharp_corners`): its colour over black and its own share, the soft edge partly see-through. The
+//! sharp_frame`): its colour over black and its own share, the soft edge partly see-through. The
 //! host lays them into the enlarged picture before the parts are laid again from their masters (so the
 //! caption's X and its glow are laid over the master's corner, not over its 1x pixels enlarged:
 //! `luna::lay_masters_over`), and shows the window as a layered window with each pixel's share
 //! (`UpdateLayeredWindow`): what is behind the window shows through outside the round, blended on its
 //! edge. Size 1 and `seven_drawn` / `vista_drawn = exact` keep the region as before.
+//!
+//! The same day (the person: "Seems like a weird thing to mix after all of that work"): under Aero
+//! the WHOLE frame comes from the master, not only its corners (`seven4::frame::kit_frame`): its
+//! sides, bottom, outer and inner lines, the caption's glass, glow and band, and the title's glow at
+//! the final size; under Basic and Vista every part already was (caption, sides, bottom, X), and the
+//! window's last screen column and row between whole sizes, past the parts, are the parts' own last
+//! column and row. No pixel of the frame is the 1x frame enlarged.
 
-use crate::aero_controls::{self, Glass};
+use crate::aero_controls::{self, FrameNote, Glass};
 use crate::fb::{Framebuffer, Rect};
 use crate::scale::Scale;
 
-/// One corner pixel: (x, y) in the picture's final pixels, what lies there under the parts laid again
+/// One frame pixel: (x, y) in the picture's final pixels, what lies there under the parts laid again
 /// from their masters, over black (0xFF alpha byte; black under Basic's caption, which is itself such
 /// a part), and the pixel's share of 255.
 pub type Pixel = (i32, i32, u32, u8);
 
-/// The corners of a window `w` x `h` (1x) in `glass`'s frame at `scale`, its top-left at `origin` (1x)
-/// in the picture (lower and further in while an open list reaches past it); `window` its 1x painting
-/// (what lies over Aero's frame there: the title's glow). None at size 1.
-pub fn of(glass: &Glass, w: i32, h: i32, scale: Scale, origin: (i32, i32), window: &Framebuffer) -> Vec<Pixel> {
-    aero_controls::sharp_corners(glass, w, h, scale, origin, Some(window))
+/// The frame pixels the masters give of a window `w` x `h` (1x) in `glass`'s frame at `scale`, its
+/// top-left at `origin` (1x) in a picture `total` 1x pixels large (the window lower and further in
+/// while an open list reaches past it); `note` what its frame noted while painted (Aero's title:
+/// `aero_controls::take_frame_note`). None at size 1.
+pub fn of(glass: &Glass, w: i32, h: i32, scale: Scale, origin: (i32, i32), total: (i32, i32), note: Option<&FrameNote>) -> Vec<Pixel> {
+    // (the window's right and bottom end: the picture's last pixel where the window reaches it)
+    let end = |o: i32, n: i32, all: i32| if o + n >= all { scale.len(all) } else { scale.at(o + n) };
+    let ends = (end(origin.0, w, total.0), end(origin.1, h, total.1));
+    aero_controls::sharp_frame(glass, w, h, scale, origin, ends, note)
 }
 
 /// Lays `corners` into `big` (what lies under the parts there) and gives them as the pixels known
@@ -84,9 +95,11 @@ pub fn sharp(size: (i32, i32), scale: Scale, letters: bool, glass: &Glass, paint
         return (one, vec![255; n]);
     }
     let mut one = Framebuffer::new(size.0, size.1, 0xFF00_0000);
+    aero_controls::take_frame_note();
     let (((), ops), lines) = crate::kit_letters::record(letters, || crate::luna_masters::parts(true, || paint(&mut one)));
+    let note = aero_controls::take_frame_note();
     let mut big = scale.enlarge(&one);
-    let corners = of(glass, size.0, size.1, scale, (0, 0), &one);
+    let corners = of(glass, size.0, size.1, scale, (0, 0), size, note.as_ref());
     let known = lay(&mut big, &corners);
     crate::luna_masters::lay_masters_over(&mut big, &one, &ops, scale, false, Some(&known));
     crate::kit_letters::lay(&mut big, &lines, scale);
@@ -131,76 +144,180 @@ mod tests {
         (big, shares, size, g, one)
     }
 
-    /// The final pixels a part laid after the corners covers in a window `w` wide at `scale`: Aero's
-    /// caption X (its button and the glow round it while hot), 1x rectangles times the size.
-    fn under_a_part(basic: bool, w: i32, scale: Scale) -> Rect {
-        if basic { Rect::new(0, 0, 0, 0) } else { scale.rect(Rect::new(w - 55 - 1, 0, 49 + 2, 22)) }
+    /// The largest difference of two pixels' channels.
+    fn off(a: u32, b: u32) -> u32 {
+        [16, 8, 0].iter().map(|sh| ((a >> sh) & 255).abs_diff((b >> sh) & 255)).max().unwrap()
     }
 
-    /// For each dress and each of the five sizes, every pixel of the window's corners is the frame's
-    /// master sampled at that size, its share included: Basic's and Vista's caption master (sampled here
-    /// on its own, straight from the master's bytes), Aero's DWM frame field (`seven4::frame::corners`);
-    /// outside the round the window is see-through, on its edge partly.
+    /// Every frame pixel of Run (`w` x `h`) in the dress's frame at `s` as its masters give it, over
+    /// black, with its share (`aero_controls::sharp_frame`: under Aero DWM's frame field,
+    /// `seven4::frame::kit_frame`, checked against an area sampler of its own in its tests; under Basic
+    /// and Vista the four parts' masters on the window's 1x plan, checked against each part's master
+    /// sampled on its own in `aero_controls`' tests), paler behind, the title's glow at the final size.
+    fn masters_frame(glass: &Glass, w: i32, h: i32, s: Scale) -> std::collections::HashMap<(i32, i32), (u32, u8)> {
+        let note = FrameNote { title: "Run".into(), at: (8, 7), color: aero_controls::TEXT, aero: true, letters: true };
+        let note = (!glass.basic).then_some(&note);
+        aero_controls::sharp_frame(glass, w, h, s, (0, 0), (s.len(w), s.len(h)), note).into_iter().map(|(x, y, c, a)| ((x, y), (c, a))).collect()
+    }
+
+    /// The final pixels whose look the frame's masters do not give: the caption's X (Aero's, its button
+    /// and the glow round it while hot; Basic's and Vista's are laid from their masters as parts, as
+    /// before) and the title's letters (drawn after at the final size: `kit_letters`), 1x rectangles
+    /// times the size.
+    fn not_the_frame_s(basic: bool, vista: bool, w: i32, s: Scale) -> [Rect; 2] {
+        let close = if vista {
+            Rect::new(w - 38, 10, 28, 15)
+        } else if basic {
+            Rect::new(w - 41, 10, 31, 17)
+        } else {
+            Rect::new(w - 55 - 1, 0, 49 + 2, 22)
+        };
+        let title = if basic { Rect::new(10, 9, 24, 15) } else { Rect::new(6, 6, 24, 16) };
+        [s.rect(close), s.rect(title)]
+    }
+
+    /// For each dress, in front and not, at each of the five sizes, every pixel of Run's frame outside
+    /// the client is its masters' (`masters_frame`), its share included: the round corners, the
+    /// sides, the bottom, the outer and inner lines, the caption (under Aero its glass and glow); the X
+    /// and the title's letters aside. Outside the round the window is see-through, on its edge partly,
+    /// and nothing else is see-through.
     #[test]
-    fn the_corners_are_the_master_s_at_every_size() {
+    fn the_whole_frame_is_the_master_s_at_every_size() {
         for (name, basic, vista) in DRESSES {
             for active in [true, false] {
                 for q in SIZES {
                     let s = Scale::from_quarters(q);
-                    let (big, shares, (w, h), glass, one) = run_window(basic, vista, active, q);
-                    let mut want: Vec<Pixel> = Vec::new();
-                    if basic {
-                        // The caption master's rows above its top margin, sampled into the slices the caption is laid in.
-                        let hd = aero_controls::HD.iter().find(|hd| hd.key == "seven4/basic/basic-caption").copied().unwrap();
-                        let (ml, mr, mt, mb) = hd.margins;
-                        let xs = crate::seven4::snapped_edges(s, 0, w, ml, mr);
-                        let ys = crate::seven4::snapped_edges(s, 0, glass.top(), mt, mb);
-                        let state = i32::from(!active);
-                        let pm = crate::seven4::nine_slice_px(hd.pic.bytes(), hd.w, Rect::new(0, state * hd.h, hd.w, hd.h), (4 * ml, 4 * mr, 4 * mt, 4 * mb), xs, ys);
-                        // (and the window's last screen column past the caption's last edge, between
-                        // whole sizes: the caption's last column where it is opaque, else see-through)
-                        for y in ys[0]..ys[1] {
-                            for x in xs[0]..s.len(w).max(xs[3]) {
-                                let p = pm.get(x.min(xs[3] - 1), y);
-                                let p = if x < xs[3] || p >> 24 == 255 { p } else { 0 };
-                                want.push((x, y, 0xFF00_0000 | p, (p >> 24) as u8));
+                    let (big, shares, (w, h), glass, _) = run_window(basic, vista, active, q);
+                    let want = masters_frame(&glass, w, h, s);
+                    let client = s.rect(glass.client(w, h));
+                    let aside = not_the_frame_s(basic, vista, w, s);
+                    let mut checked = 0;
+                    for y in 0..big.height {
+                        for x in 0..big.width {
+                            if client.contains(x, y) {
+                                continue;
                             }
-                        }
-                        assert!(want.iter().any(|p| p.3 == 0) && want.iter().any(|p| p.3 > 0 && p.3 < 255), "{name} q {q}: a round with a soft edge");
-                    } else {
-                        let behind = crate::seven4::frame::Behind { glass: &glass.glass, at: glass.at, screen: glass.screen };
-                        want = crate::seven4::frame::corners(w, h, s, behind);
-                        // The field's own shares; its colours as laid: made paler behind, the glass
-                        // brought to the 1x frame's (a few units off the master's, outside the title's
-                        // glow at the top-left), the title's glow over the top-left corner.
-                        let laid = aero_controls::sharp_corners(&glass, w, h, s, (0, 0), Some(&one));
-                        assert_eq!(laid.len(), want.len());
-                        for (p, l) in want.iter_mut().zip(&laid) {
-                            assert_eq!((p.0, p.1, p.3), (l.0, l.1, l.3));
-                            let off = [16, 8, 0].iter().map(|sh| ((p.2 >> sh) & 255).abs_diff((l.2 >> sh) & 255)).max().unwrap();
-                            let top_left = p.0 < s.len(w) / 2 && p.1 < s.len(h) / 2;
-                            assert!(!active || top_left || off <= 16, "{name} q {q} ({}, {}): {:08X} against the master's {:08X}", p.0, p.1, l.2, p.2);
-                            p.2 = l.2;
+                            let i = (y * big.width + x) as usize;
+                            let Some(&(c, share)) = want.get(&(x, y)) else {
+                                panic!("{name} active {active} q {q} ({x}, {y}): a frame pixel the masters do not give");
+                            };
+                            assert_eq!(shares[i], share, "{name} active {active} q {q} ({x}, {y}): the share");
+                            if share == 0 || aside.iter().any(|r| r.contains(x, y)) {
+                                continue;
+                            }
+                            let got = big.pixels[i] | 0xFF00_0000;
+                            assert!(off(got, c) <= 1, "{name} active {active} q {q} ({x}, {y}): {got:08X}, the master's {c:08X}");
+                            checked += 1;
                         }
                     }
-                    let skip = under_a_part(basic, w, s);
-                    let mut checked = 0;
-                    for &(x, y, c, share) in &want {
-                        let i = (y * big.width + x) as usize;
-                        assert_eq!(shares[i], share, "{name} active {active} q {q} ({x}, {y}): the share");
-                        if skip.contains(x, y) {
+                    assert!(checked > 1000, "{name} q {q}: {checked}");
+                    assert!(want.values().any(|p| p.1 == 0) && want.values().any(|p| p.1 > 0 && p.1 < 255), "{name} q {q}: a round with a soft edge");
+                    let see_through = shares.iter().filter(|&&a| a < 255).count();
+                    assert_eq!(see_through, want.values().filter(|p| p.1 < 255).count(), "{name} q {q}");
+                }
+            }
+        }
+    }
+
+    /// No pixel of the frame is the 1x frame enlarged where its masters give another (the person, of
+    /// a frame whose corners alone were the master's: "Seems like a weird thing to mix after all of
+    /// that work"): every frame pixel that equals the 1x picture enlarged is one the masters give so
+    /// too; and between whole sizes each side's band (left, right, bottom and the caption) has soft
+    /// pixels the 1x frame enlarged has not (its lines a fraction of a pixel wide on the screen).
+    #[test]
+    fn no_frame_pixel_is_the_one_x_frame_enlarged() {
+        for (name, basic, vista) in DRESSES {
+            for q in SIZES {
+                let s = Scale::from_quarters(q);
+                let (big, shares, (w, h), glass, one) = run_window(basic, vista, true, q);
+                let enlarged = s.enlarge(&one);
+                let want = masters_frame(&glass, w, h, s);
+                let client = s.rect(glass.client(w, h));
+                let aside = not_the_frame_s(basic, vista, w, s);
+                let mut soft = [0; 4];
+                for (&(x, y), &(c, share)) in &want {
+                    if share < 255 || client.contains(x, y) || aside.iter().any(|r| r.contains(x, y)) || x >= big.width || y >= big.height {
+                        continue;
+                    }
+                    let got = big.get(x, y) | 0xFF00_0000;
+                    let old = enlarged.get(x, y) | 0xFF00_0000;
+                    assert!(got != old || off(c, old) <= 1, "{name} q {q} ({x}, {y}): {got:08X} is the 1x frame enlarged, the master's {c:08X}");
+                    if off(got, old) >= 4 {
+                        let band = if y < client.y {
+                            3
+                        } else if y >= client.bottom() {
+                            2
+                        } else if x < client.x {
+                            0
+                        } else {
+                            1
+                        };
+                        soft[band] += 1;
+                    }
+                }
+                let _ = shares;
+                if !s.is_whole() {
+                    assert!(soft.iter().all(|&n| n > 0), "{name} q {q}: soft pixels by band (left, right, bottom, caption) {soft:?}");
+                }
+            }
+        }
+    }
+
+    /// The sides join the corners with no seam: across the edge of each corner square (Aero: 24 1x
+    /// pixels from the window's edge, where the field's corner slice meets its stretched middle; Basic
+    /// and Vista: the caption's top slice and its middle), the outermost eight 1x pixels of the side
+    /// go on as they came (no step larger than the one before it, plus 2 levels), down the sides and
+    /// across the top and bottom.
+    #[test]
+    fn the_sides_join_the_corners_without_a_seam() {
+        for (name, basic, vista) in DRESSES {
+            for q in SIZES {
+                let s = Scale::from_quarters(q);
+                let (big, shares, (w, h), glass, one) = run_window(basic, vista, true, q);
+                let aside = not_the_frame_s(basic, vista, w, s);
+                let at = |x: i32, y: i32| big.get(x, y) | 0xFF00_0000;
+                let opaque = |x: i32, y: i32| shares[(y * big.width + x) as usize] == 255;
+                let (fw, fh) = (s.at(w), s.at(h));
+                let band = s.at(8);
+                // (the rows where a corner square ends, down each side; the columns, across the top
+                // and the bottom)
+                let rows: Vec<i32> = if basic { vec![s.at(9)] } else { vec![s.at(24), fh - s.at(24)] };
+                let cols: Vec<i32> = if basic { vec![] } else { vec![s.at(24), fw - s.at(24)] };
+                let mut seen = 0;
+                for &b in &rows {
+                    for x in (0..band).chain(fw - band..fw) {
+                        if !(opaque(x, b - 2) && opaque(x, b - 1) && opaque(x, b)) || aside.iter().any(|r| r.contains(x, b)) {
                             continue;
                         }
-                        let got = big.pixels[i] | 0xFF00_0000;
-                        let off = [16, 8, 0].iter().map(|sh| ((got >> sh) & 255).abs_diff((c >> sh) & 255)).max().unwrap();
-                        assert!(off <= if share == 0 { 255 } else { 0 }, "{name} active {active} q {q} ({x}, {y}): {got:08X}, the master's {c:08X}");
-                        checked += 1;
+                        let (before, step) = (off(at(x, b - 1), at(x, b - 2)), off(at(x, b), at(x, b - 1)));
+                        assert!(step <= before + 2, "{name} q {q} column {x}, rows {}..{b}: a seam ({before} then {step})", b - 2);
+                        seen += 1;
                     }
-                    assert!(checked > 100, "{name} q {q}: {checked} of {} pixels, {:?}", want.len(), &want[..want.len().min(20)]);
-                    // The middle of the window is opaque and nothing else is see-through.
-                    let see_through = shares.iter().filter(|&&a| a < 255).count();
-                    assert_eq!(see_through, want.iter().filter(|p| p.3 < 255).count(), "{name} q {q}");
                 }
+                if basic {
+                    // Basic's caption meets its sides where Windows' own pictures meet (a step of
+                    // their own there at 1x): no larger step than the 1x pictures' own, plus 2.
+                    let (b, b1) = (s.at(glass.top()), glass.top());
+                    for x in (0..band).chain(fw - band..fw) {
+                        // (the 1x columns the final column covers, from the window's nearer end)
+                        let (c0, c1) = if 2 * x < fw { ((4 * x) / q, (4 * (x + 1) - 1) / q) } else { (w - (4 * (fw - x) + q - 1) / q, w - 1 - (4 * (fw - x - 1)) / q) };
+                        let own = (c0..=c1.min(w - 1)).map(|x1| off(one.get(x1, b1) | 0xFF00_0000, one.get(x1, b1 - 1) | 0xFF00_0000)).max().unwrap_or(0);
+                        let step = off(at(x, b), at(x, b - 1));
+                        assert!(step <= own + 2, "{name} q {q} column {x}: the caption meets the side with a step {step}, Windows' own {own}");
+                        seen += 1;
+                    }
+                }
+                for &b in &cols {
+                    for y in (0..band).chain(fh - band..fh) {
+                        if !(opaque(b - 2, y) && opaque(b - 1, y) && opaque(b, y)) || aside.iter().any(|r| r.contains(b, y)) {
+                            continue;
+                        }
+                        let (before, step) = (off(at(b - 1, y), at(b - 2, y)), off(at(b, y), at(b - 1, y)));
+                        assert!(step <= before + 2, "{name} q {q} row {y}, columns {}..{b}: a seam ({before} then {step})", b - 2);
+                        seen += 1;
+                    }
+                }
+                assert!(seen > 10, "{name} q {q}: {seen}");
             }
         }
     }
@@ -266,7 +383,7 @@ mod tests {
     fn nothing_at_size_one() {
         for (_, basic, vista) in DRESSES {
             let glass = Glass { glass: Framebuffer::new(400, 300, 0xFF6F_8DB4), at: (0, 0), screen: (1920, 1080), basic, active: true, vista };
-            assert!(of(&glass, 400, 300, Scale::ONE, (0, 0), &Framebuffer::new(400, 300, 0)).is_empty());
+            assert!(of(&glass, 400, 300, Scale::ONE, (0, 0), (400, 300), None).is_empty());
         }
     }
 

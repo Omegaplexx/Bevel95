@@ -199,6 +199,8 @@ impl<H: Hosted> Host<H> {
         // Under the 7 and Vista dress drawn from the masters with smooth letters, the window's lines of
         // letters are noted rather than drawn at 1x and drawn again at the final size (`kit_letters`).
         let letters_on = seven && bevel_core::aero_controls::smooth_letters(vista);
+        // (what Aero's frame notes while it paints: its title, for its glow at the final size)
+        bevel_core::aero_controls::take_frame_note();
         let (((((), recs), icons), form_ops), mut letters) = bevel_core::kit_letters::record(letters_on, || {
             luna::parts(masters, || {
                 luna::with_icons(factor, || {
@@ -236,10 +238,11 @@ impl<H: Hosted> Host<H> {
             *self.luna_rec.borrow_mut() = rec;
         }
 
-        // Shown as a layered window: the round corners from the frame's master (`kit_corners`), worked
-        // out from the form's own 1x picture before the window is widened for an open list.
+        // Shown as a layered window: the frame from its masters at the final size (`kit_corners`: the
+        // round corners, and under Aero the whole frame), the window where it lies in its picture.
+        let note = bevel_core::aero_controls::take_frame_note();
         let corners = match (&layered, form.frame_glass()) {
-            (Some(_), Some(g)) if seven => bevel_core::kit_corners::of(g, w, h, s, self.origin, fb),
+            (Some(_), Some(g)) if seven => bevel_core::kit_corners::of(g, w, h, s, self.origin, self.extent, note.as_ref()),
             _ => Vec::new(),
         };
 

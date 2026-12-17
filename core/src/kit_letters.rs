@@ -47,6 +47,10 @@ pub struct LetterOp {
     /// Not letters: Windows 7's dotted focus rectangle this large (`aero_controls::focus`) with its
     /// top left at `at`, drawn again at the final size with one-pixel dots.
     pub focus: Option<(i32, i32)>,
+    /// Such a rectangle whose dots are set rather than inverted (`datetime::item_focus`, over a
+    /// highlighted item: a list's or tree's row): the dots' colour (the rest black) and whether its
+    /// first pixel is a dot (its place on the screen decides at 1x). None: inverted by `color`.
+    pub dots: Option<(u32, bool)>,
 }
 
 impl LetterOp {
@@ -112,6 +116,7 @@ pub(crate) fn note(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, co
         on: fb.pixels.as_ptr() as usize,
         outer,
         focus: None,
+        dots: None,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -124,6 +129,18 @@ pub(crate) fn note(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, co
 /// Called by `aero_controls::focus`: notes the dotted focus rectangle `r` of `fb` (the caller then
 /// draws nothing) while a window's letters are noted; false otherwise.
 pub(crate) fn note_focus(fb: &Framebuffer, r: Rect, xor: u32) -> bool {
+    note_focus_as(fb, r, xor, None)
+}
+
+/// Called by `datetime::item_focus`: notes its dotted rectangle `r` of `fb`, the dots `dot` and the
+/// rest black, the first pixel a dot when `first` (the caller then draws nothing) while a window's
+/// letters are noted; false otherwise (2026-12-17: a list's focus rectangle under the 7 and Vista
+/// dress above size 1, until then its 1x dots enlarged).
+pub(crate) fn note_item_focus(fb: &Framebuffer, r: Rect, dot: u32, first: bool) -> bool {
+    note_focus_as(fb, r, 0, Some((dot, first)))
+}
+
+fn note_focus_as(fb: &Framebuffer, r: Rect, xor: u32, dots: Option<(u32, bool)>) -> bool {
     if !noting() {
         return false;
     }
@@ -142,6 +159,7 @@ pub(crate) fn note_focus(fb: &Framebuffer, r: Rect, xor: u32) -> bool {
         on: fb.pixels.as_ptr() as usize,
         outer,
         focus: Some((r.w, r.h)),
+        dots,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -153,11 +171,20 @@ pub(crate) fn note_focus(fb: &Framebuffer, r: Rect, xor: u32) -> bool {
 
 /// The focus rectangle `r` (1x) at `scale`: its outline at the final size, every other pixel along
 /// it inverted as Windows 7 draws it (`aero_controls::focus`: one-pixel dots, not 1x dots enlarged).
-fn focus_at(big: &mut Framebuffer, r: Rect, scale: Scale, clip: Rect, xor: u32) {
+fn focus_at(big: &mut Framebuffer, r: Rect, scale: Scale, clip: Rect, xor: u32, dots: Option<(u32, bool)>) {
     let f = scale.rect(r);
     let mut dot = |x: i32, y: i32| {
-        if (x - f.x + y - f.y) % 2 == 1 && clip.contains(x, y) && x >= 0 && y >= 0 && x < big.width && y < big.height {
-            big.set(x, y, big.get(x, y) ^ xor);
+        if !(clip.contains(x, y) && x >= 0 && y >= 0 && x < big.width && y < big.height) {
+            return;
+        }
+        match dots {
+            // (set: every other pixel the dots' colour, from the first if it is one, the rest black)
+            Some((colour, first)) => {
+                let is_dot = (x - f.x + y - f.y + i32::from(!first)) % 2 == 0;
+                big.set(x, y, if is_dot { colour } else { 0xFF00_0000 });
+            }
+            None if (x - f.x + y - f.y) % 2 == 1 => big.set(x, y, big.get(x, y) ^ xor),
+            None => {}
         }
     };
     for x in f.x..f.right() {
@@ -234,7 +261,7 @@ pub fn lay(big: &mut Framebuffer, ops: &[LetterOp], scale: Scale) {
     for op in ops {
         let clip = scale.rect(op.shown());
         if let Some((w, h)) = op.focus {
-            focus_at(big, Rect::new(op.at.0, op.at.1, w, h), scale, clip, op.color);
+            focus_at(big, Rect::new(op.at.0, op.at.1, w, h), scale, clip, op.color, op.dots);
             continue;
         }
         let (font, f, at) = laid(op, scale);

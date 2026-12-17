@@ -2924,8 +2924,9 @@ impl kit::Form for PropertiesWindow {
             });
             let mut kept = self.frame.borrow_mut();
             // (not while the letters are noted to be drawn at the final size, `kit_letters`: a kept frame
-            // holds no title then, and its title must be noted at each painting)
-            let noting = crate::kit_letters::noting();
+            // holds no title then, and its title must be noted at each painting; nor while the parts are
+            // noted: the frame notes its title for its drawing at the final size, `aero_controls::sharp_frame`)
+            let noting = crate::kit_letters::noting() || crate::luna_masters::noting();
             match kept.as_ref() {
                 Some((g, kx, framed)) if !noting && g == glass && *kx == x && (framed.width, framed.height) == (fb.width, fb.height) => fb.blit(framed, 0, 0),
                 _ => {

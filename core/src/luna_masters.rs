@@ -945,6 +945,11 @@ fn paint_masters(big: &mut Framebuffer, full: &Framebuffer, ops: &[Op], scale: S
             continue;
         }
         if let Part::Seven(i) = op.part {
+            // (Basic's frame drawn whole from its masters, `aero_controls::sharp_frame`: its parts
+            // are known already and not laid again one by one)
+            if base.is_some_and(|b| !b.is_empty()) && crate::aero_controls::drawn_with_the_frame(i) {
+                continue;
+            }
             lay_seven(big, op, i, area, scale, coverage, secret, base);
             continue;
         }
