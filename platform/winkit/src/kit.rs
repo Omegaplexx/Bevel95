@@ -1202,6 +1202,34 @@ pub fn open_as<H: Hosted>(
     open_another(kind, hosted, look, place)
 }
 
+/// Whether windows of this kind are sized by the person (a program's resizable main window): those
+/// keep the size they are given.
+fn resizable_kind(kind: &Kind) -> bool {
+    matches!(kind, Kind::ResizableProgram { .. })
+}
+
+/// The main screen's work area (screen pixels), where the bar's windows open.
+fn work_area() -> Option<(i32, i32)> {
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: plain queries; a correctly sized structure.
+    let ok = unsafe { GetMonitorInfoW(MonitorFromPoint(windows_sys::Win32::Foundation::POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY), &mut info) } != 0;
+    let r = info.rcWork;
+    (ok && r.right > r.left && r.bottom > r.top).then_some((r.right - r.left, r.bottom - r.top))
+}
+
+/// `want`, or the largest size below it at which a window `size` (1x, with any frame above the form)
+/// fits the work area (`Scale::fitting`: quarter steps under the 7 and Vista dress, whole steps in
+/// every other look); logged when it is smaller.
+fn fitted_scale(want: Scale, size: (i32, i32), quarters: bool) -> Scale {
+    let Some(room) = work_area() else { return want };
+    let got = want.fitting(size, room, quarters);
+    if got != want {
+        crate::log::log(&format!("kit: a window {} x {} opens at size {got} to fit the work area {} x {} (the size is {want})", size.0, size.1, room.0, room.1));
+    }
+    got
+}
+
 /// Opens one more window of kind `H` (the others of its kind stay open: a program's folder
 /// windows), as `open_as` does. The calls by kind reach it while it handles its messages and in a
 /// `scope` of it.
@@ -1213,7 +1241,6 @@ pub fn open_another<H: Hosted>(
 ) -> Option<HWND> {
     ensure_class();
     register::<H>();
-    let scale = look.scale;
     {
         let _layout = perf::timer(Metric::Layout);
         hosted.form_mut().layout(&look.fonts());
@@ -1221,6 +1248,14 @@ pub fn open_another<H: Hosted>(
     // XP's frame (XP folder windows): the window `TALLER` rows taller than the form, above it.
     let luna = luna_of(hosted.form(), &look, H::holds_secret());
     let dy = luna.as_ref().map_or(0, bevel_core::luna::Record::taller);
+    // A window never opens with its buttons off the screen: at the largest size that fits the work
+    // area (`Scale::fitting`), for its drawing and its hit-testing alike (both read `look.scale`).
+    let mut look = look;
+    if !resizable_kind(&kind) {
+        let (fw, fh) = hosted.form().size();
+        look.scale = fitted_scale(look.scale, (fw, fh + dy), look.theme.colors.aero);
+    }
+    let scale = look.scale;
     let (w, h) = hosted.form().size();
     let (w, h) = (scale.len(w), scale.len(h + dy));
     let (x, y) = place(w, h);
@@ -1347,17 +1382,22 @@ pub fn close<H: Hosted>() {
 /// on, laid out again; `place` says where it goes now (given its size in screen pixels and
 /// where it is).
 pub fn retheme_with<H: Hosted>(look: Look, place: impl FnOnce(i32, i32, RECT) -> (i32, i32)) {
-    let scale = look.scale;
-    let Some((hwnd, w, h, dy)) = lift::<H, _>(|host| {
+    let want = look.scale;
+    let Some((hwnd, w, h, dy, scale)) = lift::<H, _>(|host| {
         host.buffers = paint::Buffers::default();
-        host.look = Look { scale, ..look };
+        host.look = Look { scale: want, ..look };
         host.relayout();
         // XP's frame comes or goes with the look (XP folder windows).
         host.find_luna();
         let dy = host.dy();
         let (w, h) = host.hosted.form().size();
+        // At the largest size that fits the work area, as at its opening (`open_another`).
+        if !host.resizable {
+            host.look.scale = fitted_scale(want, (w, h + dy), host.look.theme.colors.aero);
+        }
+        let scale = host.look.scale;
         (host.origin, host.extent) = ((0, dy), (w, h + dy));
-        (host.hwnd, scale.len(w), scale.len(h + dy), dy)
+        (host.hwnd, scale.len(w), scale.len(h + dy), dy, scale)
     }) else {
         return;
     };
