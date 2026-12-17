@@ -200,6 +200,22 @@ pub fn vista_upscaled() -> bool {
     VISTA_UPSCALED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+static SMOOTH_LETTERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static VISTA_SMOOTH_LETTERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// `seven_letters` and `vista_letters` as the program read them: whether the letters of a window in
+/// the 7 or Vista dress drawn from its masters are Windows 7's Segoe UI at the final size
+/// (`kit_letters`), or the 100% letters enlarged.
+pub fn set_smooth_letters(seven: bool, vista: bool) {
+    SMOOTH_LETTERS.store(seven, std::sync::atomic::Ordering::Relaxed);
+    VISTA_SMOOTH_LETTERS.store(vista, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether a window in the 7 (`vista` false) or Vista dress draws its letters at the final size.
+pub fn smooth_letters(vista: bool) -> bool {
+    if vista { VISTA_SMOOTH_LETTERS.load(std::sync::atomic::Ordering::Relaxed) } else { SMOOTH_LETTERS.load(std::sync::atomic::Ordering::Relaxed) }
+}
+
 /// Notes `row`'s part laid at `r` in `state` (before it is painted: what lies under it is kept) while
 /// a window's parts are noted (`luna::parts`), drawn only within `clip` (None: its rectangle).
 fn note(fb: &Framebuffer, row: &Row, state: i32, r: Rect, clip: Option<Rect>) {
@@ -816,6 +832,30 @@ fn close_x(fb: &mut Framebuffer, row: &Row, r: Rect, state: i32) {
 fn paler(p: u32) -> u32 {
     let ch = |s: u32, k: f32, c: f32| ((((p >> s) & 255) as f32 * k + c + 0.5) as u32).min(255) << s;
     0xFF00_0000 | ch(16, 0.777, 1.8) | ch(8, 0.884, 21.1) | ch(0, 1.104, 12.1)
+}
+
+/// The rows of a window `w` x `h` in this frame whose ends show what is behind it, as (row, first
+/// column shown, last column shown + 1) at 1x (`Form::cut_rows`; the host shapes the window by them,
+/// following their round at the final size above 1: `kit::smooth_cuts`). Aero: DWM's round corners
+/// (`seven::flyout::cut_rows`). Basic (Windows 7's and Vista's): the caption's own round top corners,
+/// where its picture is less than half covered (the person's report of 2026-12-16: Vista's Shut Down
+/// Windows showed square corners of the glass colour round its caption; until then a Basic frame was
+/// not cut at all, at any size).
+pub fn corner_cuts(glass: &Glass, w: i32, h: i32) -> Vec<(i32, i32, i32)> {
+    if !glass.basic {
+        return crate::seven::flyout::cut_rows(crate::seven::Dpi::P100, w, h);
+    }
+    let pic = BASIC_CAPTION.picture();
+    let (pw, (ml, mr, mt, _)) = (pic.width, BASIC_CAPTION.margins);
+    let covered = |x: i32, y: i32| (pic.pixels[(y * pw + x) as usize] >> 24) >= 128;
+    (0..mt.min(h))
+        .filter_map(|v| {
+            let left = (0..ml).find(|&x| covered(x, v)).unwrap_or(ml);
+            let right = (pw - mr..pw).rev().find(|&x| covered(x, v)).map_or(pw - mr, |x| x + 1);
+            let (x0, x1) = (left, w - (pw - right));
+            (x0 > 0 || x1 < w).then_some((v, x0, x1))
+        })
+        .collect()
 }
 
 /// Windows 7 Basic's frame (uxtheme's Window parts, opaque) round the client in `fb`: the caption,

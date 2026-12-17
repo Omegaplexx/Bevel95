@@ -1317,6 +1317,8 @@ pub fn run() -> u32 {
     // The 7 skin's windows of this process lay their parts from the masters by `seven_drawn` (stage 8).
     bevel_core::aero_controls::set_upscaled(settings.seven_upscaled);
     bevel_core::aero_controls::set_vista_upscaled(settings.vista_upscaled);
+    // And their letters at the final size by `seven_letters` / `vista_letters` (`kit_letters`).
+    bevel_core::aero_controls::set_smooth_letters(settings.seven_smooth_letters, settings.vista_smooth_letters);
     APP.with(|cell| {
         *cell.borrow_mut() = Some(App {
             era: settings.era,
@@ -4406,6 +4408,8 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
         // The 7 skin's windows (the property sheets, Connect to a Network) lay their parts from the
         // masters by the same choice (stage 8).
         bevel_core::aero_controls::set_upscaled(up);
+        let vista_smooth = with_app(|app| app.vista_smooth_letters).unwrap_or(true);
+        bevel_core::aero_controls::set_smooth_letters(smooth, vista_smooth);
         // SAFETY: our own window.
         unsafe { InvalidateRect(bar, null(), 0) };
     }
@@ -4424,6 +4428,8 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
         log(&format!("Vista above size 1: {}, {} letters", if up { "upscaled" } else { "exact" }, if smooth { "smooth" } else { "original" }));
         // Vista's dress round Bevel95's windows by the same choice (2026-12-16).
         bevel_core::aero_controls::set_vista_upscaled(up);
+        let seven_smooth = with_app(|app| app.seven_smooth_letters).unwrap_or(true);
+        bevel_core::aero_controls::set_smooth_letters(seven_smooth, smooth);
         // SAFETY: our own window.
         unsafe { InvalidateRect(bar, null(), 0) };
     }

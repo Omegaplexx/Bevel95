@@ -750,6 +750,34 @@ impl<P: Copy + Eq + Debug> Controller<P> {
     }
 }
 
+/// A window's cut rows (`Form::cut_rows`: its round corners at 1x, a window `w` x `h`) at `scale`, in
+/// the window's own screen pixels: (row, first column shown, last column shown + 1) for each row with
+/// a cut. At 1x the rows as they are; above, each side's inset follows the 1x rows' round (read
+/// between the rows' middles) times the size, so the corner is a smooth round at the final size, not
+/// the 1x steps enlarged (the person's report of 2026-12-16 on Vista's Shut Down Windows at 2).
+pub fn smooth_cuts(cuts: &[(i32, i32, i32)], w: i32, h: i32, scale: crate::scale::Scale) -> Vec<(i32, i32, i32)> {
+    let (fw, fh) = (scale.len(w), scale.len(h));
+    if scale.quarters() == 4 || cuts.is_empty() {
+        return cuts.iter().map(|&(v, x0, x1)| (v, x0, fw - (w - x1))).collect();
+    }
+    let s = f64::from(scale.quarters()) / 4.0;
+    let inset = |v: i32| -> (f64, f64) {
+        let v = v.clamp(0, h - 1);
+        cuts.iter().find(|c| c.0 == v).map_or((0.0, 0.0), |&(_, x0, x1)| (f64::from(x0), f64::from(w - x1)))
+    };
+    let (first, last) = (cuts.iter().map(|c| c.0).min().unwrap_or(0), cuts.iter().map(|c| c.0).max().unwrap_or(0));
+    let rows = scale.at(first - 1).max(0)..(scale.at(last + 2)).min(fh);
+    rows.filter_map(|y| {
+        let t = (f64::from(y) + 0.5) / s - 0.5;
+        let (v0, k) = (t.floor() as i32, t - t.floor());
+        let (a, b) = (inset(v0), inset(v0 + 1));
+        let left = ((a.0 * (1.0 - k) + b.0 * k) * s).round() as i32;
+        let right = ((a.1 * (1.0 - k) + b.1 * k) * s).round() as i32;
+        (left > 0 || right > 0).then_some((y, left, fw - right))
+    })
+    .collect()
+}
+
 /// Carries out `part` if it can be used now.
 pub fn activate<F: Form>(form: &F, part: F::Part) -> Vec<Effect<F::Part>> {
     if form.enabled(part) { vec![Effect::Activate(part)] } else { Vec::new() }
@@ -946,6 +974,36 @@ mod tests {
         // the X is a button, not the title bar
         assert_eq!(c.mouse_down(&mut t, 85, 10), vec![Effect::Capture]);
         assert_eq!(t.focus(), Part::Field, "title bar buttons take no focus");
+    }
+
+    /// A window's round corners at the final size (the person's report of 2026-12-16: Vista's Shut
+    /// Down Windows at 2 showed square corners of the glass colour): Basic's and Vista's frames are cut
+    /// now too, at every size; above 1 the cut follows the round at the final size: as deep as the 1x
+    /// cut times the size at the top, narrowing row by row, never in 1x steps enlarged.
+    #[test]
+    fn round_corners_are_cut_at_the_final_size() {
+        use crate::aero_controls::{Glass, corner_cuts};
+        use crate::scale::Scale;
+        for (basic, vista) in [(false, false), (true, false), (true, true)] {
+            let glass = Glass { glass: Framebuffer::new(1, 1, 0), at: (0, 0), screen: (1, 1), basic, active: true, vista };
+            let (w, h) = (427, 264);
+            let cuts = corner_cuts(&glass, w, h);
+            assert!(!cuts.is_empty(), "basic {basic} vista {vista}: the corners are cut");
+            assert_eq!(smooth_cuts(&cuts, w, h, Scale::ONE), cuts, "at 1x as they are");
+            let top = cuts.iter().find(|c| c.0 == 0).expect("the top row is cut");
+            for q in [5, 6, 8, 12] {
+                let s = Scale::from_quarters(q);
+                let rows = smooth_cuts(&cuts, w, h, s);
+                let first = rows.iter().find(|r| r.0 == 0).expect("the top row is cut");
+                assert!((first.1 - s.len(top.1)).abs() <= 1, "q {q}: {first:?} against {top:?}");
+                // Down the top corner the cut only narrows, never by more than the 1x step times the size.
+                let tops: Vec<_> = rows.iter().filter(|r| r.0 < s.len(10)).collect();
+                for pair in tops.windows(2) {
+                    assert!(pair[1].1 <= pair[0].1 && pair[0].1 - pair[1].1 <= top.1.max(2) * q / 4, "q {q}: {pair:?}");
+                }
+                assert!(rows.iter().all(|r| r.1 >= 0 && r.2 <= s.len(w) && r.1 < r.2));
+            }
+        }
     }
 
     #[test]

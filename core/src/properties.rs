@@ -2955,14 +2955,14 @@ impl kit::Form for PropertiesWindow {
         }
         self.pulse_at().map(|r| vec![r])
     }
-    /// Windows 7's Aero frame: its round corners show what is behind the window.
+    /// Windows 7's frame (Aero's, Basic's, Vista Basic's): its round corners show what is behind.
     fn cut_rows(&self) -> Vec<(i32, i32, i32)> {
         match &self.seven {
-            Some(g) if !g.basic => {
+            Some(g) => {
                 let (w, h) = self.size();
-                crate::seven::flyout::cut_rows(crate::seven::Dpi::P100, w, h)
+                crate::aero_controls::corner_cuts(g, w, h)
             }
-            _ => Vec::new(),
+            None => Vec::new(),
         }
     }
     /// The second press of a double-click on a folder's picture or name in the list of

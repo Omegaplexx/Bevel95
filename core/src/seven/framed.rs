@@ -130,11 +130,10 @@ impl<F: Form> Form for SevenFramed<F> {
     /// Windows 7's Aero frame: its round corners show what is behind the window.
     fn cut_rows(&self) -> Vec<(i32, i32, i32)> {
         match &self.seven {
-            Some(g) if !g.basic => {
+            Some(g) => {
                 let (w, h) = self.size();
-                crate::seven::flyout::cut_rows(crate::seven::Dpi::P100, w, h)
+                aero_controls::corner_cuts(g, w, h)
             }
-            Some(_) => Vec::new(),
             None => self.inner.cut_rows(),
         }
     }

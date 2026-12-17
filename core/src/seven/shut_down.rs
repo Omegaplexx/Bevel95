@@ -255,9 +255,9 @@ impl Form for ShutDownWindow {
     fn title_rows(&self) -> std::ops::Range<i32> {
         0..self.glass.top()
     }
-    /// Windows 7's Aero frame: its round corners show what is behind the window.
+    /// The frame's round corners (Aero's, or Basic's and Vista's caption) show what is behind.
     fn cut_rows(&self) -> Vec<(i32, i32, i32)> {
-        if self.glass.basic { Vec::new() } else { crate::seven::flyout::cut_rows(crate::seven::Dpi::P100, self.l.size.0, self.l.size.1) }
+        aero_controls::corner_cuts(&self.glass, self.l.size.0, self.l.size.1)
     }
     fn rect(&self, part: Part) -> Option<Rect> {
         match part {

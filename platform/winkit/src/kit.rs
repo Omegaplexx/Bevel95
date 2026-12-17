@@ -1026,17 +1026,20 @@ fn shape<H: Hosted>(hwnd: HWND) {
                 }
                 rest
             } else if !cuts.is_empty() {
-                // Windows 7's round corners: the whole form, each cut row narrowed.
+                // Windows 7's and Vista's round corners: the whole form, each cut row narrowed, the
+                // round followed at the final size (`kit::smooth_cuts`: not the 1x steps enlarged).
+                let (left, top) = (s.at(ox), s.at(oy));
+                let (fw, fh) = (s.len(w), s.len(h));
                 let rest = CreateRectRgn(0, 0, 0, 0);
                 let mut row = 0;
-                for &(v, x0, x1) in cuts.iter().chain([(h, 0, w)].iter()) {
+                for &(v, x0, x1) in bevel_core::kit::smooth_cuts(&cuts, w, h, s).iter().chain([(fh, 0, fw)].iter()) {
                     if v > row {
-                        let band = CreateRectRgn(s.at(ox), s.at(oy + row), s.at(ox + w), s.at(oy + v));
+                        let band = CreateRectRgn(left, top + row, left + fw, top + v);
                         CombineRgn(rest, rest, band, RGN_OR);
                         DeleteObject(band);
                     }
-                    if v < h {
-                        let line = CreateRectRgn(s.at(ox + x0), s.at(oy + v), s.at(ox + x1), s.at(oy + v + 1));
+                    if v < fh {
+                        let line = CreateRectRgn(left + x0, top + v, left + x1, top + v + 1);
                         CombineRgn(rest, rest, line, RGN_OR);
                         DeleteObject(line);
                     }

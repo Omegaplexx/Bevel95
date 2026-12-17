@@ -3896,8 +3896,9 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
     });
     // 2026-12-16: Windows 7's Shut Down Windows (the 7 Start menu's Shut down), Aero and Basic, at 1 and
     // at 2 the upscaled way, and its list open.
+    // (1.5 since 2026-12-16: the letters at the final size, `kit_letters`)
     for (basic, look) in [(false, "aero"), (true, "basic")] {
-        for (q, label) in [(4, "1"), (8, "2")] {
+        for (q, label) in [(4, "1"), (6, "1-5"), (8, "2")] {
             scenes.push(Scene {
                 section,
                 name: format!("win7-shutdown-{look}-{label}"),
@@ -3967,6 +3968,12 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
     }
     scenes.push(Scene {
         section,
+        name: "vista-shutdown-1-5".into(),
+        caption: "Windows Vista's Shut Down Windows at 1.5 drawn from the masters (2026-12-16): Vista's controls and frame laid at the size, every line of letters Windows' Segoe UI at the final size (the 18 px sheet), the window's top corners cut to the caption's round at the size",
+        image: shut_down_scene(6, true, true, false, false),
+    });
+    scenes.push(Scene {
+        section,
         name: "vista-shutdown-open-1".into(),
         caption: "Vista's Shut Down Windows with its list open on a PC that can hibernate: Switch User, Log off, Restart, Sleep, Hibernate, Shut Down (Vista's words and capitals)",
         image: shut_down_scene(4, true, true, true, true),
@@ -4014,17 +4021,9 @@ fn seven_date_time_window(basic: bool) -> bevel_core::seven::date_time::SevenDat
 fn seven_form_scene<F: bevel_core::kit::Form>(mut w: F, quarters: i32) -> Framebuffer {
     let f = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
     w.layout(&f);
-    let (width, height) = w.size();
-    let mut one = Framebuffer::new(width, height, 0xFF00_0000);
     bevel_core::aero_controls::set_upscaled(true);
-    let ((), ops) = bevel_core::luna::parts(true, || w.paint(&mut one, &bevel_core::theme::WIN7_DIALOGS, &f));
-    if quarters == 4 {
-        return one;
-    }
-    let scale = Scale::from_quarters(quarters);
-    let mut big = scale.enlarge(&one);
-    bevel_core::luna::lay_masters_of(&mut big, &one, &ops, scale, false);
-    big
+    // (the letters at the final size, as the host draws them since 2026-12-16: `kit_letters`)
+    bevel_core::kit_letters::sharp(w.size(), Scale::from_quarters(quarters), true, |one| w.paint(one, &bevel_core::theme::WIN7_DIALOGS, &f))
 }
 
 /// One of Bevel95's classic kit windows (`which`) in Windows 7's frame and dialog look
@@ -4044,20 +4043,11 @@ fn framed_scene(which: &str, quarters: i32, basic: bool, vista: bool) -> Framebu
     let glass = || Some(Glass { glass: Framebuffer::new(1, 1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic: basic || vista, active: true, vista });
     fn drawn<F: Form>(mut w: SevenFramed<F>, quarters: i32, f: &Fonts, theme: &Theme) -> Framebuffer {
         w.layout(f);
-        let (width, height) = w.size();
-        let mut one = Framebuffer::new(width, height, 0xFF00_0000);
         bevel_core::aero_controls::set_upscaled(true);
         bevel_core::aero_controls::set_vista_upscaled(true);
         // (the host dresses a window of Vista's theme: `kit/paint.rs`)
         let vista = bevel_core::theme::is_vista_dress(theme);
-        let ((), ops) = bevel_core::luna::parts(true, || bevel_core::aero_controls::dressed(vista, || w.paint(&mut one, theme, f)));
-        if quarters == 4 {
-            return one;
-        }
-        let scale = Scale::from_quarters(quarters);
-        let mut big = scale.enlarge(&one);
-        bevel_core::luna::lay_masters_of(&mut big, &one, &ops, scale, false);
-        big
+        bevel_core::kit_letters::sharp(w.size(), Scale::from_quarters(quarters), true, |one| bevel_core::aero_controls::dressed(vista, || w.paint(one, theme, f)))
     }
     match which {
         "run" => drawn(SevenFramed::new(bevel_core::dialog::DialogWindow::new(Dialog::new_seven_run(), vec!["notepad".into()]), glass()), quarters, &f, theme),
@@ -4126,18 +4116,10 @@ fn shut_down_scene(quarters: i32, basic: bool, vista: bool, open: bool, hibernat
     if open {
         w.press(Some(Part::List), 0, 0);
     }
-    let (width, height) = w.size();
-    let mut one = Framebuffer::new(width, height, 0xFF00_0000);
     bevel_core::aero_controls::set_upscaled(true);
     bevel_core::aero_controls::set_vista_upscaled(true);
     let theme = if vista { &bevel_core::theme::VISTA_DIALOGS } else { &bevel_core::theme::WIN7_DIALOGS };
-    let ((), ops) = bevel_core::luna::parts(true, || w.paint(&mut one, theme, &f));
-    if quarters == 4 {
-        return one;
-    }
-    let mut big = scale.enlarge(&one);
-    bevel_core::luna::lay_masters_of(&mut big, &one, &ops, scale, false);
-    big
+    bevel_core::kit_letters::sharp(w.size(), scale, true, |one| w.paint(one, theme, &f))
 }
 
 /// Page `page` of `sheet` in Windows 7's dialog look (`WIN7_DIALOGS`, Aero or Basic's frame over one
@@ -4164,14 +4146,10 @@ fn sheet_scene(quarters: i32, sheet: properties::Sheet, page: usize, basic: bool
     w.seven = Some(glass(Framebuffer::new(1, 1, 0)));
     let (width, height) = w.size();
     w.seven = Some(glass(Framebuffer::new(width, height, rgb(0x6F8DB4))));
-    let mut one = Framebuffer::new(width, height, 0xFF00_0000);
     bevel_core::aero_controls::set_upscaled(true);
     bevel_core::aero_controls::set_vista_upscaled(true);
     let theme = if vista { &bevel_core::theme::VISTA_DIALOGS } else { &bevel_core::theme::WIN7_DIALOGS };
-    let ((), ops) = bevel_core::luna::parts(true, || bevel_core::luna_controls::with_hot(hot, || w.paint(&mut one, theme, &f)));
-    let mut big = scale.enlarge(&one);
-    bevel_core::luna::lay_masters_of(&mut big, &one, &ops, scale, false);
-    big
+    bevel_core::kit_letters::sharp((width, height), scale, true, |one| bevel_core::luna_controls::with_hot(hot, || w.paint(one, theme, &f)))
 }
 
 /// Stage 8: the 7 skin's parts are noted while a window paints (one for each control and the

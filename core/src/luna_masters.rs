@@ -114,8 +114,14 @@ pub fn within<R>(at: (i32, i32), clip: Option<Rect>, f: impl FnOnce() -> R) -> R
     out
 }
 
+/// Where the framebuffer being painted lies in the window (1x) and what of it may show (`within`):
+/// for the letters noted while a window paints (`kit_letters`).
+pub(crate) fn place() -> ((i32, i32), Option<Rect>) {
+    PLACE.with(Cell::get)
+}
+
 /// The part two rectangles share (empty: no width or height).
-fn meet(a: Rect, b: Rect) -> Rect {
+pub(crate) fn meet(a: Rect, b: Rect) -> Rect {
     let (x, y) = (a.x.max(b.x), a.y.max(b.y));
     Rect::new(x, y, (a.right().min(b.right()) - x).max(0), (a.bottom().min(b.bottom()) - y).max(0))
 }

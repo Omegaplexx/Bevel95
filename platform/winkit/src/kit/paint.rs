@@ -172,11 +172,16 @@ impl<H: Hosted> Host<H> {
             fb.pixels.reserve_exact((w * (h + luna::TALLER + 1)) as usize);
         }
         fb.reset(w, h, 0);
-        let ((((), recs), icons), form_ops) = luna::parts(masters, || {
-            luna::with_icons(factor, || {
-                luna::record(|| {
-                    bevel_core::luna_controls::with_hot(self.hot_at, || {
-                        bevel_core::aero_controls::dressed(vista, || form.paint(fb, self.look.theme, &self.look.fonts()))
+        // Under the 7 and Vista dress drawn from the masters with smooth letters, the window's lines of
+        // letters are noted rather than drawn at 1x and drawn again at the final size (`kit_letters`).
+        let letters_on = seven && bevel_core::aero_controls::smooth_letters(vista);
+        let (((((), recs), icons), form_ops), mut letters) = bevel_core::kit_letters::record(letters_on, || {
+            luna::parts(masters, || {
+                luna::with_icons(factor, || {
+                    luna::record(|| {
+                        bevel_core::luna_controls::with_hot(self.hot_at, || {
+                            bevel_core::aero_controls::dressed(vista, || form.paint(fb, self.look.theme, &self.look.fonts()))
+                        })
                     })
                 })
             })
@@ -221,13 +226,20 @@ impl<H: Hosted> Host<H> {
         if let Some(d) = form.drop_rect() {
             release_excess(&mut buffers.list, d.w, d.h);
             buffers.list.reset(d.w, d.h, 0);
-            bevel_core::aero_controls::dressed(vista, || form.paint_drop(&mut buffers.list, self.look.theme, &self.look.fonts()));
+            let list = &mut buffers.list;
+            let ((), list_letters) = bevel_core::kit_letters::record(letters_on, || {
+                luna::within((d.x, d.y), None, || {
+                    bevel_core::aero_controls::dressed(vista, || form.paint_drop(list, self.look.theme, &self.look.fonts()))
+                })
+            });
+            letters.extend(list_letters);
             fb.blit(&buffers.list, d.x + ox, d.y + self.origin.1);
         } else {
             buffers.list = Framebuffer::default();
         }
+        let letters: Vec<_> = letters.into_iter().map(|op| op.moved(ox, self.origin.1)).collect();
 
-        let overlay = (masters && !ops.is_empty()) || !icons.is_empty() || !frame_icons.is_empty();
+        let overlay = (masters && !ops.is_empty()) || !icons.is_empty() || !frame_icons.is_empty() || !letters.is_empty();
         buffers.valid = self.uses_parts.get() && self.plain() && (fb.width, fb.height) == (w, h) && !overlay;
         drop(paint);
         let _present = perf::timer(Metric::Present);
@@ -248,6 +260,9 @@ impl<H: Hosted> Host<H> {
         s.enlarge_into(fb, big);
         if masters && !ops.is_empty() {
             luna::lay_masters_of(big, fb, ops, s, secret);
+        }
+        if !letters.is_empty() {
+            bevel_core::kit_letters::lay(big, &letters, s);
         }
         if !icons.is_empty() {
             luna::lay_icons(big, &icons, factor, (ox, self.origin.1));
