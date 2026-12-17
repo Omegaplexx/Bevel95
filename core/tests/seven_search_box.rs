@@ -297,6 +297,61 @@ fn vistas_menu_searches_in_itself() {
     assert_eq!(at(Spot::Row(1, 0)).y, at(Spot::Row(0, 5)).bottom() + 25, "the second block from the last row's foot");
 }
 
+/// Enter in the 7 and Vista search box (the outside review of 2026-12-16: under Vista, with no
+/// local result and nothing chosen, Enter took the last spot, "Search the Internet"). One pure rule
+/// decides (`search::on_enter`); the cases: nothing typed that matches, results still pending,
+/// the first local row, results arriving late, and the Internet chosen on purpose.
+#[test]
+fn enter_never_searches_the_internet_unless_it_was_chosen() {
+    use bevel_core::seven::search::{Group, Hit, Kind, Spot, on_enter};
+    let spot = |m: &Menu, at: Option<usize>| {
+        let l = seven_start::search_layout(m).unwrap();
+        at.map(|i| l.spots[i].0)
+    };
+    // What the platform asks: the spot lit (if it is one of the results) and whether the keys lit it.
+    let enter = |m: &Menu| {
+        let l = seven_start::search_layout(m).unwrap();
+        let by_keys = m.seven_search.as_ref().is_some_and(|s| !s.pointer);
+        spot(m, on_enter(&l, m.hover.filter(|&h| h < l.spots.len()), by_keys))
+    };
+    let hit = |n: &str| Hit { name: n.into(), icon: None, target: n.into() };
+    for vista in [true, false] {
+        let menu = || if vista { seven_start::vista_menu("User", &[], 900, false) } else { seven(true) };
+        // Typed, nothing found (or the files still being searched: no group yet): See more / all results.
+        let mut m = menu();
+        seven_start::set_search(&mut m, Some(Search { text: "zzqx".into(), groups: Vec::new(), pointer: false }));
+        assert_eq!(enter(&m), Some(Spot::More), "vista {vista}: empty or pending");
+        // The pointer resting on "Search the Internet" does not make Enter take it.
+        if vista {
+            let l = seven_start::search_layout(&m).unwrap();
+            m.hover = l.spots.iter().position(|(s, _)| *s == Spot::Internet);
+            m.seven_search.as_mut().unwrap().pointer = true;
+            assert_eq!(enter(&m), Some(Spot::More), "the pointer alone never chooses the Internet");
+            // The keys moved to it: Enter searches the Internet, as asked.
+            m.seven_search.as_mut().unwrap().pointer = false;
+            assert_eq!(enter(&m), Some(Spot::Internet), "chosen with the keys");
+            // So does Up from nothing (the keys reach the last spot).
+            m.hover = None;
+            let l = seven_start::search_layout(&m).unwrap();
+            assert_eq!(bevel_core::seven::search::step(&l, None, false).map(|i| l.spots[i].0), Some(Spot::Internet));
+        }
+        // The first local row.
+        let mut m = menu();
+        let groups = vec![Group { kind: Kind::Programs, total: 2, hits: vec![hit("Notepad"), hit("Paint")] }];
+        seven_start::set_search(&mut m, Some(Search { text: "p".into(), groups, pointer: false }));
+        assert_eq!(enter(&m), Some(Spot::Row(0, 0)), "vista {vista}: the first result");
+        m.hover = None;
+        assert_eq!(enter(&m), Some(Spot::Row(0, 0)), "vista {vista}: nothing lit: the first result");
+        // Results arriving late: first nothing, then the files' group.
+        let mut m = menu();
+        seven_start::set_search(&mut m, Some(Search { text: "rep".into(), groups: Vec::new(), pointer: false }));
+        assert_eq!(enter(&m), Some(Spot::More));
+        let groups = vec![Group { kind: Kind::Documents, total: 1, hits: vec![hit("report.txt")] }];
+        seven_start::set_search(&mut m, Some(Search { text: "rep".into(), groups, pointer: false }));
+        assert_eq!(enter(&m), Some(Spot::Row(0, 0)), "vista {vista}: the late result");
+    }
+}
+
 fn drawn_vista(m: &Menu) -> (Framebuffer, ()) {
     let l = seven_start::layout(m);
     let mut fb = Framebuffer::new(l.width, l.height, 0);

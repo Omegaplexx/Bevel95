@@ -2809,7 +2809,10 @@ fn seven_search_key(level: usize, vk: u16) -> bool {
             let at = with_app(|app| {
                 let menu = &app.menus.get(level)?.menu;
                 let l = bevel_core::seven_start::search_layout(menu)?;
-                result(menu, &l).or_else(|| search::first(&l)).or(l.spots.len().checked_sub(1))
+                // One pure rule decides (`search::on_enter`): never "Search the Internet" unless
+                // the keys moved to it.
+                let by_keys = menu.seven_search.as_ref().is_some_and(|s| !s.pointer);
+                search::on_enter(&l, result(menu, &l), by_keys)
             })
             .flatten();
             if let Some(i) = at {
