@@ -3015,6 +3015,16 @@ impl kit::Form for PropertiesWindow {
         self.props.focus = part;
         self.props.drop = None;
     }
+    fn list_is_open(&self) -> bool {
+        self.props.drop.is_some()
+    }
+    fn close_open_list(&mut self, take: bool) {
+        if let Some((list, hover)) = self.props.drop.take()
+            && take
+        {
+            self.props.choose_entry(list, hover);
+        }
+    }
     fn tab_stops(&self) -> Vec<Part> {
         self.props.tab_stops()
     }
@@ -3719,6 +3729,19 @@ mod tests {
         kit::Form::key(&mut w, Key::Up, Mods::default());
         kit::Form::key(&mut w, Key::Escape, Mods::default());
         assert_eq!((w.props.drop, w.props.values.scale.quarters()), (None, 10));
+        // Tab with the list open takes the highlighted entry before the focus moves, and nothing is
+        // carried out (the shared rule of `kit::Controller`, the outside review of 2026-12-16).
+        let mut c = kit::Controller::default();
+        c.key(&mut w, Key::F4, Mods::default());
+        c.key(&mut w, Key::Down, Mods::default());
+        let effects = c.key(&mut w, Key::Tab, Mods::default());
+        assert!(effects.is_empty() && w.props.drop.is_none() && w.props.focus != Part::SizeList);
+        assert_eq!(w.props.values.scale.quarters(), 11, "Tab took the highlighted size");
+        w.props.focus = Part::SizeList;
+        c.key(&mut w, Key::F4, Mods::default());
+        c.key(&mut w, Key::Up, Mods::default());
+        c.key(&mut w, Key::Tab, Mods::default());
+        assert_eq!(w.props.values.scale.quarters(), 10);
         // The mouse: a press on the field opens it, its rows lie over what is under them, a press
         // on one takes it.
         kit::Form::layout(&mut w, &fonts);

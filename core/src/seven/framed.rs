@@ -145,6 +145,12 @@ impl<F: Form> Form for SevenFramed<F> {
     fn paint_drop(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts) {
         self.inner.paint_drop(fb, theme, fonts);
     }
+    fn list_is_open(&self) -> bool {
+        self.inner.list_is_open()
+    }
+    fn close_open_list(&mut self, take: bool) {
+        self.inner.close_open_list(take);
+    }
     fn hit(&self, x: i32, y: i32) -> Option<F::Part> {
         if self.seven.is_none() {
             return self.inner.hit(x, y);

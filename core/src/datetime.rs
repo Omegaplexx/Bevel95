@@ -1278,6 +1278,19 @@ impl kit::Form for DateTimeWindow {
         }
         stops
     }
+    fn list_is_open(&self) -> bool {
+        self.dt.month_list || self.dt.zone_list
+    }
+    /// The month's list shows the month chosen (nothing to take); the zone's list takes the entry
+    /// under the pointer with `take` (its keys choose at once).
+    fn close_open_list(&mut self, take: bool) {
+        let d = &mut self.dt;
+        d.month_list = false;
+        if let (true, Some(i)) = (take && d.zone_list, d.zone_hover) {
+            d.choose_zone(i);
+        }
+        d.close_zones();
+    }
     /// The zone list's thumb is grabbed, not pushed in.
     fn set_pressed(&mut self, part: Option<Part>) {
         self.dt.pressed = part.filter(|&p| p != Part::ZoneThumb);

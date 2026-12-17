@@ -326,6 +326,16 @@ pub trait Form {
     }
     /// Paints that list into `fb`, which is its size.
     fn paint_drop(&self, _fb: &mut Framebuffer, _theme: &Theme, _fonts: &Fonts) {}
+    /// Whether a drop-down list of the window is open now (inside the window, as Shut Down's, or
+    /// reaching past it, `drop_rect`). While one is open the controller lets no button be carried
+    /// out (`Controller`: the outside review of 2026-12-16 found OK carried out under an open list
+    /// with the old choice).
+    fn list_is_open(&self) -> bool {
+        self.drop_rect().is_some()
+    }
+    /// Closes the open drop-down list; with `take` its highlighted row becomes the choice (Enter,
+    /// and Tab or Shift+Tab, which then move the focus), without it the choice stays (Esc).
+    fn close_open_list(&mut self, _take: bool) {}
 
     // Its parts.
     fn hit(&self, x: i32, y: i32) -> Option<Self::Part>;
@@ -506,43 +516,99 @@ enum Held<P> {
 }
 
 /// Drives a `Form`: the shared keyboard and mouse rules.
+///
+/// **An open drop-down list owns the input** (the outside review of 2026-12-16: Shut Down Windows
+/// could carry out OK with the old choice): while a list is open no button is carried out, by any
+/// key or press; Tab and Shift+Tab take its highlighted row and close it before the focus moves;
+/// Enter takes the row and Esc closes it where the window does not; the press that a list took
+/// (a row chosen, or the list closed) is never followed by its double-click's second press; and a
+/// key held down that closed a list does nothing more by repeating: a new press is needed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Controller<P> {
     held: Option<Held<P>>,
     /// Which of the other buttons are down (right, middle).
     others: [bool; 2],
+    /// The last press of the left button went down while a list was open: the press and what its
+    /// double-click would bring are the list's.
+    list_press: bool,
+    /// The held part's press went down while a list was open: its release carries nothing out.
+    held_from_list: bool,
+    /// A key that closed an open list; its repeats (the key held down) are ignored.
+    list_key: Option<Key>,
 }
 
 impl<P> Default for Controller<P> {
     fn default() -> Self {
-        Controller { held: None, others: [false; 2] }
+        Controller { held: None, others: [false; 2], list_press: false, held_from_list: false, list_key: None }
     }
 }
 
+/// `effects` without any button carried out (what an open list's key or press may not do).
+fn without_activation<P>(effects: Vec<Effect<P>>) -> Vec<Effect<P>> {
+    effects.into_iter().filter(|e| !matches!(e, Effect::Activate(_))).collect()
+}
+
 impl<P: Copy + Eq + Debug> Controller<P> {
-    /// A key went down (without Alt).
+    /// A key went down (without Alt), pressed afresh (not a repeat of a key held down).
     pub fn key<F: Form<Part = P>>(&mut self, form: &mut F, key: Key, mods: Mods) -> Vec<Effect<P>> {
+        self.key_with_repeat(form, key, mods, false)
+    }
+
+    /// A key went down (without Alt); `repeat`: Windows' repeat of a key held down (bit 30 of
+    /// WM_KEYDOWN's lParam). A repeat of a key that closed an open list is ignored.
+    pub fn key_with_repeat<F: Form<Part = P>>(&mut self, form: &mut F, key: Key, mods: Mods, repeat: bool) -> Vec<Effect<P>> {
+        if repeat && self.list_key == Some(key) {
+            return Vec::new();
+        }
+        self.list_key = None;
         if key != Key::Modifier {
             form.show_keys();
         }
-        if let Some(effects) = form.key(key, mods) {
+        let open = form.list_is_open();
+        // Tab and Shift+Tab with a list open: the list takes its highlighted row and closes, then
+        // the focus moves (the window's own keys are not asked: the list owns the key).
+        let effects = if open && key == Key::Tab && !mods.ctrl {
+            form.close_open_list(true);
+            self.tab(form, mods.shift);
+            Vec::new()
+        } else if let Some(effects) = form.key(key, mods) {
+            effects
+        } else {
+            match key {
+                Key::Tab if !mods.ctrl => {
+                    self.tab(form, mods.shift);
+                    Vec::new()
+                }
+                Key::Enter if open => {
+                    form.close_open_list(true);
+                    Vec::new()
+                }
+                Key::Escape if open => {
+                    form.close_open_list(false);
+                    Vec::new()
+                }
+                Key::Enter => activate(form, form.enter()),
+                Key::Escape => activate(form, form.escape()),
+                Key::Space => form.space(),
+                _ => Vec::new(),
+            }
+        };
+        if !open {
             return effects;
         }
-        match key {
-            Key::Tab if !mods.ctrl => {
-                let stops = form.tab_stops();
-                if !stops.is_empty() {
-                    let at = stops.iter().position(|&s| s == form.focus()).unwrap_or(0);
-                    let n = stops.len();
-                    let next = if mods.shift { (at + n - 1) % n } else { (at + 1) % n };
-                    form.set_focus(stops[next]);
-                }
-                Vec::new()
-            }
-            Key::Enter => activate(form, form.enter()),
-            Key::Escape => activate(form, form.escape()),
-            Key::Space => form.space(),
-            _ => Vec::new(),
+        if !form.list_is_open() {
+            self.list_key = Some(key);
+        }
+        without_activation(effects)
+    }
+
+    fn tab<F: Form<Part = P>>(&mut self, form: &mut F, back: bool) {
+        let stops = form.tab_stops();
+        if !stops.is_empty() {
+            let at = stops.iter().position(|&s| s == form.focus()).unwrap_or(0);
+            let n = stops.len();
+            let next = if back { (at + n - 1) % n } else { (at + 1) % n };
+            form.set_focus(stops[next]);
         }
     }
 
@@ -555,21 +621,30 @@ impl<P: Copy + Eq + Debug> Controller<P> {
         if key == Key::F4 {
             return (true, vec![Effect::Close]);
         }
+        self.list_key = None;
+        let open = form.list_is_open();
         let Some(effects) = form.alt_key_with_mods(key, mods) else { return (false, Vec::new()) };
         form.show_keys();
-        (true, effects)
+        (true, if open { without_activation(effects) } else { effects })
     }
 
-    /// Alt+letter.
+    /// Alt+letter. With a list open it only closes the list (as it is): no button is carried out.
     pub fn access<F: Form<Part = P>>(&mut self, form: &mut F, ch: char) -> Vec<Effect<P>> {
         form.show_keys();
+        if form.list_is_open() {
+            form.close_open_list(false);
+            return Vec::new();
+        }
         form.access(ch)
     }
 
     /// The left button went down at (x, y), in 1× pixels.
     pub fn mouse_down<F: Form<Part = P>>(&mut self, form: &mut F, x: i32, y: i32) -> Vec<Effect<P>> {
+        let open = form.list_is_open();
+        self.list_press = open;
+        self.held_from_list = open;
         let part = form.hit(x, y);
-        match form.press(part, x, y) {
+        let effects = match form.press(part, x, y) {
             Press::Hold(p) => {
                 self.held = Some(Held::Button(p, true));
                 form.set_pressed(Some(p));
@@ -581,8 +656,26 @@ impl<P: Copy + Eq + Debug> Controller<P> {
             }
             Press::Act(p) => vec![Effect::Activate(p)],
             Press::Done => Vec::new(),
-            Press::Nothing if part.is_none() && form.title_rows().contains(&y) => vec![Effect::MoveWindow],
+            Press::Nothing if part.is_none() && form.title_rows().contains(&y) && !open => vec![Effect::MoveWindow],
             Press::Nothing => Vec::new(),
+        };
+        if open { without_activation(effects) } else { effects }
+    }
+
+    /// The second press of a double-click at (x, y). When the first press was taken by an open
+    /// list (a row chosen, or the list closed), this press is the list's too and does nothing: the
+    /// window underneath (OK below the rows) never gets it. Otherwise the window's own double-click
+    /// (`Form::double_click`), else an ordinary press.
+    pub fn double_click<F: Form<Part = P>>(&mut self, form: &mut F, x: i32, y: i32) -> Vec<Effect<P>> {
+        if std::mem::take(&mut self.list_press) {
+            return Vec::new();
+        }
+        if form.list_is_open() {
+            return self.mouse_down(form, x, y);
+        }
+        match form.double_click(x, y) {
+            Some(effects) => effects,
+            None => self.mouse_down(form, x, y),
         }
     }
 
@@ -611,13 +704,16 @@ impl<P: Copy + Eq + Debug> Controller<P> {
         form.set_pressed(None);
         // The mouse stays captured while another button is still down.
         let mut effects = if self.others.contains(&true) { Vec::new() } else { vec![Effect::Release] };
+        let mut own = Vec::new();
         match held {
             Held::Button(p, _) if form.rect(p).is_some_and(|r| r.contains(x, y)) && form.enabled(p) => {
-                effects.extend(form.release(p));
+                own.extend(form.release(p));
             }
             Held::Button(..) => {}
-            Held::Thumb(p, ..) => effects.extend(form.dropped(p, x, y)),
+            Held::Thumb(p, ..) => own.extend(form.dropped(p, x, y)),
         }
+        // A press that went down on an open list carries nothing out when let go.
+        effects.extend(if std::mem::take(&mut self.held_from_list) { without_activation(own) } else { own });
         effects
     }
 

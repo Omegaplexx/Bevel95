@@ -524,8 +524,10 @@ impl<H: Hosted> Host<H> {
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                 let (x, y) = at(lparam);
                 form.mouse_mods(mods());
-                let handled = if msg == WM_LBUTTONDBLCLK { form.double_click(x, y) } else { None };
-                (Some(0), handled.unwrap_or_else(|| self.ctl.mouse_down(form, x, y)), true)
+                // A double-click's second press goes through the controller: when the first press
+                // was an open list's, the second is the list's too (`Controller::double_click`).
+                let effects = if msg == WM_LBUTTONDBLCLK { self.ctl.double_click(form, x, y) } else { self.ctl.mouse_down(form, x, y) };
+                (Some(0), effects, true)
             }
             WM_MOUSEMOVE => {
                 let (x, y) = at(lparam);
@@ -610,7 +612,8 @@ impl<H: Hosted> Host<H> {
             }
             // The menu key opens the focused text field's menu (brief 95).
             WM_KEYDOWN if wparam == 0x5D && form.field_menu(false).is_some() => (Some(0), vec![Effect::FieldMenuKey], true),
-            WM_KEYDOWN => (Some(0), self.ctl.key(form, key_of(wparam as u16), key_mods()), true),
+            // Bit 30 of lParam: the key was already down (Windows' repeat of a key held down).
+            WM_KEYDOWN => (Some(0), self.ctl.key_with_repeat(form, key_of(wparam as u16), key_mods(), (lparam >> 30) & 1 != 0), true),
             WM_CHAR => {
                 let effects = char::from_u32(wparam as u32).map(|ch| form.typed(ch)).unwrap_or_default();
                 (Some(0), effects, true)
