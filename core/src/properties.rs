@@ -2655,6 +2655,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
             crate::aero_controls::open_list(fb, font, frame, &choices.iter().map(String::as_str).collect::<Vec<&str>>(), hover);
             return;
         }
+        crate::kit_letters::cover(fb, frame, false);
         fb.fill(frame, rgb(0xFFFFFF));
         fb.frame(frame, c.text, c.text);
         for (i, label) in p.choices(list).iter().enumerate() {

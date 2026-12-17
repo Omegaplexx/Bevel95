@@ -1217,17 +1217,16 @@ fn glow(fb: &mut Framebuffer, x: i32, y: i32, text: &str) {
 /// at 0.443 at most, fading out over 5 pixels right and below, in over 5 from 5 in from the left
 /// and top.
 pub fn open_list(fb: &mut Framebuffer, font: &Font, frame: Rect, choices: &[&str], hover: usize) {
-    const FADE: [f32; 5] = [0.027, 0.124, 0.38, 0.74, 1.0];
-    const LEAD: [f32; 5] = [0.0, 0.115, 0.336, 0.664, 0.885];
     let (r, b) = (frame.right(), frame.bottom());
+    // (above size 1 drawn sharp, nothing noted before the list is laid again over it: `kit_letters`)
+    crate::kit_letters::cover(fb, frame, true);
     // The shadow, only where it falls on the canvas.
     for y in (frame.y + 4).max(0)..(b + 5).min(fb.height) {
         for x in (frame.x + 4).max(0)..(r + 5).min(fb.width) {
             if frame.contains(x, y) {
                 continue;
             }
-            let along = |v: i32, lo: i32, hi: i32| if v - lo < 5 { LEAD[(v - lo) as usize] } else { FADE[(hi + 4 - v).clamp(0, 4) as usize] };
-            let alpha = 0.443 * along(x, frame.x + 4, r) * along(y, frame.y + 4, b);
+            let alpha = list_shadow(frame, x, y);
             let under = fb.get(x, y);
             let dim = |s: u32| ((((under >> s) & 255) as f32 * (1.0 - alpha) + 0.5) as u32) << s;
             fb.set(x, y, 0xFF00_0000 | dim(16) | dim(8) | dim(0));
@@ -1254,6 +1253,25 @@ pub fn open_list(fb: &mut Framebuffer, font: &Font, frame: Rect, choices: &[&str
     }
 }
 
+/// What an open list at `frame` darkens with its drop shadow (`open_list`; 1x): from 4 in from its
+/// left and top to 5 past its right and bottom.
+pub(crate) fn list_shadow_reach(frame: Rect) -> Rect {
+    Rect::new(frame.x + 4, frame.y + 4, frame.w + 1, frame.h + 1)
+}
+
+/// The share of black the drop shadow of an open list at `frame` lays over the 1x pixel (x, y)
+/// (`open_list`): none inside the list or outside its reach.
+pub(crate) fn list_shadow(frame: Rect, x: i32, y: i32) -> f32 {
+    const FADE: [f32; 5] = [0.027, 0.124, 0.38, 0.74, 1.0];
+    const LEAD: [f32; 5] = [0.0, 0.115, 0.336, 0.664, 0.885];
+    if frame.contains(x, y) || !list_shadow_reach(frame).contains(x, y) {
+        return 0.0;
+    }
+    let (r, b) = (frame.right(), frame.bottom());
+    let along = |v: i32, lo: i32, hi: i32| if v - lo < 5 { LEAD[(v - lo) as usize] } else { FADE[(hi + 4 - v).clamp(0, 4) as usize] };
+    0.443 * along(x, frame.x + 4, r) * along(y, frame.y + 4, b)
+}
+
 fn caption_advance(ch: char) -> f32 {
     let units = (ch as usize).checked_sub(32).and_then(|i| CAPTION_ADVANCES.get(i)).copied().unwrap_or(1104);
     f32::from(units) * 12.0 / 2048.0
@@ -1265,6 +1283,14 @@ fn caption_width(title: &str) -> f32 {
 
 /// The caption's title, letter by letter at Windows 7's unrounded pen.
 fn caption_title(fb: &mut Framebuffer, font: &Font, title: &str, (x, y): (i32, i32)) {
+    // Above size 1 with the letters drawn again at the final size (`kit_letters`), the title is one
+    // line, Segoe UI's own advances at that size (2026-12-17: noted letter by letter, each letter stood
+    // at its 1x pen rounded up times the size, up to a 1x pixel off apiece: "Bevel95 Settings" at 1.5
+    // showed a wide gap between its words).
+    if crate::kit_letters::noting() {
+        font.draw(fb, x, y, title, TEXT);
+        return;
+    }
     let mut pen = x as f32;
     let mut buf = [0; 4];
     for ch in title.chars() {

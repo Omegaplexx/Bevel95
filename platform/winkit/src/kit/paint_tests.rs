@@ -393,6 +393,64 @@ fn sevens_frame_above_one_is_a_layered_picture_with_the_master_s_corners() {
     assert!(!wants_layered(&host));
 }
 
+/// Run's list of earlier commands open above size 1 in the 7 and Vista dress drawn from the masters
+/// (the outside review of 2026-12-17: the buttons' letters showed through it and the frame's bottom
+/// crossed its seventh row): opening down past the window's foot and opening up past its top, every
+/// pixel of the list in the host's picture is the list's 1x picture enlarged with its own rows'
+/// letters at the final size, opaque; nothing of the window's letters, parts or frame.
+#[test]
+fn runs_open_list_shows_only_its_own_rows() {
+    use bevel_core::aero_controls::Glass;
+    use bevel_core::dialog::{Dialog, DialogWindow};
+    use bevel_core::seven::framed::SevenFramed;
+    bevel_core::aero_controls::set_upscaled(true);
+    bevel_core::aero_controls::set_vista_upscaled(true);
+    let history: Vec<String> = ["notepad", "calc", "mspaint", "cmd", "control", "regedit", "winver", "explorer", "write"].iter().map(|s| s.to_string()).collect();
+    for (basic, vista) in [(false, false), (true, false), (true, true)] {
+        for q in [5, 6, 8, 12] {
+            for down in [true, false] {
+                let name = format!("basic {basic} vista {vista} {q}/4 down {down}");
+                let s = Scale::from_quarters(q);
+                let theme = if vista { &bevel_core::theme::VISTA_DIALOGS } else { &bevel_core::theme::WIN7_DIALOGS };
+                let look = Look { theme, regular: bevel_core::text::tahoma_cleartype(false).clone(), bold: bevel_core::text::tahoma_cleartype(true).clone(), scale: s };
+                let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF6F_8DB4), at: (100, 100), screen: (1920, 1080), basic, active: true, vista };
+                let mut form = SevenFramed::new(DialogWindow::new(Dialog::new_seven_run(), history.clone()), Some(glass));
+                form.layout(&look.fonts());
+                let (w, h) = form.size();
+                let mut host = window(TestWindow::<_, false>(form), look, (w, h));
+                host.hosted.0.inner.screen_bottom = if down { i32::MAX } else { 1 };
+                host.hosted.0.inner.open_list();
+                let b = bounds(host.hosted.form(), host.dy());
+                host.origin = (-b.x, -b.y);
+                host.extent = (b.w, b.h);
+                let (pixels, pw, _) = host.paint_layered().expect("a picture");
+                let d = host.hosted.form().drop_rect().expect("the list is open");
+                assert!(if down { d.bottom() > h } else { d.y < 0 }, "{name}: the list reaches past the window");
+                // The list alone: its 1x picture (the window's, enlarged) and its own rows' letters.
+                let fonts = host.look.fonts();
+                let mut list = Framebuffer::new(d.w, d.h, 0);
+                let ((), own) = bevel_core::kit_letters::record(true, || {
+                    luna::within((d.x, d.y), None, || bevel_core::aero_controls::dressed(vista, || host.hosted.0.paint_drop(&mut list, theme, &fonts)))
+                });
+                assert!(own.len() >= 9, "{name}: the rows' letters");
+                let own: Vec<_> = own.into_iter().map(|op| op.moved(host.origin.0, host.origin.1)).collect();
+                let mut clean = s.enlarge(&host.buffers.expanded);
+                bevel_core::kit_letters::lay(&mut clean, &own, s);
+                let r = s.rect(Rect::new(d.x + host.origin.0, d.y + host.origin.1, d.w, d.h));
+                let mut differ = 0;
+                for y in r.y..r.bottom() {
+                    for x in r.x..r.right() {
+                        if pixels[(y * pw + x) as usize] != (clean.get(x, y) | 0xFF00_0000) {
+                            differ += 1;
+                        }
+                    }
+                }
+                assert_eq!(differ, 0, "{name}: {differ} pixels of the list are not its own");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_small_exposure_keeps_capacity_but_restoring_a_large_window_releases_it() {
     let mut host = folder::<false>(false, Scale::whole(2), (960, 640));

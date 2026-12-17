@@ -131,6 +131,12 @@ pub(crate) fn noting() -> bool {
     PARTS.with(|p| p.borrow().is_some())
 }
 
+/// How many parts were noted so far (`parts`); while none are noted, all that ever will be
+/// (`kit_letters::Cover`: a cover laid then lies over every part).
+pub(crate) fn noted_count() -> usize {
+    PARTS.with(|p| p.borrow().as_ref().map_or(usize::MAX, Vec::len))
+}
+
 /// A part of the 7 skin (`aero_controls`, its master `aero_controls::HD[hd]`) laid at `r` in `state`
 /// by the theme rule from its 1x picture `pic` (`states`, `margins`), shown only within `clip` (None:
 /// all of it): noted before it is painted (stage 8 of the 7 style from its masters).

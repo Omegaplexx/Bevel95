@@ -13,7 +13,7 @@ use bevel_core::luna;
 pub(super) struct Buffers {
     pub(super) logical: Framebuffer,
     pub(super) scaled: Framebuffer,
-    expanded: Framebuffer,
+    pub(super) expanded: Framebuffer,
     list: Framebuffer,
     /// Only a complete, plain form can serve as the base for paint_part.
     pub(super) valid: bool,
@@ -201,17 +201,22 @@ impl<H: Hosted> Host<H> {
         let letters_on = seven && bevel_core::aero_controls::smooth_letters(vista);
         // (what Aero's frame notes while it paints: its title, for its glow at the final size)
         bevel_core::aero_controls::take_frame_note();
-        let (((((), recs), icons), form_ops), mut letters) = bevel_core::kit_letters::record(letters_on, || {
-            luna::parts(masters, || {
-                luna::with_icons(factor, || {
-                    luna::record(|| {
-                        bevel_core::luna_controls::with_hot(self.hot_at, || {
-                            bevel_core::aero_controls::dressed(vista, || form.paint(fb, self.look.theme, &self.look.fonts()))
+        // (and, under the 7 and Vista dress from the masters, what opaque parts its painting laid over
+        // what it had painted before, an open list: nothing noted before shows in them, `kit_letters::Cover`)
+        let ((((((), recs), icons), form_ops), mut letters), covers) = bevel_core::kit_letters::covered(seven, || {
+            bevel_core::kit_letters::record(letters_on, || {
+                luna::parts(masters, || {
+                    luna::with_icons(factor, || {
+                        luna::record(|| {
+                            bevel_core::luna_controls::with_hot(self.hot_at, || {
+                                bevel_core::aero_controls::dressed(vista, || form.paint(fb, self.look.theme, &self.look.fonts()))
+                            })
                         })
                     })
                 })
             })
         });
+        let mut covers = covers;
         let (ox, mut oy) = self.origin;
         // (a window holding a secret: what each part was laid over is wiped when they go)
         let mut ops = Noted { ops: form_ops.into_iter().map(|op| op.moved(ox, oy)).collect(), secret };
@@ -266,12 +271,17 @@ impl<H: Hosted> Host<H> {
                     bevel_core::aero_controls::dressed(vista, || form.paint_drop(list, self.look.theme, &self.look.fonts()))
                 })
             });
+            // (the list is copied over the window after everything its painting noted: a cover)
+            if seven {
+                covers.push(bevel_core::kit_letters::Cover::after(d, letters.len()));
+            }
             letters.extend(list_letters);
             fb.blit(&buffers.list, d.x + ox, d.y + self.origin.1);
         } else {
             buffers.list = Framebuffer::default();
         }
         let letters: Vec<_> = letters.into_iter().map(|op| op.moved(ox, self.origin.1)).collect();
+        let covers: Vec<_> = covers.into_iter().map(|c| c.moved(ox, self.origin.1)).collect();
 
         let overlay = (masters && !ops.is_empty()) || !icons.is_empty() || !frame_icons.is_empty() || !letters.is_empty();
         buffers.valid = self.uses_parts.get() && self.plain() && (fb.width, fb.height) == (w, h) && !overlay;
@@ -293,12 +303,18 @@ impl<H: Hosted> Host<H> {
         }
         s.enlarge_into(fb, big);
         // (the corners laid first: the parts laid again over them are laid over the master's corner)
-        let known = (!corners.is_empty()).then(|| bevel_core::kit_corners::lay(big, &corners));
+        // (everything laid again at the final size is kept out of the covers noted after it: the frame
+        // and every part and line under an open list)
+        let total = (fb.width, fb.height);
+        let mut known = None;
+        if !corners.is_empty() {
+            bevel_core::kit_letters::kept_under(big, &covers, s, total, |big| known = Some(bevel_core::kit_corners::lay(big, &corners)));
+        }
         if masters && !ops.is_empty() {
-            luna::lay_masters_over(big, fb, ops, s, secret, known.as_ref());
+            bevel_core::kit_letters::lay_masters_covered(big, fb, ops, &covers, s, secret, known.as_ref());
         }
         if !letters.is_empty() {
-            bevel_core::kit_letters::lay(big, &letters, s);
+            bevel_core::kit_letters::lay_covered(big, &letters, &covers, s, total);
         }
         if !icons.is_empty() {
             luna::lay_icons(big, &icons, factor, (ox, self.origin.1));
@@ -321,7 +337,15 @@ impl<H: Hosted> Host<H> {
             if let Some(d) = form.drop_rect() {
                 shown.push(reach(Rect::new(d.x + fx, d.y + fy, d.w, d.h)));
             }
-            let shares = bevel_core::kit_corners::shares(big.width, big.height, &shown, &corners);
+            let mut shares = bevel_core::kit_corners::shares(big.width, big.height, &shown, &corners);
+            // (an open list lies over the frame: opaque over the corners' shares too)
+            if let Some(d) = form.drop_rect() {
+                let r = reach(Rect::new(d.x + fx, d.y + fy, d.w, d.h));
+                for y in r.y.max(0)..r.bottom().min(big.height) {
+                    let row = (y * big.width) as usize;
+                    shares[row + r.x.max(0) as usize..row + r.right().min(big.width).max(r.x.max(0)) as usize].fill(255);
+                }
+            }
             present(big, &shares);
             return;
         }

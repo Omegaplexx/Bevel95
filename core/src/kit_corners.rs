@@ -96,13 +96,17 @@ pub fn sharp(size: (i32, i32), scale: Scale, letters: bool, glass: &Glass, paint
     }
     let mut one = Framebuffer::new(size.0, size.1, 0xFF00_0000);
     aero_controls::take_frame_note();
-    let (((), ops), lines) = crate::kit_letters::record(letters, || crate::luna_masters::parts(true, || paint(&mut one)));
+    let ((((), ops), lines), covers) = crate::kit_letters::covered(true, || {
+        crate::kit_letters::record(letters, || crate::luna_masters::parts(true, || paint(&mut one)))
+    });
     let note = aero_controls::take_frame_note();
     let mut big = scale.enlarge(&one);
     let corners = of(glass, size.0, size.1, scale, (0, 0), size, note.as_ref());
-    let known = lay(&mut big, &corners);
-    crate::luna_masters::lay_masters_over(&mut big, &one, &ops, scale, false, Some(&known));
-    crate::kit_letters::lay(&mut big, &lines, scale);
+    // (the frame is laid under every cover: an open list lies over it)
+    let mut known = Default::default();
+    crate::kit_letters::kept_under(&mut big, &covers, scale, size, |big| known = lay(big, &corners));
+    crate::kit_letters::lay_masters_covered(&mut big, &one, &ops, &covers, scale, false, Some(&known));
+    crate::kit_letters::lay_covered(&mut big, &lines, &covers, scale, size);
     let shares = shares(big.width, big.height, &[Rect::new(0, 0, big.width, big.height)], &corners);
     (big, shares)
 }

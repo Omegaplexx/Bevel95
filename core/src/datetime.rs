@@ -1035,6 +1035,7 @@ fn month_item_rect(month: u32) -> Rect {
 
 fn paint_month_list(fb: &mut Framebuffer, c: &Colors, font: &Font, chosen: u32) {
     let r = Rect::new(MONTH.x, MONTH.bottom(), MONTH.w, 12 * 13 + 2);
+    crate::kit_letters::cover(fb, r, false);
     fb.frame(r, c.text, c.text);
     fb.fill(r.inset(1, 1, 1, 1), rgb(0xFFFFFF));
     for month in 1..=12 {

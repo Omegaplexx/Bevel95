@@ -3988,6 +3988,34 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         caption: "Vista's Shut Down Windows with its list open on a PC that can hibernate: Switch User, Log off, Restart, Sleep, Hibernate, Shut Down (Vista's words and capitals)",
         image: shut_down_scene(4, true, true, true, true),
     });
+    // 2026-12-17, an outside review: an open list at the final size shows only its own rows (the
+    // window's letters, parts and frame noted before it are kept out of it, `kit_letters::Cover`).
+    for (q, label) in [(6, "1-5"), (8, "2")] {
+        scenes.push(Scene {
+            section,
+            name: format!("win7-hd-settings-theme-open-{label}"),
+            caption: "Bevel95 Settings' Theme page under 7 Aero drawn from the masters with its Look list open, the second row highlighted: the list's rows in Segoe UI at the final size, nothing of the page under it showing through",
+            image: sheet_scene_with(q, properties::Sheet::Bevel95, 1, false, false, None, Some((properties::Part::LookList, 1))),
+        });
+        scenes.push(Scene {
+            section,
+            name: format!("vista-settings-theme-open-{label}"),
+            caption: "The same page under the Vista style with its Look list open",
+            image: sheet_scene_with(q, properties::Sheet::Bevel95, 1, true, true, None, Some((properties::Part::LookList, 1))),
+        });
+        scenes.push(Scene {
+            section,
+            name: format!("win7-shutdown-open-aero-{label}"),
+            caption: "Windows 7's Shut Down Windows under Aero drawn from the masters with its list open on a PC that can hibernate: the description and the buttons under the list kept out of it",
+            image: shut_down_scene(q, false, false, true, true),
+        });
+        scenes.push(Scene {
+            section,
+            name: format!("vista-shutdown-open-{label}"),
+            caption: "Windows Vista's Shut Down Windows drawn from the masters with its list open on a PC that can hibernate",
+            image: shut_down_scene(q, true, true, true, true),
+        });
+    }
     // 2026-12-16: Windows 7's own Taskbar and Start Menu Properties (its Taskbar tab) and Date and Time,
     // Aero and Basic, at 1 and at 2 the upscaled way.
     for (basic, look) in [(false, "aero"), (true, "basic")] {
@@ -4157,6 +4185,11 @@ fn seven_hd_sheet_scene(quarters: i32, sheet: properties::Sheet, page: usize, ba
 
 /// The same under the 7 style (`vista` false) or the Vista style (Vista Basic's frame and dress).
 fn sheet_scene(quarters: i32, sheet: properties::Sheet, page: usize, basic: bool, vista: bool, hot: Option<(i32, i32)>) -> Framebuffer {
+    sheet_scene_with(quarters, sheet, page, basic, vista, hot, None)
+}
+
+/// The same with a drop-down list open (`open`: the list and its highlighted row).
+fn sheet_scene_with(quarters: i32, sheet: properties::Sheet, page: usize, basic: bool, vista: bool, hot: Option<(i32, i32)>, open: Option<(properties::Part, usize)>) -> Framebuffer {
     use bevel_core::aero_controls::Glass;
     use bevel_core::kit::Form;
     use bevel_core::theme::BarStyle;
@@ -4166,6 +4199,7 @@ fn sheet_scene(quarters: i32, sheet: properties::Sheet, page: usize, basic: bool
     let values = properties::Values { bar_style: style, seven_aero: !basic, ..settings_values(&WIN2000, Era::Win2000) };
     let mut p = properties::Properties::new(sheet, Era::Win2000, values);
     p.show_page(page);
+    p.drop = open;
     let mut w = properties::PropertiesWindow::new(p, &f);
     w.layout(&f);
     let glass = |fb: Framebuffer| Glass { glass: fb, at: (100, 100), screen: (1920, 1080), basic: basic || vista, active: true, vista };
@@ -4370,6 +4404,91 @@ fn every_master_lies_on_its_part() {
         }
     }
     assert!(faults.is_empty(), "masters beside their parts:\n{}", faults.join("\n"));
+}
+
+/// An open drop-down list above size 1 drawn from the masters (the outside review of 2026-12-17: the
+/// window's letters noted at 1x were drawn again over the open list at the final size, and its parts
+/// and frame laid over it): inside the list's rectangle every pixel is the list's 1x picture enlarged
+/// with its own rows' letters at the final size, nothing else; with the old order (no covers) the
+/// same windows differ there. Bevel95 Settings' Theme page (its Look list) and Shut Down Windows (on a
+/// PC that can hibernate), 7 Aero, 7 Basic and Vista, at 1.25, 1.5, 2 and 3.
+#[test]
+fn an_open_list_shows_nothing_of_what_lies_under_it() {
+    use bevel_core::aero_controls::Glass;
+    use bevel_core::kit::Form;
+    use bevel_core::kit_letters::{self, Cover};
+    use bevel_core::theme::BarStyle;
+    let f = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
+    bevel_core::aero_controls::set_upscaled(true);
+    bevel_core::aero_controls::set_vista_upscaled(true);
+    let mut checked = 0;
+    let mut check = |name: &str, size: (i32, i32), glass: &Glass, paint: &mut dyn FnMut(&mut Framebuffer)| {
+        // The 1x painting as the host notes it: its lines, parts and covers.
+        let mut one = Framebuffer::new(size.0, size.1, 0xFF00_0000);
+        let ((((), _), lines), covers) = kit_letters::covered(true, || kit_letters::record(true, || bevel_core::luna::parts(true, || paint(&mut one))));
+        assert_eq!(covers.len(), 1, "{name}: the open list is one cover");
+        let cover: Cover = covers[0];
+        // (a line's cell, 13 rows from its top, meeting the list)
+        let under = lines[..cover.lines].iter().filter(|l| {
+            let c = cover.rect;
+            l.at.0 < c.right() && l.at.0 + l.width > c.x && l.at.1 < c.bottom() && l.at.1 + 13 > c.y
+        });
+        assert!(under.count() > 0, "{name}: lines of the window lie under the list (the fault can show)");
+        assert!(lines.len() - cover.lines >= 5, "{name}: the list's own rows are noted ({})", lines.len() - cover.lines);
+        for q in [5, 6, 8, 12] {
+            let s = Scale::from_quarters(q);
+            let (big, shares) = bevel_core::kit_corners::sharp(size, s, true, glass, &mut *paint);
+            // What the list must show: its 1x picture enlarged and its own rows' letters, nothing else.
+            let mut clean = s.enlarge(&one);
+            kit_letters::lay(&mut clean, &lines[cover.lines..], s);
+            let r = s.rect(cover.rect);
+            let mut differ = 0;
+            for y in r.y..r.bottom() {
+                for x in r.x..r.right() {
+                    if big.get(x, y) != clean.get(x, y) || shares[(y * big.width + x) as usize] != 255 {
+                        differ += 1;
+                    }
+                }
+            }
+            assert_eq!(differ, 0, "{name} at {q}/4: {differ} pixels of the open list are not the list's own");
+            // The list's rows have letters at the final size (not the bare list).
+            let bare = s.enlarge(&one);
+            assert!((r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| big.get(x, y) != bare.get(x, y))), "{name} at {q}/4: the rows' letters");
+            // With the old order (every line laid over the list) the same picture differs inside it.
+            let mut old = s.enlarge(&one);
+            kit_letters::lay(&mut old, &lines, s);
+            assert!((r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| old.get(x, y) != clean.get(x, y))), "{name} at {q}/4: the old order shows the lines under the list");
+            checked += 1;
+        }
+    };
+    for (basic, vista) in [(false, false), (true, false), (true, true)] {
+        let tag = if vista { "Vista" } else if basic { "7 Basic" } else { "7 Aero" };
+        let theme = if vista { &bevel_core::theme::VISTA_DIALOGS } else { &bevel_core::theme::WIN7_DIALOGS };
+        let glass = |w: i32, h: i32| Glass { glass: Framebuffer::new(w, h, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic: basic || vista, active: true, vista };
+        // Bevel95 Settings' Theme page, its Look list open on the second row.
+        let style = if vista { BarStyle::Vista } else { BarStyle::Seven };
+        let values = properties::Values { bar_style: style, seven_aero: !basic, ..settings_values(&WIN2000, Era::Win2000) };
+        let mut p = properties::Properties::new(properties::Sheet::Bevel95, Era::Win2000, values);
+        p.show_page(1);
+        p.drop = Some((properties::Part::LookList, 1));
+        let mut w = properties::PropertiesWindow::new(p, &f);
+        w.layout(&f);
+        w.seven = Some(glass(1, 1));
+        let size = w.size();
+        w.seven = Some(glass(size.0, size.1));
+        let g = w.frame_glass().cloned().unwrap();
+        check(&format!("Theme page ({tag})"), size, &g, &mut |fb| bevel_core::aero_controls::dressed(vista, || w.paint(fb, theme, &f)));
+        // Shut Down Windows, its list open.
+        use bevel_core::seven::shut_down::{Choice, Part, ShutDownWindow};
+        let mut w = ShutDownWindow::new(Choice::ShutDown, glass(1, 1), true);
+        w.layout(&f);
+        w.show_keys();
+        w.press(Some(Part::List), 0, 0);
+        let size = w.size();
+        let g = w.frame_glass().cloned().unwrap();
+        check(&format!("Shut Down Windows ({tag})"), size, &g, &mut |fb| w.paint(fb, theme, &f));
+    }
+    assert_eq!(checked, 2 * 3 * 4);
 }
 
 /// A property sheet painted a second time (its frame kept from the first) still shows its title

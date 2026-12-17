@@ -70,6 +70,170 @@ impl LetterOp {
 
 thread_local! {
     static NOTED: RefCell<Option<Vec<LetterOp>>> = const { RefCell::new(None) };
+    static COVERS: RefCell<Option<Vec<Cover>>> = const { RefCell::new(None) };
+}
+
+/// Something opaque a window's 1x painting laid over what it had painted before (an open drop-down
+/// list, Run's list of earlier commands; the outside review of 2026-12-17: the letters noted under an
+/// open list were drawn again over it at the final size). The rule of the notes: whatever is laid
+/// again at the final size from a note made BEFORE the cover (a line of letters, a part from its
+/// master, the frame from its master) does not show inside the cover's rectangle, nor dims it where
+/// the cover casts a shadow; what was noted after it (the list's own rows) does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cover {
+    /// Its rectangle in the window's 1x picture.
+    pub rect: Rect,
+    /// How many lines of letters (`record`) and parts (`luna_masters::parts`) were noted before it.
+    pub lines: usize,
+    pub parts: usize,
+    /// Windows 7's drop shadow round it (`aero_controls::list_shadow`): a line noted before it that
+    /// falls in the shadow is dimmed as the 1x picture there was.
+    pub shade: bool,
+    /// The picture it was painted in (as `LetterOp::on`).
+    on: usize,
+}
+
+impl Cover {
+    /// A cover at `rect` (the window's 1x picture) laid after `lines` lines and every part (Run's
+    /// list, painted apart after the window and copied over it).
+    pub fn after(rect: Rect, lines: usize) -> Cover {
+        Cover { rect, lines, parts: usize::MAX, shade: false, on: 0 }
+    }
+
+    /// The same cover moved by (`dx`, `dy`) 1x pixels.
+    pub fn moved(mut self, dx: i32, dy: i32) -> Cover {
+        self.rect = Rect::new(self.rect.x + dx, self.rect.y + dy, self.rect.w, self.rect.h);
+        self
+    }
+}
+
+/// Runs `f` (a window's 1x painting) and, when `on`, notes every opaque part it lays over what it
+/// painted before (`cover`), in order. Off: `f` as it is.
+pub fn covered<R>(on: bool, f: impl FnOnce() -> R) -> (R, Vec<Cover>) {
+    if !on {
+        return (f(), Vec::new());
+    }
+    let outer = COVERS.with(|n| n.borrow_mut().replace(Vec::new()));
+    let out = f();
+    let got = COVERS.with(|n| std::mem::replace(&mut *n.borrow_mut(), outer)).unwrap_or_default();
+    (out, got)
+}
+
+/// Whether covers are being noted now.
+pub(crate) fn covering() -> bool {
+    COVERS.with(|n| n.borrow().is_some())
+}
+
+/// Called by a painter that lays something opaque over the window (an open list, `r` in `fb`;
+/// `shade`: with Windows 7's drop shadow round it) while covers are noted: see `Cover`.
+pub(crate) fn cover(fb: &Framebuffer, r: Rect, shade: bool) {
+    if !covering() {
+        return;
+    }
+    let ((ox, oy), outer) = crate::luna_masters::place();
+    let own = Rect::new(ox, oy, fb.width, fb.height);
+    let mut rect = crate::luna_masters::meet(Rect::new(r.x + ox, r.y + oy, r.w, r.h), own);
+    if let Some(o) = outer {
+        rect = crate::luna_masters::meet(rect, o);
+    }
+    let lines = NOTED.with(|n| n.borrow().as_ref().map_or(0, Vec::len));
+    let parts = crate::luna_masters::noted_count();
+    let c = Cover { rect, lines, parts, shade, on: fb.pixels.as_ptr() as usize };
+    COVERS.with(|n| {
+        if let Some(list) = n.borrow_mut().as_mut() {
+            list.push(c);
+        }
+    });
+}
+
+/// The screen pixels of `r` (1x) at `scale` in a picture `total` 1x pixels large enlarged into
+/// `big`: to the picture's last screen pixel where `r` reaches its edge.
+fn on_screen(r: Rect, scale: Scale, total: (i32, i32), big: &Framebuffer) -> Rect {
+    let (x0, y0) = (scale.at(r.x).max(0), scale.at(r.y).max(0));
+    let x1 = if r.right() >= total.0 { big.width } else { scale.at(r.right()).min(big.width) };
+    let y1 = if r.bottom() >= total.1 { big.height } else { scale.at(r.bottom()).min(big.height) };
+    Rect::new(x0, y0, (x1 - x0).max(0), (y1 - y0).max(0))
+}
+
+/// Runs `lay` (something laid again at the final size into `big`, the enlarged picture of a window
+/// `total` 1x pixels large) so that it shows nowhere inside `covers` (each cover's pixels kept as
+/// they were) and is dimmed in a cover's shadow as the 1x picture was.
+pub fn kept_under(big: &mut Framebuffer, covers: &[Cover], scale: Scale, total: (i32, i32), lay: impl FnOnce(&mut Framebuffer)) {
+    if covers.is_empty() {
+        lay(big);
+        return;
+    }
+    // (each cover's rectangle, and its shadow's reach, as they are before `lay`)
+    let mut kept: Vec<(Rect, Vec<u32>)> = Vec::new();
+    let keep = |big: &Framebuffer, r: Rect, kept: &mut Vec<(Rect, Vec<u32>)>| {
+        let mut px = Vec::with_capacity((r.w * r.h) as usize);
+        for y in r.y..r.bottom() {
+            let row = (y * big.width) as usize;
+            px.extend_from_slice(&big.pixels[row + r.x as usize..row + r.right() as usize]);
+        }
+        kept.push((r, px));
+    };
+    let shadows: Vec<Rect> = covers.iter().filter(|c| c.shade).map(|c| crate::aero_controls::list_shadow_reach(c.rect)).collect();
+    for c in covers {
+        keep(big, on_screen(c.rect, scale, total, big), &mut kept);
+    }
+    let first_shadow = kept.len();
+    for &s in &shadows {
+        keep(big, on_screen(s, scale, total, big), &mut kept);
+    }
+    lay(big);
+    // The shadows first: a pixel `lay` changed there is dimmed by the shadow over its 1x pixel.
+    let shaded: Vec<&Cover> = covers.iter().filter(|c| c.shade).collect();
+    for (i, (r, px)) in kept[first_shadow..].iter().enumerate() {
+        let frame = shaded[i].rect;
+        for y in r.y..r.bottom() {
+            for x in r.x..r.right() {
+                let was = px[((y - r.y) * r.w + x - r.x) as usize];
+                let now = big.get(x, y);
+                if now == was {
+                    continue;
+                }
+                let alpha = crate::aero_controls::list_shadow(frame, scale.old(x), scale.old(y));
+                if alpha > 0.0 {
+                    let dim = |s: u32| ((((now >> s) & 255) as f32 * (1.0 - alpha) + 0.5) as u32) << s;
+                    big.set(x, y, 0xFF00_0000 | dim(16) | dim(8) | dim(0));
+                }
+            }
+        }
+    }
+    // Then every cover as it was (a later cover over an earlier one's shadow wins).
+    for (r, px) in kept[..first_shadow].iter() {
+        for y in r.y..r.bottom() {
+            let row = (y * big.width) as usize;
+            big.pixels[row + r.x as usize..row + r.right() as usize].copy_from_slice(&px[((y - r.y) * r.w) as usize..((y - r.y + 1) * r.w) as usize]);
+        }
+    }
+}
+
+/// Runs `lay` for the pieces of `count` things noted in order (lines, parts), each piece laid kept
+/// under the covers noted after it (`index`: how many of the things were noted before a cover).
+pub fn in_order(
+    big: &mut Framebuffer,
+    covers: &[Cover],
+    scale: Scale,
+    total: (i32, i32),
+    count: usize,
+    index: impl Fn(&Cover) -> usize,
+    mut lay: impl FnMut(&mut Framebuffer, std::ops::Range<usize>),
+) {
+    // (the pieces end where a cover was noted; a piece is kept under every cover noted after its end)
+    let mut ends: Vec<usize> = covers.iter().map(|c| index(c).min(count)).filter(|&i| i > 0 && i < count).collect();
+    ends.push(count);
+    ends.sort_unstable();
+    ends.dedup();
+    let mut start = 0;
+    for end in ends {
+        if end > start {
+            let after: Vec<Cover> = covers.iter().filter(|c| index(c).min(count) >= end).copied().collect();
+            kept_under(big, &after, scale, total, |big| lay(big, start..end));
+        }
+        start = end;
+    }
 }
 
 /// Runs `f` (a window's 1x painting) and, when `on`, notes every line of ClearType letters it draws
@@ -228,6 +392,19 @@ pub(crate) fn carried(from: &Framebuffer, to: &Framebuffer, part: Rect, x: i32, 
             }
         }
     });
+    COVERS.with(|n| {
+        if let Some(list) = n.borrow_mut().as_mut() {
+            let ((ox, oy), _) = crate::luna_masters::place();
+            let shown = Rect::new(part.x + ox, part.y + oy, part.w, part.h);
+            // (only a cover wholly in the part copied: a part of the window copied out into a picture
+            // apart, a row's background, leaves the window's covers where they are)
+            for c in list.iter_mut().filter(|c| c.on == from && crate::luna_masters::meet(c.rect, shown) == c.rect) {
+                let r = c.rect;
+                c.rect = Rect::new(r.x + x - part.x, r.y + y - part.y, r.w, r.h);
+                c.on = to_ptr;
+            }
+        }
+    });
 }
 
 /// The stored Segoe UI sheet for a line at `scale` and the factor it is enlarged by (the bar's rule,
@@ -269,6 +446,30 @@ pub fn lay(big: &mut Framebuffer, ops: &[LetterOp], scale: Scale) {
     }
 }
 
+/// `lay` with the covers noted while the window painted (`covered`): a line noted before a cover is
+/// kept out of it (`Cover`). `total`: the window's 1x picture's size.
+pub fn lay_covered(big: &mut Framebuffer, ops: &[LetterOp], covers: &[Cover], scale: Scale, total: (i32, i32)) {
+    in_order(big, covers, scale, total, ops.len(), |c| c.lines, |big, r| lay(big, &ops[r], scale));
+}
+
+/// `luna_masters::lay_masters_over` with the covers noted while the window painted: a part noted
+/// before a cover is kept out of it.
+#[allow(clippy::too_many_arguments)] // `lay_masters_over`'s inputs and the covers
+pub fn lay_masters_covered(
+    big: &mut Framebuffer,
+    full: &Framebuffer,
+    ops: &[crate::luna_masters::Op],
+    covers: &[Cover],
+    scale: Scale,
+    secret: bool,
+    base: Option<&crate::luna_masters::Known>,
+) {
+    let total = (full.width, full.height);
+    in_order(big, covers, scale, total, ops.len(), |c| c.parts, |big, r| {
+        crate::luna_masters::lay_masters_over(big, full, &ops[r], scale, secret, base);
+    });
+}
+
 /// A kit window `size` (1x) drawn at `scale` as the kit's host draws it in the 7 or Vista dress from
 /// the masters (`paint`: its 1x painting): at 1x as it is; above, the 1x picture painted while its
 /// parts and (with `letters`) its lines of letters are noted, enlarged, the parts laid again from
@@ -280,10 +481,10 @@ pub fn sharp(size: (i32, i32), scale: Scale, letters: bool, paint: impl FnOnce(&
         paint(&mut one);
         return one;
     }
-    let (((), ops), lines) = record(letters, || crate::luna_masters::parts(true, || paint(&mut one)));
+    let ((((), ops), lines), covers) = covered(true, || record(letters, || crate::luna_masters::parts(true, || paint(&mut one))));
     let mut big = scale.enlarge(&one);
-    crate::luna_masters::lay_masters_of(&mut big, &one, &ops, scale, false);
-    lay(&mut big, &lines, scale);
+    lay_masters_covered(&mut big, &one, &ops, &covers, scale, false, None);
+    lay_covered(&mut big, &lines, &covers, scale, (one.width, one.height));
     big
 }
 
@@ -310,6 +511,74 @@ mod tests {
         assert_eq!(noted.len(), 1);
         assert_eq!((noted[0].at, noted[0].text.as_str(), noted[0].bold), ((7, 9), "Cancel", false));
         assert_eq!(noted[0].clip, Rect::new(5, 7, 80, 20));
+    }
+
+    /// An open list over lines of letters, anywhere (opening down, opening up, reaching past the
+    /// window's top, left, right or bottom; Windows 7's list with its shadow and the classic one):
+    /// above size 1 every pixel inside the list (within the window) is the list's 1x picture enlarged
+    /// with its own rows' letters; a line under it shows nowhere there, but still shows beside it; under
+    /// the shadow a line is dimmed.
+    #[test]
+    fn an_open_list_keeps_out_the_lines_under_it() {
+        let font = crate::text::tahoma_cleartype(false);
+        let size = (160, 90);
+        let words = "Under the list these words lie, wide";
+        let frames = [
+            Rect::new(20, 20, 70, 41),   // down, inside
+            Rect::new(30, -25, 70, 41),  // up, past the top
+            Rect::new(-10, 30, 60, 41),  // past the left
+            Rect::new(110, 50, 70, 54),  // past the right and the bottom
+        ];
+        for (i, &frame) in frames.iter().enumerate() {
+            for seven in [true, false] {
+                let paint = |fb: &mut Framebuffer| {
+                    fb.fill(Rect::new(0, 0, fb.width, fb.height), 0xFFF0_F0F0);
+                    for row in 0..7 {
+                        font.draw(fb, 4, 2 + 13 * row, words, 0xFF00_0000);
+                    }
+                    if seven {
+                        crate::aero_controls::open_list(fb, font, frame, &["One", "Two", "Three"], 1);
+                    } else {
+                        let list = crate::droplist::DropList { frame, rows: (frame.h - 2) as usize / crate::droplist::ROW_H as usize };
+                        list.paint(fb, &crate::theme::WIN7_DIALOGS.colors, font, &["One", "Two", "Three", "Four"], (0, Some(1)), None, |_| false);
+                    }
+                };
+                let mut one = Framebuffer::new(size.0, size.1, 0xFF00_0000);
+                let ((((), parts), lines), covers) = covered(true, || record(true, || crate::luna_masters::parts(true, || paint(&mut one))));
+                assert_eq!(covers.len(), 1);
+                let c = covers[0];
+                let inside = crate::luna_masters::meet(frame, Rect::new(0, 0, size.0, size.1));
+                assert_eq!((c.rect, c.lines, c.shade), (inside, 7, seven), "frame {i}");
+                for q in [5, 6, 8, 12] {
+                    let s = Scale::from_quarters(q);
+                    let big = sharp(size, s, true, paint);
+                    // (the list's own parts, its scroll bar's arrows, laid from their masters too)
+                    let mut clean = s.enlarge(&one);
+                    crate::luna_masters::lay_masters_of(&mut clean, &one, &parts[c.parts.min(parts.len())..], s, false);
+                    lay(&mut clean, &lines[c.lines..], s);
+                    let r = on_screen(c.rect, s, size, &big);
+                    for y in r.y..r.bottom() {
+                        for x in r.x..r.right() {
+                            assert_eq!(big.get(x, y), clean.get(x, y), "frame {i} seven {seven} at {q}/4: ({x}, {y}) inside the list");
+                        }
+                    }
+                    // Beside the list the lines are drawn at the final size.
+                    let bare = s.enlarge(&one);
+                    let beside = (0..big.height).any(|y| (0..big.width).any(|x| !r.contains(x, y) && big.get(x, y) != bare.get(x, y)));
+                    assert!(beside, "frame {i} at {q}/4: the lines beside the list");
+                    // Under the shadow a line's pixel is darker than the same line laid without it.
+                    if seven && i == 0 {
+                        let mut lit = s.enlarge(&one);
+                        lay(&mut lit, &lines, s);
+                        let shadow = on_screen(crate::aero_controls::list_shadow_reach(frame), s, size, &big);
+                        let darker = (shadow.y..shadow.bottom()).any(|y| {
+                            (shadow.x..shadow.right()).any(|x| !r.contains(x, y) && lit.get(x, y) != bare.get(x, y) && (big.get(x, y) & 0xFF) < (lit.get(x, y) & 0xFF))
+                        });
+                        assert!(darker, "at {q}/4: a line under the shadow is dimmed");
+                    }
+                }
+            }
+        }
     }
 
     /// At 1.25, 1.5 and 2 the stored sheet is drawn at its own size where the line fits (never
