@@ -352,6 +352,70 @@ fn enter_never_searches_the_internet_unless_it_was_chosen() {
     }
 }
 
+/// The outside review of 2026-12-16: Vista's search results at size 2 drew a picture read at the
+/// final size (32 x 32) into its 16 x 16 box at 1x and enlarged it again with the menu (5,796 pixels
+/// outside the slots). At 1x a larger picture now stands in its box made smaller, and the host lays
+/// it once at the final size (`vista_start::search_pictures`): nothing of it outside its box.
+#[test]
+fn vistas_search_pictures_stay_in_their_boxes() {
+    use bevel_core::fb::Icon;
+    use bevel_core::seven::search::{Group, Hit, Kind};
+    const RED: u32 = 0xFFFF_0000;
+    let big = Icon { width: 32, height: 32, pixels: vec![RED; 32 * 32] };
+    let hits: Vec<Hit> = ["Notepad", "Paint", "Photos"].iter().map(|n| Hit { name: (*n).into(), icon: Some(big.clone()), target: (*n).into() }).collect();
+    let mut m = seven_start::vista_menu("User", &[], 900, false);
+    seven_start::set_search(&mut m, Some(Search { text: "p".into(), groups: vec![Group { kind: Kind::Programs, total: 3, hits }], pointer: true }));
+    m.hover = None;
+    let pictures = bevel_core::vista_start::search_pictures(&m);
+    assert_eq!(pictures.len(), 3);
+    let (one, _) = drawn_vista(&m);
+    let reds = |fb: &Framebuffer, boxes: &[Rect]| {
+        let mut outside = 0;
+        for y in 0..fb.height {
+            for x in 0..fb.width {
+                if fb.get(x, y) == RED && !boxes.iter().any(|b| b.contains(x, y)) {
+                    outside += 1;
+                }
+            }
+        }
+        outside
+    };
+    let boxes: Vec<Rect> = pictures.iter().map(|p| p.0).collect();
+    assert_eq!(reds(&one, &boxes), 0, "at 1x within the 16 x 16 boxes");
+    // The host at 2: the menu enlarged, each picture laid once in its box times the size.
+    let s = Scale::from_quarters(8);
+    let mut two = s.enlarge(&one);
+    for (r, icon) in &pictures {
+        let at = s.rect(*r);
+        two.draw_icon(icon, at.x + (at.w - icon.width) / 2, at.y + (at.h - icon.height) / 2);
+    }
+    let boxes: Vec<Rect> = pictures.iter().map(|p| s.rect(p.0)).collect();
+    assert_eq!(reds(&two, &boxes), 0, "at 2 within the boxes times the size");
+}
+
+/// The outside review of 2026-12-16: while Vista's Start menu searches it still draws the user's
+/// name and the right column (Documents, Computer, ...), but they had no places to point at. They
+/// keep their places now, the same as at rest (7's search covers the menu whole: unchanged).
+#[test]
+fn vistas_right_column_answers_while_searching() {
+    use bevel_core::seven::search::{Group, Hit, Kind};
+    let hits = vec![Hit { name: "Paint".into(), icon: None, target: "paint".into() }];
+    let search = || Some(Search { text: "p".into(), groups: vec![Group { kind: Kind::Programs, total: 1, hits: hits.clone() }], pointer: false });
+    let mut m = seven_start::vista_menu("User", &[("Paint".into(), None)], 900, false);
+    let rest = seven_start::layout(&m).rects;
+    seven_start::set_search(&mut m, search());
+    let searching = seven_start::layout(&m).rects;
+    // The last entries (the user, the right column, the three buttons), counted from the end: the
+    // results before them are as many as there are spots.
+    let k = 8.min(rest.len()).min(searching.len());
+    let (a, b) = (&rest[rest.len() - k..], &searching[searching.len() - k..]);
+    let shown: Vec<usize> = (0..k).filter(|&i| a[i].w > 0).collect();
+    assert!(shown.len() >= 6, "{a:?}");
+    for &i in &shown {
+        assert_eq!(b[i], a[i], "entry {} from the end keeps its place while searching", k - i);
+    }
+}
+
 fn drawn_vista(m: &Menu) -> (Framebuffer, ()) {
     let l = seven_start::layout(m);
     let mut fb = Framebuffer::new(l.width, l.height, 0);

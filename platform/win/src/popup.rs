@@ -3179,6 +3179,14 @@ fn render(app: &crate::bar::App, popup: &Popup, back: u32) -> Framebuffer {
             paint::draw_final_icon(&mut big, scale, *r, icon);
         }
     }
+    // Vista's search results (the menu enlarged while it searches): each picture, read at the final
+    // size (`list_side`), laid once in its box times the size (the outside review of 2026-12-16: it
+    // was laid at 1x into a 16 x 16 box and then enlarged with the menu).
+    if app.vista() && popup.style == MenuStyle::SevenStart && scale.quarters() > 4 {
+        for (r, icon) in bevel_core::vista_start::search_pictures(&popup.menu) {
+            paint::draw_final_icon(&mut big, scale, r, &icon);
+        }
+    }
     big
 }
 
