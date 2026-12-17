@@ -4355,6 +4355,32 @@ fn every_master_lies_on_its_part() {
     assert!(faults.is_empty(), "masters beside their parts:\n{}", faults.join("\n"));
 }
 
+/// A property sheet painted a second time (its frame kept from the first) still shows its title
+/// above size 1 (the live try of 2026-12-16: Bevel95 Settings' caption lost its title after the
+/// first painting, the kept frame holding none while the letters were noted).
+#[test]
+fn a_sheet_painted_again_keeps_its_title() {
+    use bevel_core::aero_controls::Glass;
+    use bevel_core::kit::Form;
+    let f = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
+    let values = properties::Values { bar_style: bevel_core::theme::BarStyle::Seven, seven_aero: true, ..settings_values(&WIN2000, Era::Win2000) };
+    let mut w = properties::PropertiesWindow::new(properties::Properties::new(properties::Sheet::Bevel95, Era::Win2000, values), &f);
+    w.layout(&f);
+    w.seven = Some(Glass { glass: Framebuffer::new(1, 1, 0), at: (100, 100), screen: (1920, 1080), basic: false, active: true, vista: false });
+    let size = w.size();
+    w.seven = Some(Glass { glass: Framebuffer::new(size.0, size.1, rgb(0x6F8DB4)), at: (100, 100), screen: (1920, 1080), basic: false, active: true, vista: false });
+    bevel_core::aero_controls::set_upscaled(true);
+    let theme = &bevel_core::theme::WIN7_DIALOGS;
+    let s = Scale::from_quarters(8);
+    let first = bevel_core::kit_letters::sharp(size, s, true, |one| w.paint(one, theme, &f));
+    let second = bevel_core::kit_letters::sharp(size, s, true, |one| w.paint(one, theme, &f));
+    assert!(first == second, "the second painting is the first");
+    // And at 1x the kept frame serves as before.
+    let one = bevel_core::kit_letters::sharp(size, Scale::ONE, true, |one| w.paint(one, theme, &f));
+    let again = bevel_core::kit_letters::sharp(size, Scale::ONE, true, |one| w.paint(one, theme, &f));
+    assert!(one == again);
+}
+
 /// Stage 8: the 7 skin's parts are noted while a window paints (one for each control and the
 /// caption's X), laid again only above size 1, and noting them does not change the 1x picture.
 #[test]

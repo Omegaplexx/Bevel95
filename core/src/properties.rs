@@ -2923,8 +2923,11 @@ impl kit::Form for PropertiesWindow {
                 crate::aero_controls::dressed(glass.vista, || crate::luna_controls::with_hot(hot, || paint(&mut classic, theme, fonts, &self.props, &self.layout)))
             });
             let mut kept = self.frame.borrow_mut();
+            // (not while the letters are noted to be drawn at the final size, `kit_letters`: a kept frame
+            // holds no title then, and its title must be noted at each painting)
+            let noting = crate::kit_letters::noting();
             match kept.as_ref() {
-                Some((g, kx, framed)) if g == glass && *kx == x && (framed.width, framed.height) == (fb.width, fb.height) => fb.blit(framed, 0, 0),
+                Some((g, kx, framed)) if !noting && g == glass && *kx == x && (framed.width, framed.height) == (fb.width, fb.height) => fb.blit(framed, 0, 0),
                 _ => {
                     if glass.vista {
                         // Under Vista no icon (Windows 7's sheet icon is not Vista's; Bevel95's
@@ -2936,7 +2939,7 @@ impl kit::Form for PropertiesWindow {
                     }
                     // While the X fades the frame is painted again at each frame (-1 matches no X).
                     let settled = if crate::aero_motion::is_fading("caption close") { -1 } else { x };
-                    *kept = Some((glass.clone(), settled, fb.clone()));
+                    *kept = (!noting).then(|| (glass.clone(), settled, fb.clone()));
                 }
             }
         };
