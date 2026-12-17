@@ -4027,13 +4027,27 @@ fn seven_date_time_window(basic: bool) -> bevel_core::seven::date_time::SevenDat
     SevenDateTime::new(now, "(UTC-08:00) Pacific Time (US & Canada)".into(), dst_note(now, begins, ends, 60), glass)
 }
 
+/// A window in Windows 7's or Vista's frame (`glass`, the frame's glass) as the kit's host draws it at
+/// `scale`: the letters at the final size (`kit_letters`, since 2026-12-16) and above size 1 its round
+/// corners from the frame's master with their own see-through edge (`kit_corners`, since 2026-12-17),
+/// shown here over the glass colour, standing for what is behind the window.
+fn host_picture(glass: Option<bevel_core::aero_controls::Glass>, size: (i32, i32), scale: Scale, paint: impl FnOnce(&mut Framebuffer)) -> Framebuffer {
+    match glass {
+        Some(g) if scale.quarters() > 4 => {
+            let (big, shares) = bevel_core::kit_corners::sharp(size, scale, true, &g, paint);
+            bevel_core::kit_corners::over(&big, &shares, g.glass.get(0, 0))
+        }
+        _ => bevel_core::kit_letters::sharp(size, scale, true, paint),
+    }
+}
+
 /// A 7 window drawn as the kit's host draws it at Bevel95's size `quarters` (the upscaled way above 1).
 fn seven_form_scene<F: bevel_core::kit::Form>(mut w: F, quarters: i32) -> Framebuffer {
     let f = Fonts { regular: bevel_core::text::tahoma_cleartype(false), bold: bevel_core::text::tahoma_cleartype(true) };
     w.layout(&f);
     bevel_core::aero_controls::set_upscaled(true);
-    // (the letters at the final size, as the host draws them since 2026-12-16: `kit_letters`)
-    bevel_core::kit_letters::sharp(w.size(), Scale::from_quarters(quarters), true, |one| w.paint(one, &bevel_core::theme::WIN7_DIALOGS, &f))
+    let glass = w.frame_glass().cloned();
+    host_picture(glass, w.size(), Scale::from_quarters(quarters), |one| w.paint(one, &bevel_core::theme::WIN7_DIALOGS, &f))
 }
 
 /// One of Bevel95's classic kit windows (`which`) in Windows 7's frame and dialog look
@@ -4057,7 +4071,8 @@ fn framed_scene(which: &str, quarters: i32, basic: bool, vista: bool) -> Framebu
         bevel_core::aero_controls::set_vista_upscaled(true);
         // (the host dresses a window of Vista's theme: `kit/paint.rs`)
         let vista = bevel_core::theme::is_vista_dress(theme);
-        bevel_core::kit_letters::sharp(w.size(), Scale::from_quarters(quarters), true, |one| bevel_core::aero_controls::dressed(vista, || w.paint(one, theme, f)))
+        let glass = w.frame_glass().cloned();
+        host_picture(glass, w.size(), Scale::from_quarters(quarters), |one| bevel_core::aero_controls::dressed(vista, || w.paint(one, theme, f)))
     }
     match which {
         "run" => drawn(SevenFramed::new(bevel_core::dialog::DialogWindow::new(Dialog::new_seven_run(), vec!["notepad".into()]), glass()), quarters, &f, theme),
@@ -4129,7 +4144,8 @@ fn shut_down_scene(quarters: i32, basic: bool, vista: bool, open: bool, hibernat
     bevel_core::aero_controls::set_upscaled(true);
     bevel_core::aero_controls::set_vista_upscaled(true);
     let theme = if vista { &bevel_core::theme::VISTA_DIALOGS } else { &bevel_core::theme::WIN7_DIALOGS };
-    bevel_core::kit_letters::sharp(w.size(), scale, true, |one| w.paint(one, theme, &f))
+    let glass = w.frame_glass().cloned();
+    host_picture(glass, w.size(), scale, |one| w.paint(one, theme, &f))
 }
 
 /// Page `page` of `sheet` in Windows 7's dialog look (`WIN7_DIALOGS`, Aero or Basic's frame over one
@@ -4159,7 +4175,8 @@ fn sheet_scene(quarters: i32, sheet: properties::Sheet, page: usize, basic: bool
     bevel_core::aero_controls::set_upscaled(true);
     bevel_core::aero_controls::set_vista_upscaled(true);
     let theme = if vista { &bevel_core::theme::VISTA_DIALOGS } else { &bevel_core::theme::WIN7_DIALOGS };
-    bevel_core::kit_letters::sharp((width, height), scale, true, |one| bevel_core::luna_controls::with_hot(hot, || w.paint(one, theme, &f)))
+    let glass = w.frame_glass().cloned();
+    host_picture(glass, (width, height), scale, |one| bevel_core::luna_controls::with_hot(hot, || w.paint(one, theme, &f)))
 }
 
 /// The pixels of a window drawn from its masters at `scale` that differ from its 1x picture

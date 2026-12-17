@@ -2977,6 +2977,9 @@ impl kit::Form for PropertiesWindow {
             None => Vec::new(),
         }
     }
+    fn frame_glass(&self) -> Option<&crate::aero_controls::Glass> {
+        self.seven.as_ref()
+    }
     /// The second press of a double-click on a folder's picture or name in the list of
     /// programs: its rows show or are put away, as in Windows' trees. Anywhere else it is one
     /// more press.

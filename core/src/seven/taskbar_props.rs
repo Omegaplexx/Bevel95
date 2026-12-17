@@ -227,6 +227,9 @@ impl Form for SevenTaskbarWindow {
     fn cut_rows(&self) -> Vec<(i32, i32, i32)> {
         aero_controls::corner_cuts(&self.glass, SIZE.0, SIZE.1)
     }
+    fn frame_glass(&self) -> Option<&aero_controls::Glass> {
+        Some(&self.glass)
+    }
     fn rect(&self, part: Part) -> Option<Rect> {
         Some(match part {
             Part::Tab => Self::tab_rect(),

@@ -259,6 +259,9 @@ impl Form for ShutDownWindow {
     fn cut_rows(&self) -> Vec<(i32, i32, i32)> {
         aero_controls::corner_cuts(&self.glass, self.l.size.0, self.l.size.1)
     }
+    fn frame_glass(&self) -> Option<&aero_controls::Glass> {
+        Some(&self.glass)
+    }
     fn rect(&self, part: Part) -> Option<Rect> {
         match part {
             Part::List => Some(self.l.list),

@@ -137,6 +137,9 @@ impl<F: Form> Form for SevenFramed<F> {
             None => self.inner.cut_rows(),
         }
     }
+    fn frame_glass(&self) -> Option<&Glass> {
+        self.seven.as_ref().or_else(|| self.inner.frame_glass())
+    }
     fn drop_rect(&self) -> Option<Rect> {
         let (dx, dy) = self.shift();
         self.inner.drop_rect().map(|r| Rect::new(r.x + dx, r.y + dy, r.w, r.h))

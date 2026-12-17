@@ -862,6 +862,134 @@ pub fn corner_cuts(glass: &Glass, w: i32, h: i32) -> Vec<(i32, i32, i32)> {
         .collect()
 }
 
+/// A window's round corners above size 1 from its frame's master at `scale` (`kit_corners`; the
+/// person's enlarged corner of 2026-12-17: "a staircase"), a window `w` x `h` (1x) whose top-left is
+/// at `origin` (1x) in the picture: each pixel (x, y) in the picture's final pixels, what lies there
+/// under the parts laid again from their masters, over black (0xFF alpha byte), and the pixel's share
+/// (0 see-through, 255 opaque). Basic's and Vista Basic's: the caption master's top rows across the
+/// window, black under them (the caption itself is laid there again from its master as a part, the
+/// same slices from the same store: `luna_masters::lay_seven`), each pixel's share the master's own
+/// alpha there. Aero's: DWM's frame from its master round each corner (`seven4::frame::corners`), its
+/// colour under the caption's X, paler when the window is not in front, as at 1x; its glass brought to
+/// the rest of the frame's (still its 1x picture enlarged) and the title's glow laid over the top-left
+/// corner as the window's own 1x painting (`window`, the form's 1x picture) shows it.
+pub fn sharp_corners(glass: &Glass, w: i32, h: i32, scale: crate::scale::Scale, origin: (i32, i32), window: Option<&Framebuffer>) -> Vec<(i32, i32, u32, u8)> {
+    if scale.quarters() <= 4 {
+        return Vec::new();
+    }
+    if glass.basic {
+        let (ml, mr, mt, mb) = BASIC_CAPTION.margins;
+        let xs = crate::seven4::snapped_edges(scale, origin.0, w, ml, mr);
+        let ys = crate::seven4::snapped_edges(scale, origin.1, glass.top(), mt, mb);
+        let pm = crate::luna_masters::seven_master(H_BASIC_CAPTION, i32::from(!glass.active), xs, ys);
+        // Between whole sizes the window's last screen column can lie past the caption's last edge
+        // (`Scale::len` against `Scale::at`; no part is laid there, below the corner it is the 1x
+        // frame's last column enlarged): beside an opaque last column of the caption it is that
+        // column again, beside its soft edge see-through (copied, the edge's steps would double).
+        let end = scale.len(origin.0 + w).max(xs[3]);
+        return (ys[0]..ys[1])
+            .flat_map(|y| (xs[0]..end).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                if x < xs[3] {
+                    (x, y, 0xFF00_0000, (pm.get(x - xs[0], y - ys[0]) >> 24) as u8)
+                } else {
+                    let p = pm.get(xs[3] - 1 - xs[0], y - ys[0]);
+                    if p >> 24 == 255 { (x, y, p, 255) } else { (x, y, 0xFF00_0000, 0) }
+                }
+            })
+            .collect();
+    }
+    let behind = crate::seven4::frame::Behind { glass: &glass.glass, at: glass.at, screen: glass.screen };
+    let (dx, dy) = (scale.at(origin.0), scale.at(origin.1));
+    let mut out: Vec<(i32, i32, u32, u8, u8)> = crate::seven4::frame::corners_with_glass(w, h, scale, behind)
+        .into_iter()
+        .map(|(x, y, c, cover, glass_share)| {
+            let c = if glass.active || cover == 0 {
+                c
+            } else {
+                // (paler as a straight colour, then over black again)
+                let a = u32::from(cover);
+                let straight = [16, 8, 0].iter().fold(0xFF00_0000, |acc, &s| acc | ((((c >> s) & 255) * 255 + a / 2) / a).min(255) << s);
+                let p = paler(straight);
+                [16, 8, 0].iter().fold(0xFF00_0000, |acc, &s| acc | ((((p >> s) & 255) * a + 127) / 255) << s)
+            };
+            (x, y, c, cover, glass_share)
+        })
+        .collect();
+    // The rest of Aero's frame above size 1 is still its 1x picture enlarged, whose glass the master's
+    // field gives a few units darker (measured at 2: 6986AB against 6C89AF): each corner's glass is
+    // brought to the 1x frame's at its own glass pixel four in from the corner, in the share the glass
+    // has in each pixel (none on the dark lines), so no edge shows where the corner meets the rest (the
+    // 1x frame alone, as `frame_with` paints it, without the title's glow or the X's).
+    let one = one_x_frame(glass, w, h);
+    let (ww, wh) = (scale.len(w), scale.len(h));
+    for (left, top) in [(true, true), (false, true), (true, false), (false, false)] {
+        let (u1, v1) = (if left { 4 } else { w - 5 }, if top { 4 } else { h - 5 });
+        let (u, v) = (scale.at(u1), scale.at(v1));
+        let Some((field, share)) = out.iter().find(|p| (p.0, p.1) == (u, v)).map(|p| (p.2, p.4)) else { continue };
+        if share < 128 {
+            continue;
+        }
+        let want = one.get(u1, v1);
+        let offset = [16, 8, 0].map(|s| (((want >> s) & 255) as i32 - ((field >> s) & 255) as i32) * 255 / i32::from(share));
+        for p in out.iter_mut().filter(|p| (p.0 < ww / 2) == left && (p.1 < wh / 2) == top && p.3 > 0) {
+            let a = i32::from(p.3);
+            let g = i32::from(p.4).min(a);
+            p.2 = [16, 8, 0].iter().zip(offset).fold(0xFF00_0000, |acc, (&s, d)| acc | ((((p.2 >> s) & 255) as i32 + (d * g + 127 * d.signum()) / 255).clamp(0, a) as u32) << s);
+        }
+    }
+    // The title's white glow (`glow`) reaches into the top-left corner of a window whose title starts
+    // near it: read off the window's 1x picture (`window`, the form's own painting) as each 1x pixel's
+    // share of white over the frame alone, spread smoothly to the final pixels and laid over the corner
+    // as at 1x. (The X's glow, at the top-right, is a part laid again over the corner: not here.)
+    if let Some(window) = window.filter(|p| (p.width, p.height) == (w, h)) {
+        let white_share = |u1: i32, v1: i32| -> f32 {
+            let (seen, under) = (window.get(u1, v1), one.get(u1, v1));
+            [16, 8, 0]
+                .iter()
+                .filter_map(|&s| {
+                    let (a, b) = (((seen >> s) & 255) as f32, ((under >> s) & 255) as f32);
+                    (255.0 - b >= 16.0).then(|| ((a - b) / (255.0 - b)).clamp(0.0, 1.0))
+                })
+                .fold(0.0, f32::max)
+        };
+        let k = f64::from(scale.quarters()) / 4.0;
+        for p in out.iter_mut().filter(|p| p.0 < ww / 2 && p.1 < wh / 2 && p.3 > 0) {
+            let (fx, fy) = (((f64::from(p.0) + 0.5) / k - 0.5).clamp(0.0, 7.0), ((f64::from(p.1) + 0.5) / k - 0.5).clamp(0.0, 7.0));
+            let (u0, v0) = (fx.floor() as i32, fy.floor() as i32);
+            let (tx, ty) = ((fx - fx.floor()) as f32, (fy - fy.floor()) as f32);
+            let top = white_share(u0, v0) * (1.0 - tx) + white_share(u0 + 1, v0) * tx;
+            let bottom = white_share(u0, v0 + 1) * (1.0 - tx) + white_share(u0 + 1, v0 + 1) * tx;
+            let alpha = top * (1.0 - ty) + bottom * ty;
+            if alpha > 0.0 {
+                let a = f32::from(p.3);
+                p.2 = [16, 8, 0].iter().fold(0xFF00_0000, |acc, &s| {
+                    let c = ((p.2 >> s) & 255) as f32;
+                    acc | ((c + (a - c) * alpha + 0.5) as u32).min(p.3 as u32) << s
+                });
+            }
+        }
+    }
+    out.into_iter().map(|(x, y, c, cover, _)| (x + dx, y + dy, c, cover)).collect()
+}
+
+/// Windows 7's Aero frame alone at 1x round a window `w` x `h` (as `frame_with` paints it, without the
+/// title, its glow or the X), paler when the window is not in front.
+fn one_x_frame(glass: &Glass, w: i32, h: i32) -> Framebuffer {
+    let [l, t, r, b] = crate::seven::flyout::SHADOW;
+    let mut canvas = Framebuffer::new(w + l + r, h + t + b, 0xFF00_0000);
+    canvas.blit(&glass.glass, l, t);
+    crate::seven::flyout::paint_around(&mut canvas, crate::seven::Dpi::P100, l, t, w, h, client(w, h), &glass.glass, glass.at, glass.screen);
+    let mut out = Framebuffer::new(w, h, 0xFF00_0000);
+    for y in 0..h {
+        for x in 0..w {
+            let p = canvas.get(x + l, y + t);
+            out.set(x, y, if glass.active { p } else { paler(p) });
+        }
+    }
+    out
+}
+
 /// Windows 7 Basic's frame (uxtheme's Window parts, opaque) round the client in `fb`: the caption,
 /// the frame's sides and bottom, the title in black, the "?" and the X with their state.
 fn basic_frame(fb: &mut Framebuffer, glass: &Glass, title: &str, title_x: i32, close: Option<(Rect, bool)>) {

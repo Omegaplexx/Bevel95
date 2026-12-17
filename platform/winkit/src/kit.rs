@@ -922,8 +922,7 @@ pub fn update<H: Hosted>(f: impl FnOnce(&mut H)) {
         host.hwnd
     }) {
         reshape::<H>(hwnd);
-        // SAFETY: our own window.
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        invalidate(hwnd, None);
         caret_follow::<H>(hwnd);
     }
 }
@@ -948,8 +947,7 @@ pub fn update_parts<H: Hosted>(f: impl FnOnce(&mut H) -> Option<Vec<bevel_core::
         Some(later) => carry_out::<H>(hwnd, later),
         None => {
             reshape::<H>(hwnd);
-            // SAFETY: our own window.
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            invalidate(hwnd, None);
         }
     }
     caret_follow::<H>(hwnd);
@@ -982,6 +980,204 @@ fn reshape<H: Hosted>(hwnd: HWND) {
     shape::<H>(hwnd);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Layered windows (2026-12-17, the person's enlarged corner under Vista and 7 Basic at 2: "a
+// staircase"). A window in Windows 7's or Vista's frame drawn from the masters above size 1 is shown
+// as a layered window, its whole picture given with `UpdateLayeredWindow`, each pixel with its own
+// share (premultiplied): its round corners are the frame master's own, the soft edge blended with
+// what is behind the window (`bevel_core::kit_corners`). It has no region. Windows sends such a window
+// no WM_PAINT, so every repaint the kit asks for (`invalidate`) posts it a word to present its picture
+// again (once until it is presented); the pointer passes through a wholly see-through pixel to the
+// window under it, every other pixel is the window's. Size 1, `seven_drawn` / `vista_drawn = exact`,
+// the classic looks and XP: as before (WM_PAINT, a region where one is needed).
+
+thread_local! {
+    /// The kit windows of this thread shown as layered windows: (window, kept unseen for the opening
+    /// animation, a presentation asked for and not yet made).
+    static LAYERED: RefCell<Vec<(usize, bool, bool)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The word a layered kit window is posted to present its picture again (registered by name).
+fn present_message() -> u32 {
+    static MESSAGE: AtomicU32 = AtomicU32::new(0);
+    let known = MESSAGE.load(Ordering::Relaxed);
+    if known != 0 {
+        return known;
+    }
+    let name = wide("Bevel95.Kit.Present");
+    // SAFETY: a valid null-terminated string.
+    let message = unsafe { RegisterWindowMessageW(name.as_ptr()) };
+    MESSAGE.store(message, Ordering::Relaxed);
+    message
+}
+
+/// Whether `hwnd` is shown as a layered window by the kit.
+fn is_layered(hwnd: HWND) -> bool {
+    LAYERED.with(|l| l.borrow().iter().any(|e| e.0 == hwnd as usize))
+}
+
+/// Has the window painted again: a layered one is posted a word to present its picture (once until
+/// it has), any other is invalidated (`r`, or the whole window) for a WM_PAINT.
+fn invalidate(hwnd: HWND, r: Option<&RECT>) {
+    let post = LAYERED.with(|l| {
+        let mut l = l.borrow_mut();
+        let entry = l.iter_mut().find(|e| e.0 == hwnd as usize)?;
+        Some(!std::mem::replace(&mut entry.2, true))
+    });
+    match post {
+        Some(true) => {
+            // SAFETY: our own window; a word without pointers.
+            if unsafe { PostMessageW(hwnd, present_message(), 0, 0) } == 0 {
+                log_win32("PostMessageW (present a layered window)");
+                LAYERED.with(|l| l.borrow_mut().iter_mut().filter(|e| e.0 == hwnd as usize).for_each(|e| e.2 = false));
+            }
+        }
+        Some(false) => {}
+        // SAFETY: our own window; the rectangle lives through the call.
+        None => unsafe {
+            InvalidateRect(hwnd, r.map_or(null(), |r| r as *const RECT), 0);
+        },
+    }
+}
+
+/// Whether the window of kind `H` is to be shown as a layered window now: in Windows 7's or Vista's
+/// frame (`Form::frame_glass`), above size 1, drawn from the masters (`seven_drawn` / `vista_drawn`
+/// upscaled), not under XP's frame.
+fn wants_layered<H: Hosted>(host: &Host<H>) -> bool {
+    let vista = bevel_core::theme::is_vista_dress(host.look.theme);
+    let upscaled = if vista { bevel_core::aero_controls::vista_upscaled() } else { bevel_core::aero_controls::upscaled() };
+    host.look.theme.colors.aero && host.look.scale.quarters() > 4 && upscaled && !host.luna && host.hosted.form().frame_glass().is_some()
+}
+
+/// Makes `hwnd` a layered window shown by the kit (`on`) or an ordinary one again; true when it is
+/// layered now.
+fn set_layered(hwnd: HWND, on: bool) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_LAYERED};
+    let was = is_layered(hwnd);
+    if was == on {
+        return on;
+    }
+    LAYERED.with(|l| {
+        let mut l = l.borrow_mut();
+        l.retain(|e| e.0 != hwnd as usize);
+        if on {
+            l.push((hwnd as usize, false, false));
+        }
+    });
+    // SAFETY: our own window; only its layered bit changes.
+    unsafe {
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let ex = if on { ex | WS_EX_LAYERED as isize } else { ex & !(WS_EX_LAYERED as isize) };
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+    }
+    on
+}
+
+/// Forgets a destroyed window.
+fn forget_layered(hwnd: HWND) {
+    LAYERED.with(|l| l.borrow_mut().retain(|e| e.0 != hwnd as usize));
+}
+
+/// Presents the layered window of kind `H` (`hwnd`) with its whole picture now.
+fn present<H: Hosted>(hwnd: HWND) {
+    let unseen = LAYERED.with(|l| {
+        let mut l = l.borrow_mut();
+        l.iter_mut().find(|e| e.0 == hwnd as usize).map(|e| {
+            e.2 = false;
+            e.1
+        })
+    });
+    let Some(unseen) = unseen else { return };
+    let Some(Some((mut pixels, w, h))) = lift::<H, _>(|host| host.paint_layered()) else { return };
+    update_layered(hwnd, &pixels, w, h, if unseen { 0 } else { 255 });
+    if H::holds_secret() {
+        pixels.fill(0);
+        std::hint::black_box(&pixels);
+    }
+}
+
+/// Gives the layered window `hwnd` its picture (`pixels`, premultiplied, `w` x `h`: its size), where
+/// it is, seen at `alpha` of 255. False, logged, if Windows refused.
+fn update_layered(hwnd: HWND, pixels: &[u32], w: i32, h: i32, alpha: u8) -> bool {
+    use windows_sys::Win32::Foundation::SIZE;
+    use windows_sys::Win32::Graphics::Gdi::{
+        AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
+        GetDC, ReleaseDC, SelectObject,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
+    if w <= 0 || h <= 0 || pixels.len() != (w * h) as usize {
+        return false;
+    }
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h, // rows top to bottom
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // SAFETY: a DIB of w x h 32-bit pixels, written only within its size (the picture has exactly that
+    // many), selected into a memory DC for the one call and freed after it; the screen DC released.
+    // No place is given: the window stays where it is and takes the picture's size.
+    unsafe {
+        let screen = GetDC(null_mut());
+        let dc = CreateCompatibleDC(screen);
+        let mut bits: *mut core::ffi::c_void = null_mut();
+        let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        if bitmap.is_null() || bits.is_null() {
+            log_win32("CreateDIBSection (a layered kit window)");
+            if !bitmap.is_null() {
+                DeleteObject(bitmap);
+            }
+            DeleteDC(dc);
+            ReleaseDC(null_mut(), screen);
+            return false;
+        }
+        let dib = std::slice::from_raw_parts_mut(bits.cast::<u32>(), pixels.len());
+        dib.copy_from_slice(pixels);
+        let old = SelectObject(dc, bitmap);
+        let size = SIZE { cx: w, cy: h };
+        let src = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: alpha, AlphaFormat: AC_SRC_ALPHA as u8 };
+        let ok = UpdateLayeredWindow(hwnd, screen, null(), &size, dc, &src, 0, &blend, ULW_ALPHA) != 0;
+        if !ok {
+            log_win32("UpdateLayeredWindow (a layered kit window)");
+        }
+        // (a window that showed a secret: its pixels wiped in the DIB too)
+        dib.fill(0);
+        SelectObject(dc, old);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(null_mut(), screen);
+        ok
+    }
+}
+
+/// For Windows 7's opening animation (`window_anim` of the bar): keeps the window `hwnd`, shown as a
+/// layered window by the kit, unseen (`unseen`) while a picture of it grows in over it, or shows it
+/// again. False for any other window (the caller makes it see-through its own way).
+pub fn hold_unseen(hwnd: HWND, unseen: bool) -> bool {
+    use windows_sys::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
+    let found = LAYERED.with(|l| l.borrow_mut().iter_mut().find(|e| e.0 == hwnd as usize).map(|e| e.1 = unseen).is_some());
+    if !found {
+        return false;
+    }
+    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: if unseen { 0 } else { 255 }, AlphaFormat: AC_SRC_ALPHA as u8 };
+    // SAFETY: our own window; only how much of it is seen changes (no DC, place or size given).
+    if unsafe { UpdateLayeredWindow(hwnd, null_mut(), null(), null(), null_mut(), null(), 0, &blend, ULW_ALPHA) } == 0 {
+        log_win32("UpdateLayeredWindow (a layered kit window seen or not)");
+    }
+    if !unseen {
+        invalidate(hwnd, None);
+    }
+    true
+}
+
 /// Shapes the window by a region: to the form and its open list while a list reaches past the
 /// form, and under XP's frame (XP folder windows) to the frame's cut top corners (`luna::CORNER`) unless
 /// maximized; none otherwise.
@@ -990,6 +1186,16 @@ fn hosted_cuts<H: Hosted>() -> Vec<(i32, i32, i32)> {
 }
 
 fn shape<H: Hosted>(hwnd: HWND) {
+    // Windows 7's and Vista's frame above size 1 drawn from the masters: a layered window, no region.
+    let layered = lift::<H, _>(|host| wants_layered(host)).unwrap_or(false);
+    if set_layered(hwnd, layered) {
+        // SAFETY: our own window; no region (Windows frees any it held).
+        if unsafe { SetWindowRgn(hwnd, null_mut(), 0) } == 0 {
+            log_win32("SetWindowRgn (no region for a layered window)");
+        }
+        present::<H>(hwnd);
+        return;
+    }
     let cuts = hosted_cuts::<H>();
     let Some((s, (ox, oy), (w, h), dy, drop, past)) = lift::<H, _>(|host| {
         let (w, h) = host.hosted.form().size();
@@ -1071,6 +1277,16 @@ fn shape<H: Hosted>(hwnd: HWND) {
 /// windows under XP's frame.
 pub fn picture<H: Hosted>() -> Option<bevel_core::fb::Framebuffer> {
     lift::<H, _>(|host| {
+        if is_layered(host.hwnd) {
+            // As it is presented (round corners from the frame's master), its colours straight.
+            let (pixels, w, h) = host.paint_layered()?;
+            let straight = |p: u32| {
+                let a = p >> 24;
+                let up = |s: u32| (((p >> s) & 255) * 255 + a / 2).checked_div(a).map_or(0, |c| c.min(255) << s);
+                a << 24 | up(16) | up(8) | up(0)
+            };
+            return Some(bevel_core::fb::Framebuffer { width: w, height: h, pixels: pixels.into_iter().map(straight).collect() });
+        }
         let form = host.hosted.form();
         let (w, h) = form.size();
         let mut fb = bevel_core::fb::Framebuffer::new(w, h, 0xFF00_0000);
@@ -1082,15 +1298,16 @@ pub fn picture<H: Hosted>() -> Option<bevel_core::fb::Framebuffer> {
             }
         }
         if host.look.scale.whole_number() == Some(1) {
-            fb
+            Some(fb)
         } else {
             let big = host.look.scale.enlarge(&fb);
             if H::holds_secret() {
                 scrub(&mut fb);
             }
-            big
+            Some(big)
         }
     })
+    .flatten()
 }
 
 /// The open window of kind `H`.
@@ -1471,8 +1688,8 @@ fn move_window(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) {
             return;
         }
         SetWindowPos(hwnd, null_mut(), x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
-        InvalidateRect(hwnd, null(), 0);
     }
+    invalidate(hwnd, None);
 }
 
 /// The message that tells a program's windows that the bar's look or size changed.
@@ -1617,8 +1834,7 @@ fn caret_follow<H: Hosted>(hwnd: HWND) {
             !was
         });
         if turned_on == Some(true) {
-            // SAFETY: our own window.
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            invalidate(hwnd, None);
         }
         restart_caret(hwnd);
     } else if !need && running {
@@ -1737,14 +1953,8 @@ fn mouse_taken(new_holder: LPARAM, own_release: bool) -> bool {
 fn carry_out<H: Hosted>(hwnd: HWND, later: Todo<H>) {
     for item in later {
         match item {
-            Later::Repaint => {
-                // SAFETY: our own window.
-                unsafe { InvalidateRect(hwnd, null(), 0) };
-            }
-            Later::RepaintPart(r) => {
-                // SAFETY: our own window and a rectangle that lives through the call.
-                unsafe { InvalidateRect(hwnd, &r, 0) };
-            }
+            Later::Repaint => invalidate(hwnd, None),
+            Later::RepaintPart(r) => invalidate(hwnd, Some(&r)),
             Later::Reshape => reshape::<H>(hwnd),
             Later::Shape => shape::<H>(hwnd),
             Later::RestartCaret => {
@@ -1888,6 +2098,21 @@ pub fn register<H: Hosted>() {
 fn message<H: Hosted>(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     // This window is the one of its kind every call by kind acts on while it handles this.
     let _scope = Scope::enter(TypeId::of::<H>(), hwnd);
+    if msg >= 0xC000 && msg == present_message() {
+        present::<H>(hwnd);
+        return Some(0);
+    }
+    if msg == WM_PAINT && is_layered(hwnd) {
+        // (a layered window draws nothing here: its picture is presented whole)
+        let mut ps = PAINTSTRUCT::default();
+        // SAFETY: paired BeginPaint/EndPaint on our own window.
+        unsafe {
+            BeginPaint(hwnd, &mut ps);
+            EndPaint(hwnd, &ps);
+        }
+        invalidate(hwnd, None);
+        return Some(0);
+    }
     if msg == WM_PAINT {
         let _kit_paint = perf::timer(Metric::KitPaint);
         let mut ps = PAINTSTRUCT::default();
@@ -2012,6 +2237,9 @@ pub unsafe extern "system" fn kit_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpa
     // above it (`on_top`; brief 102). Handled on as before.
     if msg == windows_sys::Win32::UI::WindowsAndMessaging::WM_WINDOWPOSCHANGED {
         crate::on_top::pos_changed(lparam);
+    }
+    if msg == windows_sys::Win32::UI::WindowsAndMessaging::WM_NCDESTROY {
+        forget_layered(hwnd);
     }
     let kind = WINDOWS.with(|w| w.borrow().iter().find(|s| s.hwnd == hwnd).map(|s| s.kind));
     // A window of this thread hears of an activation (`activation_seen`).

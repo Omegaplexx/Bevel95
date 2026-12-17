@@ -55,6 +55,9 @@ impl Drop for Noted {
     }
 }
 
+/// What takes a layered window's whole picture and each pixel's share (`Host::paint_layered`).
+type Present<'a> = dyn FnMut(&Framebuffer, &[u8]) + 'a;
+
 fn whole(fb: &Framebuffer) -> Rect {
     Rect::new(0, 0, fb.width, fb.height)
 }
@@ -101,12 +104,32 @@ impl<H: Hosted> Host<H> {
         let mut paint = Some(perf::timer(Metric::Paint));
         if !self.uses_parts.get() || !self.paint_parts(&mut buffers, exact, &mut paint, &mut show) {
             self.parts.get_mut().clear();
-            self.paint_full(&mut buffers, paint, clip, &mut show);
+            self.paint_full(&mut buffers, paint, clip, &mut show, None);
         }
         if !buffers.secret {
             self.buffers = buffers;
         }
         // Otherwise Drop wipes every picture, including the list and expanded window.
+    }
+
+    /// The whole picture of a window shown as a layered window (`Host::layered`: Windows 7's and
+    /// Vista's frame above size 1 drawn from the masters, `kit_corners`), premultiplied as
+    /// `UpdateLayeredWindow` takes it, with its size: its round corners the frame master's own, each
+    /// pixel's share in its alpha (see-through round the corners and wherever the window is wider for
+    /// an open list). None when nothing was drawn.
+    pub(super) fn paint_layered(&mut self) -> Option<(Vec<u32>, i32, i32)> {
+        let mut buffers = std::mem::take(&mut self.buffers);
+        buffers.secret = H::holds_secret();
+        self.parts.get_mut().clear();
+        let paint = Some(perf::timer(Metric::Paint));
+        let everything = RECT { left: 0, top: 0, right: i32::MAX, bottom: i32::MAX };
+        let mut out = None;
+        let mut present = |big: &Framebuffer, shares: &[u8]| out = Some((bevel_core::fb::premultiplied(big, shares), big.width, big.height));
+        self.paint_full(&mut buffers, paint, everything, &mut |_, _, _, _| {}, Some(&mut present));
+        if !buffers.secret {
+            self.buffers = buffers;
+        }
+        out
     }
 
     fn paint_parts(
@@ -146,6 +169,7 @@ impl<H: Hosted> Host<H> {
         paint: Option<perf::Timer>,
         clip: RECT,
         show: &mut impl FnMut(&Framebuffer, Rect, i32, i32),
+        layered: Option<&mut Present<'_>>,
     ) {
         buffers.valid = false;
         let form = self.hosted.form();
@@ -212,6 +236,13 @@ impl<H: Hosted> Host<H> {
             *self.luna_rec.borrow_mut() = rec;
         }
 
+        // Shown as a layered window: the round corners from the frame's master (`kit_corners`), worked
+        // out from the form's own 1x picture before the window is widened for an open list.
+        let corners = match (&layered, form.frame_glass()) {
+            (Some(_), Some(g)) if seven => bevel_core::kit_corners::of(g, w, h, s, self.origin, fb),
+            _ => Vec::new(),
+        };
+
         // An open list may extend past the form. When it fits, draw it directly
         // on the logical picture. Otherwise the larger window has its own stride.
         let fb = if self.extent != (fb.width, fb.height) || (ox, oy) != (0, 0) {
@@ -249,17 +280,19 @@ impl<H: Hosted> Host<H> {
         let clip = Rect::new(x, y, right - x, bottom - y);
         let clipped = clip.w > 0 && clip.h > 0 && clip != Rect::new(0, 0, width, height);
         let big = &mut buffers.scaled;
-        if !overlay && clipped {
+        if layered.is_none() && !overlay && clipped {
             present_part(s, fb, big, clip, show);
             return;
         }
-        if s.whole_number() == Some(1) {
+        if layered.is_none() && s.whole_number() == Some(1) {
             show(fb, whole(fb), 0, 0);
             return;
         }
         s.enlarge_into(fb, big);
+        // (the corners laid first: the parts laid again over them are laid over the master's corner)
+        let known = (!corners.is_empty()).then(|| bevel_core::kit_corners::lay(big, &corners));
         if masters && !ops.is_empty() {
-            luna::lay_masters_of(big, fb, ops, s, secret);
+            luna::lay_masters_over(big, fb, ops, s, secret, known.as_ref());
         }
         if !letters.is_empty() {
             bevel_core::kit_letters::lay(big, &letters, s);
@@ -269,6 +302,25 @@ impl<H: Hosted> Host<H> {
         }
         if !frame_icons.is_empty() {
             luna::lay_icons(big, &frame_icons, factor, (ox, oy));
+        }
+        if let Some(present) = layered {
+            // Opaque over the form and an open list reaching past it (to the picture's last screen
+            // pixel where they reach the window's edge), see-through elsewhere, the corners' own shares.
+            let (total_w, total_h) = (fb.width, fb.height);
+            let reach = |r: Rect| {
+                let (x0, y0) = (s.at(r.x), s.at(r.y));
+                let x1 = if r.right() >= total_w { big.width } else { s.at(r.right()) };
+                let y1 = if r.bottom() >= total_h { big.height } else { s.at(r.bottom()) };
+                Rect::new(x0, y0, x1 - x0, y1 - y0)
+            };
+            let (fx, fy) = self.origin;
+            let mut shown = vec![reach(Rect::new(fx, fy, w, h))];
+            if let Some(d) = form.drop_rect() {
+                shown.push(reach(Rect::new(d.x + fx, d.y + fy, d.w, d.h)));
+            }
+            let shares = bevel_core::kit_corners::shares(big.width, big.height, &shown, &corners);
+            present(big, &shares);
+            return;
         }
         let source = if clipped { clip } else { whole(big) };
         show(big, source, source.x, source.y);
