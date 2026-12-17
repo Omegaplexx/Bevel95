@@ -1142,7 +1142,7 @@ mod tests {
     }
 
     /// Every label the same kind of letters (the person's report of 2026-12-16, Vista's task buttons at
-    /// 2: one label with an em dash, cut with "...", looked softer than its neighbour "ChatGPT"): a label
+    /// 2: one label with an em dash, cut with "...", looked softer than the plain label beside it): a label
     /// with an em dash, with a character the stored sheet lacks, cut with "...", or ending in "...",
     /// draws its shared first word pixel for pixel as a plain label does, at 1.5, 2 and 3.
     #[test]
