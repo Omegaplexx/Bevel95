@@ -993,8 +993,8 @@ fn reshape<H: Hosted>(hwnd: HWND) {
 
 thread_local! {
     /// The kit windows of this thread shown as layered windows: (window, kept unseen for the opening
-    /// animation, a presentation asked for and not yet made).
-    static LAYERED: RefCell<Vec<(usize, bool, bool)>> = const { RefCell::new(Vec::new()) };
+    /// animation, a presentation asked for and not yet made, a picture presented at least once).
+    static LAYERED: RefCell<Vec<(usize, bool, bool, bool)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The word a layered kit window is posted to present its picture again (registered by name).
@@ -1061,7 +1061,7 @@ fn set_layered(hwnd: HWND, on: bool) -> bool {
         let mut l = l.borrow_mut();
         l.retain(|e| e.0 != hwnd as usize);
         if on {
-            l.push((hwnd as usize, false, false));
+            l.push((hwnd as usize, false, false, false));
         }
     });
     // SAFETY: our own window; only its layered bit changes.
@@ -1089,7 +1089,9 @@ fn present<H: Hosted>(hwnd: HWND) {
     });
     let Some(unseen) = unseen else { return };
     let Some(Some((mut pixels, w, h))) = lift::<H, _>(|host| host.paint_layered()) else { return };
-    update_layered(hwnd, &pixels, w, h, if unseen { 0 } else { 255 });
+    if update_layered(hwnd, &pixels, w, h, if unseen { 0 } else { 255 }) {
+        LAYERED.with(|l| l.borrow_mut().iter_mut().filter(|e| e.0 == hwnd as usize).for_each(|e| e.3 = true));
+    }
     if H::holds_secret() {
         pixels.fill(0);
         std::hint::black_box(&pixels);
@@ -1163,9 +1165,17 @@ fn update_layered(hwnd: HWND, pixels: &[u32], w: i32, h: i32, alpha: u8) -> bool
 pub fn hold_unseen(hwnd: HWND, unseen: bool) -> bool {
     use windows_sys::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
     use windows_sys::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
-    let found = LAYERED.with(|l| l.borrow_mut().iter_mut().find(|e| e.0 == hwnd as usize).map(|e| e.1 = unseen).is_some());
-    if !found {
-        return false;
+    let presented = LAYERED.with(|l| {
+        l.borrow_mut().iter_mut().find(|e| e.0 == hwnd as usize).map(|e| {
+            e.1 = unseen;
+            e.3
+        })
+    });
+    let Some(presented) = presented else { return false };
+    // (nothing presented yet: its first picture comes as it should be seen)
+    if !presented {
+        invalidate(hwnd, None);
+        return true;
     }
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: if unseen { 0 } else { 255 }, AlphaFormat: AC_SRC_ALPHA as u8 };
     // SAFETY: our own window; only how much of it is seen changes (no DC, place or size given).
@@ -1193,7 +1203,10 @@ fn shape<H: Hosted>(hwnd: HWND) {
         if unsafe { SetWindowRgn(hwnd, null_mut(), 0) } == 0 {
             log_win32("SetWindowRgn (no region for a layered window)");
         }
-        present::<H>(hwnd);
+        // Presented once this message is done (at the window's opening: after `Hosted::created`,
+        // which gives a sheet its frame's glass; painted before it, Aero's frame read a glass of one
+        // pixel: the live try of 2026-12-17).
+        invalidate(hwnd, None);
         return;
     }
     let cuts = hosted_cuts::<H>();
