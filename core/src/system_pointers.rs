@@ -343,10 +343,129 @@ pub fn original(set: Set, role: Role) -> Picture {
     }
 }
 
-/// The role's picture in `set` enlarged by `factor` (Windows 7's 48-pixel pictures are never used:
-/// 1.5 is not a whole factor; at every factor its 32-pixel one is enlarged).
+/// The 48-pixel picture's name (Windows 7's files hold 32 and 48 pixels, nothing larger).
+const fn pic48_name(role: Role, aero: bool) -> &'static str {
+    macro_rules! names {
+        ($($r:ident => $n:literal),* $(,)?) => {
+            match role { $(Role::$r => if aero { concat!("seven/pointer/", $n, "-48") } else { concat!("pointer/", $n, "-48") }),* }
+        };
+    }
+    names!(Arrow => "arrow", IBeam => "ibeam", Wait => "wait", Cross => "cross", Up => "up", SizeNwse => "size-nwse",
+        SizeNesw => "size-nesw", SizeWe => "size-we", SizeNs => "size-ns", SizeAll => "size-all", No => "no", Hand => "hand",
+        AppStarting => "app-starting", Help => "help")
+}
+
+/// Windows 7's 48-pixel pictures (its Aero files' second frame, its user32's 48-pixel I-beam and
+/// cross), looked up while the core is built; their hot spots are the second of each role's two.
+static SOURCES_48: [Source; 14] = {
+    let placeholder = Source::Rows { rows: art::rows("pointer/arrow", Look::Win95), hot: 0 };
+    let mut out = [placeholder; 14];
+    let mut r = 0;
+    while r < 14 {
+        let role = Role::ALL[r];
+        let aero = is_aero(role);
+        out[r] = if aero {
+            let steps: &'static [u32] = match role {
+                Role::Wait => art::colors("seven/pointer/wait/steps", Look::Win7),
+                Role::AppStarting => art::colors("seven/pointer/app-starting/steps", Look::Win7),
+                _ => &[],
+            };
+            Source::Rgba { pic: art::pic(pic48_name(role, true), Look::Win7), hot: art::colors(hot_name(role, true), Look::Win7)[1], steps }
+        } else {
+            Source::Rows { rows: art::rows(pic48_name(role, false), Look::Win7), hot: art::colors(hot_name(role, false), Look::Win7)[1] }
+        };
+        r += 1;
+    }
+    out
+};
+
+/// A source's picture (`original`'s reading).
+fn read(source: Source) -> Picture {
+    match source {
+        Source::Rows { rows, hot } => {
+            let (_, _, hot) = unpack(hot);
+            let frame = (0..rows.h).flat_map(|y| (0..rows.w).map(move |x| (x, y))).map(|(x, y)| row_px(rows, x, y)).collect();
+            Picture { w: rows.w, h: rows.h, hot, frames: vec![frame], steps: Vec::new() }
+        }
+        Source::Rgba { pic, hot, steps } => {
+            let (w, h, hot) = unpack(hot);
+            let size = (w * h * 4) as usize;
+            let frames = pic
+                .bytes()
+                .chunks_exact(size)
+                .map(|f| f.as_chunks::<4>().0.iter().map(|c| if c[3] == 0 { Px::Clear } else { Px::Argb(u32::from_be_bytes([c[3], c[0], c[1], c[2]])) }).collect())
+                .collect();
+            Picture { w, h, hot, frames, steps: steps.iter().map(|s| ((s >> 16) as usize, s & 0xFFFF)).collect() }
+        }
+    }
+}
+
+/// Windows 7's 48-pixel picture of `role` (Vista's pointers are Windows 7's).
+pub fn original_48(role: Role) -> Picture {
+    let r = Role::ALL.iter().position(|&x| x == role).unwrap_or(0);
+    read(SOURCES_48[r])
+}
+
+impl Picture {
+    /// The picture resized smoothly by `k` (straight alpha, mixed premultiplied, bilinear between the
+    /// pixels' middles), the hot spot at its place times `k`, rounded. For colour pictures only (one-bit pictures, with inverted pixels, are
+    /// enlarged by whole factors: `enlarged`).
+    pub fn resized(&self, k: f64) -> Picture {
+        let (w, h) = (((f64::from(self.w)) * k).round() as i32, (f64::from(self.h) * k).round() as i32);
+        let premultiplied = |p: Px| -> [f64; 4] {
+            match p {
+                Px::Argb(c) => {
+                    let a = f64::from(c >> 24) / 255.0;
+                    [f64::from((c >> 16) & 255) * a, f64::from((c >> 8) & 255) * a, f64::from(c & 255) * a, a * 255.0]
+                }
+                _ => [0.0; 4],
+            }
+        };
+        let frames = (0..self.frames.len())
+            .map(|f| {
+                let at = |x: i32, y: i32| if x < 0 || y < 0 || x >= self.w || y >= self.h { [0.0; 4] } else { premultiplied(self.px(f, x, y)) };
+                (0..h)
+                    .flat_map(|y| (0..w).map(move |x| (x, y)))
+                    .map(|(x, y)| {
+                        let (u, v) = ((f64::from(x) + 0.5) / k - 0.5, (f64::from(y) + 0.5) / k - 0.5);
+                        let (u0, v0) = (u.floor(), v.floor());
+                        let (tu, tv) = (u - u0, v - v0);
+                        let (u0, v0) = (u0 as i32, v0 as i32);
+                        let (a, b, c, d) = (at(u0, v0), at(u0 + 1, v0), at(u0, v0 + 1), at(u0 + 1, v0 + 1));
+                        let m: Vec<f64> = (0..4).map(|i| (a[i] * (1.0 - tu) + b[i] * tu) * (1.0 - tv) + (c[i] * (1.0 - tu) + d[i] * tu) * tv).collect();
+                        let alpha = m[3].round().clamp(0.0, 255.0);
+                        if alpha < 1.0 {
+                            return Px::Clear;
+                        }
+                        let ch = |v: f64| ((v * 255.0 / alpha).round().clamp(0.0, 255.0)) as u32;
+                        Px::Argb((alpha as u32) << 24 | ch(m[0]) << 16 | ch(m[1]) << 8 | ch(m[2]))
+                    })
+                    .collect()
+            })
+            .collect();
+        let hot = ((f64::from(self.hot.0) * k).round() as i32, (f64::from(self.hot.1) * k).round() as i32);
+        Picture { w, h, hot: (hot.0.clamp(0, w - 1), hot.1.clamp(0, h - 1)), frames, steps: self.steps.clone() }
+    }
+}
+
+/// The role's picture in `set` at `factor` (the size rounded to a whole number: the pointer
+/// 32 x `factor` pixels). Windows 95 to XP's one-bit pointers: every pixel a block. Windows 7's (and
+/// Vista's, which are 7's), since the person's report of 2026-12-16 ("in high res 7 mode I have a
+/// pixelated mouse"): never its 32-pixel picture enlarged in blocks above 1. Its files hold 32 and 48
+/// pixels only (read from the person's own Windows 7 files: two frames each), so its colour pointers
+/// are its 48-pixel picture resized smoothly to 32 x `factor` (enlarged from 48: nothing larger
+/// exists); its one-bit I-beam and cross (inverted pixels cannot be mixed) the 48-pixel one doubled
+/// at 3 and its 32-pixel one enlarged by whole factors at 2 and 4 (the nearest native size that
+/// divides the size wanted).
 pub fn picture(set: Set, role: Role, factor: i32) -> Picture {
-    original(set, role).enlarged(factor)
+    if !matches!(set, Set::Win7) || factor < 2 {
+        return original(set, role).enlarged(factor);
+    }
+    let big = original_48(role);
+    if big.is_one_bit() {
+        return if (32 * factor) % 48 == 0 { big.enlarged(32 * factor / 48) } else { original(set, role).enlarged(factor) };
+    }
+    big.resized(f64::from(32 * factor) / 48.0)
 }
 
 /// The side of the square a pointer is made in: a multiple of 32 holding the picture.
@@ -680,6 +799,41 @@ mod tests {
         assert_eq!(set_for(Era::Win2000, BarStyle::Classic), Set::Win2000);
         assert_eq!(set_for(Era::Win2000, BarStyle::Xp), Set::WinXp);
         assert_eq!(set_for(Era::Win2000, BarStyle::Seven), Set::Win7);
+    }
+
+    /// The person's report of 2026-12-16 ("in high res 7 mode I have a pixelated mouse"): above size 1
+    /// Windows 7's colour pointers are its 48-pixel pictures resized smoothly to 32 x the factor, never
+    /// its 32-pixel ones enlarged in blocks; the hot spot follows; the one-bit I-beam and cross stay
+    /// one bit, from the native size that divides the size wanted.
+    #[test]
+    fn sevens_pointers_above_size_1_are_never_blocks() {
+        for f in [2, 3, 4] {
+            for role in Role::ALL {
+                let p = picture(Set::Win7, role, f);
+                assert!(canvas(&p) <= 32 * f, "{role:?} at {f}: canvas {}", canvas(&p));
+                assert!(p.hot.0 < p.w && p.hot.1 < p.h);
+                let blocks = original(Set::Win7, role).enlarged(f);
+                if matches!(role, Role::IBeam | Role::Cross) {
+                    assert!(p.is_one_bit(), "{role:?}: one bit stays one bit");
+                    if f == 3 {
+                        assert_eq!(p, original_48(role).enlarged(2), "{role:?} at 3: the 48-pixel picture doubled");
+                    }
+                    continue;
+                }
+                assert_ne!(p, blocks, "{role:?} at {f}: not the 32-pixel picture in blocks");
+                // Smooth: the drawing's edges hold partly covered pixels, and the picture is about the
+                // 48-pixel one's size times 32 f / 48.
+                let big = original_48(role);
+                assert_eq!(p.w, (f64::from(big.w) * f64::from(32 * f) / 48.0).round() as i32, "{role:?}");
+                assert_eq!(p.frames.len(), big.frames.len());
+                assert_eq!(p.steps, big.steps, "{role:?}: the animation's steps kept");
+            }
+        }
+        // The arrow at 2: its hot spot at the tip (Windows 7's 48-pixel arrow's (1, 0) times 4/3).
+        assert_eq!(picture(Set::Win7, Role::Arrow, 2).hot, (1, 0));
+        // At size 1 and in every other look: as before.
+        assert_eq!(picture(Set::Win7, Role::Arrow, 1), original(Set::Win7, Role::Arrow));
+        assert_eq!(picture(Set::Win2000, Role::Arrow, 2), original(Set::Win2000, Role::Arrow).enlarged(2));
     }
 
     #[test]
