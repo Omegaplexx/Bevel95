@@ -6447,12 +6447,15 @@ fn setting_name_is(lparam: LPARAM, name: &str) -> bool {
 
 /// The look's mouse pointers follow what decides them (`pointers.rs`): on while the bar is the
 /// person's taskbar (not switched to Windows', the session not ending, no panic), in the look and
-/// style in use at the size's whole factor; Windows' own otherwise. Cheap when nothing changed.
+/// style in use at the size's whole factor (under the 7 and Vista styles drawn sharp above size 1: at
+/// the size itself, from the pointers' masters, `system_pointers::grade`); Windows' own otherwise.
+/// Cheap when nothing changed.
 pub fn sync_pointers() {
     use bevel_core::system_pointers as sp;
     let Some(look) = with_app(|app| {
-        (app.ours && !app.ending && !bevel_winkit::panic::happened())
-            .then(|| (sp::set_for(app.era, app.bar_style), sp::factor(app.scale.quarters())))
+        let sharp = if app.bar_style == bevel_core::theme::BarStyle::Vista { bevel_core::aero_controls::vista_upscaled() } else { bevel_core::aero_controls::upscaled() };
+        let set = sp::set_for(app.era, app.bar_style);
+        (app.ours && !app.ending && !bevel_winkit::panic::happened()).then(|| (set, sp::grade(set, app.scale.quarters(), sharp)))
     }) else {
         return;
     };
