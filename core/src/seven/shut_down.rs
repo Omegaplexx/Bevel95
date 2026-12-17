@@ -379,7 +379,9 @@ impl ShutDownWindow {
             // The box's focus: its dots invert what is under them (measured: F2F2F2 under 0D0D0D),
             // 3 in, ending 20 left of the box's right edge (Vista's the same: 77, 141, 247 x 15).
             let r = Rect::new(list.x + 3, list.y + 3, list.w - 23, list.h - 6);
-            for y in r.y..r.bottom() {
+            // (above size 1 drawn again at the final size with one-pixel dots: `kit_letters`)
+            let noted = crate::kit_letters::note_focus(fb, r, 0x00FF_FFFF);
+            for y in (r.y..r.bottom()).filter(|_| !noted) {
                 for x in r.x..r.right() {
                     let edge = y == r.y || y == r.bottom() - 1 || x == r.x || x == r.right() - 1;
                     if edge && (x - r.x + y - r.y) % 2 == 1 {

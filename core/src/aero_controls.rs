@@ -470,6 +470,10 @@ pub fn push_button(fb: &mut Framebuffer, font: &Font, r: Rect, label: &str, defa
 /// The focus rectangle round `r`: DrawFocusRect's dots, every other pixel from the one after its
 /// corner, each what was under it XOR F0F0F0 (measured: 0F0F0F on the white page).
 pub fn focus(fb: &mut Framebuffer, r: Rect) {
+    // (above size 1 drawn again at the final size with one-pixel dots: `kit_letters`)
+    if crate::kit_letters::note_focus(fb, r, 0x00F0_F0F0) {
+        return;
+    }
     let mut dot = |x: i32, y: i32| {
         if (x - r.x + y - r.y) % 2 == 1 {
             fb.set(x, y, fb.get(x, y) ^ 0x00F0_F0F0);

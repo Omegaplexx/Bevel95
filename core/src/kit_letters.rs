@@ -38,6 +38,15 @@ pub struct LetterOp {
     pub width: i32,
     pub ink_left: i32,
     pub caps_top: i32,
+    /// The picture the line was drawn into (its pixels' address): a picture painted apart and then
+    /// copied into the window (`Framebuffer::blit`) carries its lines along (`carried`).
+    on: usize,
+    /// What of the window the picture it was painted in may show (`luna_masters::within`'s clip, in
+    /// the window): met with `clip` when the line is laid.
+    outer: Option<Rect>,
+    /// Not letters: Windows 7's dotted focus rectangle this large (`aero_controls::focus`) with its
+    /// top left at `at`, drawn again at the final size with one-pixel dots.
+    pub focus: Option<(i32, i32)>,
 }
 
 impl LetterOp {
@@ -45,7 +54,13 @@ impl LetterOp {
     pub fn moved(mut self, dx: i32, dy: i32) -> LetterOp {
         self.at = (self.at.0 + dx, self.at.1 + dy);
         self.clip = Rect::new(self.clip.x + dx, self.clip.y + dy, self.clip.w, self.clip.h);
+        self.outer = self.outer.map(|c| Rect::new(c.x + dx, c.y + dy, c.w, c.h));
         self
+    }
+
+    /// What of the window the line may show in (1x): its picture's extent and the window's clip.
+    pub fn shown(&self) -> Rect {
+        self.outer.map_or(self.clip, |o| crate::luna_masters::meet(o, self.clip))
     }
 }
 
@@ -79,8 +94,9 @@ pub(crate) fn note(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, co
         return false;
     }
     let ((ox, oy), outer) = crate::luna_masters::place();
-    let own = Rect::new(ox + clip_left.max(0), oy, (fb.width - clip_left.max(0)).max(0), fb.height);
-    let clip = outer.map_or(own, |c| crate::luna_masters::meet(c, own));
+    // (its own picture's extent; what of the window may show, `outer`, is met when it is laid: a
+    // picture painted apart is carried to its place first, `carried`)
+    let clip = Rect::new(ox + clip_left.max(0), oy, (fb.width - clip_left.max(0)).max(0), fb.height);
     let name = font.name.as_str();
     let op = LetterOp {
         at: (x + ox, y + oy),
@@ -93,6 +109,9 @@ pub(crate) fn note(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, co
         width: font.measure(text),
         ink_left: crate::seven::ink(font, text).0,
         caps_top: crate::seven::menu::capitals(font).0,
+        on: fb.pixels.as_ptr() as usize,
+        outer,
+        focus: None,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -100,6 +119,88 @@ pub(crate) fn note(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, co
         }
     });
     true
+}
+
+/// Called by `aero_controls::focus`: notes the dotted focus rectangle `r` of `fb` (the caller then
+/// draws nothing) while a window's letters are noted; false otherwise.
+pub(crate) fn note_focus(fb: &Framebuffer, r: Rect, xor: u32) -> bool {
+    if !noting() {
+        return false;
+    }
+    let ((ox, oy), outer) = crate::luna_masters::place();
+    let op = LetterOp {
+        at: (r.x + ox, r.y + oy),
+        text: String::new(),
+        color: xor,
+        clip: Rect::new(ox, oy, fb.width, fb.height),
+        bold: false,
+        italic: false,
+        composited: false,
+        width: 0,
+        ink_left: 0,
+        caps_top: 0,
+        on: fb.pixels.as_ptr() as usize,
+        outer,
+        focus: Some((r.w, r.h)),
+    };
+    NOTED.with(|n| {
+        if let Some(list) = n.borrow_mut().as_mut() {
+            list.push(op);
+        }
+    });
+    true
+}
+
+/// The focus rectangle `r` (1x) at `scale`: its outline at the final size, every other pixel along
+/// it inverted as Windows 7 draws it (`aero_controls::focus`: one-pixel dots, not 1x dots enlarged).
+fn focus_at(big: &mut Framebuffer, r: Rect, scale: Scale, clip: Rect, xor: u32) {
+    let f = scale.rect(r);
+    let mut dot = |x: i32, y: i32| {
+        if (x - f.x + y - f.y) % 2 == 1 && clip.contains(x, y) && x >= 0 && y >= 0 && x < big.width && y < big.height {
+            big.set(x, y, big.get(x, y) ^ xor);
+        }
+    };
+    for x in f.x..f.right() {
+        dot(x, f.y);
+        dot(x, f.bottom() - 1);
+    }
+    for y in f.y + 1..f.bottom() - 1 {
+        dot(f.x, y);
+        dot(f.right() - 1, y);
+    }
+}
+
+/// A picture `from` painted apart was copied into `to` with its part `part` (its own pixels) at
+/// (`x`, `y`): the lines noted in it go with it, moved there and shown only within what was copied
+/// (a list's rows painted into a picture of their own, then laid into the window).
+pub(crate) fn carried(from: &Framebuffer, to: &Framebuffer, part: Rect, x: i32, y: i32) {
+    let (from, to_ptr) = (from.pixels.as_ptr() as usize, to.pixels.as_ptr() as usize);
+    if from == to_ptr {
+        return;
+    }
+    NOTED.with(|n| {
+        if let Some(list) = n.borrow_mut().as_mut() {
+            let ((ox, oy), _) = crate::luna_masters::place();
+            let shown = Rect::new(part.x + ox, part.y + oy, part.w, part.h);
+            // (only the lines in the part copied: a window's own picture copied in part into a
+            // picture apart, an edit line's background, keeps its other lines where they are)
+            // (a line by its middle at its capitals' top; a focus rectangle by its middle)
+            let middle = |op: &LetterOp| match op.focus {
+                Some((w, h)) => (op.at.0 + w / 2, op.at.1 + h / 2),
+                None => (op.at.0 + op.width / 2, op.at.1 + op.caps_top + 1),
+            };
+            for op in list.iter_mut().filter(|op| op.on == from && {
+                let (mx, my) = middle(op);
+                shown.contains(mx, my)
+            }) {
+                let (dx, dy) = (x - part.x, y - part.y);
+                op.clip = crate::luna_masters::meet(op.clip, shown);
+                op.at = (op.at.0 + dx, op.at.1 + dy);
+                op.clip = Rect::new(op.clip.x + dx, op.clip.y + dy, op.clip.w, op.clip.h);
+                op.on = to_ptr;
+            }
+        }
+    });
 }
 
 /// The stored Segoe UI sheet for a line at `scale` and the factor it is enlarged by (the bar's rule,
@@ -131,8 +232,12 @@ pub fn laid(op: &LetterOp, scale: Scale) -> (&'static Font, f64, (i32, i32)) {
 /// Draws every noted line over `big` (the window's picture at `scale`), each within its clip.
 pub fn lay(big: &mut Framebuffer, ops: &[LetterOp], scale: Scale) {
     for op in ops {
+        let clip = scale.rect(op.shown());
+        if let Some((w, h)) = op.focus {
+            focus_at(big, Rect::new(op.at.0, op.at.1, w, h), scale, clip, op.color);
+            continue;
+        }
         let (font, f, at) = laid(op, scale);
-        let clip = scale.rect(op.clip);
         crate::seven4::bar::draw_letters_as(big, font, f, false, &op.text, at, op.color, clip, op.composited);
     }
 }

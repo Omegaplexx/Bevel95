@@ -2911,8 +2911,17 @@ impl kit::Form for PropertiesWindow {
         let close = glass.close(fb.width);
         // The X's look: normal, hot, held (the frame's only part that follows the pointer).
         let x = if crate::luna_controls::is_hot(close) { 1 + i32::from(held(Part::TitleClose)) } else { 0 };
+        // The part of the classic picture copied into the frame's client, in its own pixels: what the
+        // classic painting notes (the 7 skin's parts above size 1, and its letters drawn at the final
+        // size: `kit_letters`) is noted at its place in the window and only there (as `SevenFramed`;
+        // before 2026-12-16 the sheets noted them at their classic places, so the masters fell beside
+        // their controls: the doubled outlines and stray pixels at 1.5 and 2).
+        let inside = glass.client(fb.width, fb.height);
+        let shown = crate::luna_masters::meet(Rect::new(inside.x - dx, inside.y - dy, inside.w, inside.h), Rect::new(0, 0, classic.width, classic.height));
         let mut paint_all = || {
-            crate::aero_controls::dressed(glass.vista, || crate::luna_controls::with_hot(hot, || paint(&mut classic, theme, fonts, &self.props, &self.layout)));
+            crate::luna_masters::within((dx, dy), Some(shown), || {
+                crate::aero_controls::dressed(glass.vista, || crate::luna_controls::with_hot(hot, || paint(&mut classic, theme, fonts, &self.props, &self.layout)))
+            });
             let mut kept = self.frame.borrow_mut();
             match kept.as_ref() {
                 Some((g, kx, framed)) if g == glass && *kx == x && (framed.width, framed.height) == (fb.width, fb.height) => fb.blit(framed, 0, 0),

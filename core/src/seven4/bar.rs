@@ -534,7 +534,7 @@ pub(crate) fn draw_letters_as(fb: &mut Framebuffer, font: &Font, f: f64, nearest
     if f == 1.0 && !composited {
         for ((cx, cy), k) in cover {
             let (px, py) = (x + cx, y + cy);
-            if px >= clip.x.max(0) && py >= 0 && px < fb.width.min(clip.right()) && py < fb.height.min(clip.bottom()) {
+            if px >= clip.x.max(0) && py >= clip.y.max(0) && px < fb.width.min(clip.right()) && py < fb.height.min(clip.bottom()) {
                 let back = fb.get(px, py);
                 fb.set(px, py, crate::cleartype::blend(back, color, k));
             }
