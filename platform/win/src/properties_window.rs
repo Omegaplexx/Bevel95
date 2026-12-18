@@ -351,6 +351,8 @@ fn open_sheet<const OWN: bool>() {
     let mut props = Properties::new(sheet, era, values);
     if sheet == Sheet::Taskbar {
         props.documents_empty = start_menu::recent_documents(era).is_empty();
+    } else {
+        props.language = with_app(|app| app.ui_language);
     }
     let Some(mut form) = with_app(|app| PropertiesWindow::new(props, &app.fonts())) else {
         return;
@@ -681,6 +683,9 @@ fn apply(p: &Properties) {
         let chosen = p.sheet.style_chosen(p.values, p.opened);
         // (a size chosen in the same Apply as a style is that style's: an outside review of 2026-12-16)
         let size = p.sheet.size_chosen(p.values, p.opened);
+        if let Some(language) = p.language {
+            bar::set_ui_language(language);
+        }
         bar::apply_properties(p.sheet.merge_changed(p.values, p.opened, in_effect), chosen, size);
     }
 }

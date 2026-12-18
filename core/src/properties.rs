@@ -20,6 +20,7 @@ use crate::config::{MENU_SCALES, StartOptions, TaskbarOptions, WindowsKey};
 use crate::dialog::{self, OPTION_OFF, OPTION_ON, TitleButtons};
 use crate::fb::{Framebuffer, Rect};
 use crate::kit::{self, Effect, Key, Mods, Press};
+use crate::language::{Language, tr};
 use crate::paint::CHECK_ART;
 use crate::programs::{self, Row, RowKind, Shown, Tick};
 use crate::scale::{Scale, Way};
@@ -379,6 +380,8 @@ pub enum Part {
     /// the look in a list box so it takes up little settings room"; until then a group of option
     /// buttons). One stop for the keyboard; its entries are the looks below, in `look_parts`' order.
     LookList,
+    /// Bevel95 Settings, Theme page. The language names stay in their own alphabets.
+    LanguageList,
     /// The looks the Look list offers (no longer controls of their own: the list's entries, and
     /// what `choose` takes to set a look): the three classic looks, then Windows XP (`LookXp`: the
     /// 2000 look with XP's taskbar and Start menu, brief 112).
@@ -594,7 +597,7 @@ const LOOK_LIST_LABEL: &str = "&Look:";
 
 /// Whether `part` is one of the window's drop-down lists.
 pub fn is_list(part: Part) -> bool {
-    matches!(part, Part::LookList | Part::SizeList | Part::WayList | Part::TabsList | Part::TabsCloseList | Part::AeroList)
+    matches!(part, Part::LookList | Part::LanguageList | Part::SizeList | Part::WayList | Part::TabsList | Part::TabsCloseList | Part::AeroList)
 }
 
 /// What the Look list writes for look `part` (its option button's words before 2026-12-12,
@@ -627,6 +630,7 @@ fn list_choices(list: Part, quarters: bool, style: BarStyle, sharp: bool) -> Vec
         Part::TabsCloseList => crate::folder::tabs::CloseAt::ALL.iter().map(|c| c.label().to_string()).collect(),
         Part::AeroList => crate::seven::glass::PRESETS.iter().map(|(n, _)| n.to_string()).collect(),
         Part::LookList => look_parts().into_iter().map(look_text).collect(),
+        Part::LanguageList => Language::ALL.iter().map(|l| l.name().to_owned()).collect(),
         _ => Vec::new(),
     }
 }
@@ -682,6 +686,7 @@ fn label_of(era: Era, part: Part) -> Option<String> {
         Part::LookVista => Some("Windows &Vista".to_string()),
         Part::LookWin31 => Some("Windows &3.1".to_string()),
         Part::LookList => Some(LOOK_LIST_LABEL.to_string()),
+        Part::LanguageList => Some(tr("Language:").to_string()),
         Part::WinKey(k) => Some(windows_key_label(k).to_string()),
         Part::Lines(s) => Some(lines_label(s).to_string()),
         Part::SizeList => Some(SIZE_LIST_LABEL.to_string()),
@@ -753,6 +758,9 @@ pub struct Properties {
     pub list_top: usize,
     /// Bevel95 Settings' list of programs.
     pub programs: ProgramList,
+    /// Supplied by the Bevel95 Settings host. Keep Auto as chosen even when it resolves to
+    /// the same language as another choice. The Taskbar sheet has no language setting.
+    pub language: Option<Language>,
     /// Where the window's top-left corner is on the screen, in 1× pixels (Windows lines the
     /// dots of its focus rectangles up with the screen).
     pub screen: (i32, i32),
@@ -791,6 +799,7 @@ impl Properties {
             list_sel: 0,
             list_top: 0,
             programs: ProgramList::default(),
+            language: None,
             screen: (0, 0),
             drop: None,
             quarters: !crate::bar_menu::faithful(values.bar_style, values.scale, drawn_sharp_in(&values)),
@@ -870,6 +879,7 @@ impl Properties {
             Part::TabsCloseList => crate::folder::tabs::CloseAt::ALL.iter().position(|&c| c == self.values.folder_tabs_close),
             Part::AeroList => crate::seven::glass::PRESETS.iter().position(|(_, c)| *c == self.values.seven_color),
             Part::LookList => look_parts().iter().position(|&l| l == look_part(&self.values)),
+            Part::LanguageList => Language::ALL.iter().position(|&l| Some(l) == self.language),
             _ => None,
         }
     }
@@ -893,7 +903,7 @@ impl Properties {
             Part::WayList => self.values.scale.way.title().to_string(),
             Part::TabsList => self.values.folder_tabs.label().to_string(),
             Part::TabsCloseList => self.values.folder_tabs_close.label().to_string(),
-            Part::AeroList | Part::LookList => self.list_chosen(list).and_then(|i| self.choices(list).get(i).cloned()).unwrap_or_default(),
+            Part::AeroList | Part::LookList | Part::LanguageList => self.list_chosen(list).and_then(|i| self.choices(list).get(i).cloned()).unwrap_or_default(),
             _ => String::new(),
         }
     }
@@ -927,6 +937,14 @@ impl Properties {
                 Some(&look) => set_look(v, look),
                 None => return false,
             },
+            Part::LanguageList if self.language.is_some() => {
+                let Some(&language) = Language::ALL.get(i) else { return false };
+                self.language = Some(language);
+                // Undoing a change to quarter sizes must leave Apply enabled for this choice.
+                if let Some((_, _, changed)) = &mut self.quarter_before {
+                    *changed = true;
+                }
+            }
             _ => return false,
         }
         self.changed = true;
@@ -1063,6 +1081,7 @@ impl Properties {
     pub fn enabled(&self, part: Part) -> bool {
         match part {
             Part::Apply => self.changed,
+            Part::LanguageList => self.language.is_some(),
             Part::Clear => !self.documents_empty,
             Part::UsePcTime => self.values.clock_offset != 0,
             // Bevel95's desktop holds the icons: usable while it is chosen (and there only in 95's
@@ -1530,6 +1549,7 @@ fn controls(era: Era, xp: bool, page: Page) -> Vec<Part> {
             Part::SevenDrawn(true),
             Part::SevenLetters(true),
             Part::SevenLetters(false),
+            Part::LanguageList,
         ],
         Page::OwnTaskbar => {
             WindowsKey::ALL
@@ -1823,12 +1843,25 @@ const LIST_X: i32 = 92;
 /// An open list's rows (as Shut Down's in Windows 2000).
 const DROP_ROW_H: i32 = 13;
 
-/// Where drop-down list `list` opens: under its field (the Aero list over it when there is no room
+/// The last row on Theme, below this look's options. Even 7 leaves 29 pixels here.
+fn language_field(p: &Properties) -> Rect {
+    let y = theme_form(p).style_y
+        + match p.values.bar_style {
+            BarStyle::Xp => XP_GROUP_H + 8,
+            BarStyle::Vista => VISTA_GROUP_H + 8,
+            BarStyle::Seven => SEVEN_GROUP_H + 4,
+            _ => 0,
+        };
+    Rect::new(112, y, 200, 21)
+}
+
+/// Where drop-down list `list` opens: under its field (Aero and Language over it when there is no room
 /// under it), at least as wide as the field and as its widest entry, kept inside
 /// the window.
 fn drop_frame(font: &Font, p: &Properties, list: Part) -> Option<Rect> {
     let field = match list {
         Part::LookList => theme_form(p).look_field,
+        Part::LanguageList => language_field(p),
         Part::SizeList => theme_form(p).size_field,
         Part::WayList => theme_form(p).way_field,
         Part::TabsList => TABS_FIELD,
@@ -1841,9 +1874,8 @@ fn drop_frame(font: &Font, p: &Properties, list: Part) -> Option<Rect> {
     let w = field.w.max(widest);
     let x = field.x.min(SIZE.0 - 4 - w);
     let h = choices.len() as i32 * DROP_ROW_H + 2;
-    // Only the Aero list, the 7 style's, opens over its field (as Windows' lists do with no room
-    // under them); the classic looks' lists open downward as they always have.
-    let y = if list == Part::AeroList && field.bottom() + h > SIZE.1 - 4 { field.y - h } else { field.bottom() };
+    let above = matches!(list, Part::AeroList | Part::LanguageList) && field.bottom() + h > SIZE.1 - 4;
+    let y = if above { field.y - h } else { field.bottom() };
     Some(Rect::new(x, y, w, h))
 }
 
@@ -2037,6 +2069,9 @@ pub fn layout(p: &Properties, fonts: &Fonts) -> PropertiesLayout {
                 }
             }
             parts.push((Part::LookList, g.look_field));
+            if p.language.is_some() {
+                parts.push((Part::LanguageList, language_field(p)));
+            }
             parts.push((Part::SizeList, g.size_field));
             parts.push((Part::WayList, g.way_field));
             parts.push(check(Part::Check(Check::QuarterSizes), g.quarters_check.0, g.quarters_check.1));
@@ -2544,6 +2579,9 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
             };
             group_box(fb, c, font, g.look_group, "Look", false);
             labelled(fb, Part::LookList, g.look_field);
+            if p.language.is_some() {
+                labelled(fb, Part::LanguageList, language_field(p));
+            }
             // Brief 112: one plain line under the looks, while XP, Vista and 7 are first versions.
             lines(fb, g.note_x, g.note_y, g.note);
             group_box(fb, c, font, g.size_group, "Size", false);
@@ -4005,6 +4043,98 @@ mod tests {
             assert!(q.choose_entry(Part::LookList, i));
             assert_eq!(look_part(&q.values), look, "{i}");
             assert_eq!(q.list_chosen(Part::LookList), Some(i));
+        }
+    }
+
+    #[test]
+    fn the_language_list_keeps_the_choice_until_ok_or_apply() {
+        let font = one_glyph_font();
+        let fonts = Fonts { regular: &font, bold: &font };
+        let mut p = Properties::new(Sheet::Bevel95, Era::Win95, values());
+        p.language = Some(Language::Auto);
+        p.show_page(THEME);
+        let list = Part::LanguageList;
+        assert!(p.tab_stops().contains(&list));
+        assert_eq!(p.list_chosen(list), Some(0));
+        let mut w = PropertiesWindow::new(p, &fonts);
+        w.props.focus = list;
+        for key in [Key::F4, Key::End, Key::Escape] {
+            kit::Form::key(&mut w, key, Mods::default());
+        }
+        assert_eq!(w.props.language, Some(Language::Auto));
+        assert!(!w.props.changed);
+        for key in [Key::F4, Key::Down, Key::Enter] {
+            kit::Form::key(&mut w, key, Mods::default());
+        }
+        assert_eq!(w.props.language, Some(Language::En));
+        assert!(w.props.enabled(Part::Apply));
+        for (i, language) in Language::ALL.into_iter().enumerate() {
+            let field = w.layout.rect(list).unwrap();
+            kit::Form::press(&mut w, Some(list), field.x + 4, field.y + 4);
+            kit::Form::layout(&mut w, &fonts);
+            let row = w.layout.rect(Part::DropRow(i)).unwrap();
+            let hit = w.layout.hit(row.x + 2, row.y + 2);
+            assert_eq!(hit, Some(Part::DropRow(i)));
+            kit::Form::press(&mut w, hit, row.x + 2, row.y + 2);
+            assert_eq!(w.props.language, Some(language));
+            if language != Language::Auto {
+                assert_eq!(w.props.list_text(list), language.name());
+            }
+        }
+        assert!(!w.props.choose_entry(list, Language::ALL.len()));
+    }
+
+    #[test]
+    fn the_language_field_and_its_open_list_fit_every_look() {
+        use crate::theme;
+        let list = Part::LanguageList;
+        for (era, style) in theme::ALL_SEVEN_LOOKS {
+            let theme = match style {
+                BarStyle::Seven => &theme::WIN7_DIALOGS,
+                BarStyle::Vista => &theme::VISTA_DIALOGS,
+                _ => theme::windows_theme(theme::bar_theme(era, Depth::TrueColor, style)),
+            };
+            let regular = if style.is_seven_like() {
+                crate::text::tahoma_cleartype(false).clone()
+            } else {
+                crate::text::stored(theme.font_face, theme.font_px, false).unwrap().with_period_glyphs()
+            };
+            let fonts = Fonts { regular: &regular, bold: &regular };
+            let mut p = Properties::new(Sheet::Bevel95, era, Values { era, bar_style: style, ..values() });
+            p.language = Some(Language::Auto);
+            p.show_page(THEME);
+            p.toggle_list(list);
+            for language in [Language::En].into_iter().chain(Language::TRANSLATED) {
+                crate::text::extra::with_metrics(language, || {
+                    let l = layout(&p, &fonts);
+                    let field = l.rect(list).unwrap();
+                    let frame = drop_frame(&regular, &p, list).unwrap();
+                    assert!(field.bottom() < PAGE.bottom() && field.right() < PAGE.right());
+                    assert!(frame.y >= PAGE.y && frame.bottom() <= PAGE.bottom());
+                    assert!(frame.bottom() <= field.y || frame.y >= field.bottom());
+                    assert!(frame.x >= PAGE.x && frame.right() <= PAGE.right());
+                    let label = label_of(era, list).unwrap();
+                    let choices = p.choices(list);
+                    let mut fb = Framebuffer::new(SIZE.0, SIZE.1, 0);
+                    let (_, ops) = crate::kit_letters::record(style.is_seven_like(), || paint(&mut fb, theme, &fonts, &p, &l));
+                    for scale in [Scale::ONE, Scale::from_quarters(6), Scale::whole(2)] {
+                        let width = |text: &str| {
+                            if scale == Scale::ONE || !style.is_seven_like() {
+                                return scale.len(regular.measure(text));
+                            }
+                            let op = ops.iter().find(|op| op.text == text).unwrap();
+                            let (font, factor, _) = crate::kit_letters::laid(op, scale);
+                            (f64::from(font.measure(text)) * factor).ceil() as i32
+                        };
+                        assert!(scale.at(SIZE_LABEL_X) + width(&label) + 3 <= scale.at(field.x), "{label}");
+                        for (i, text) in choices.iter().enumerate() {
+                            let row = l.rect(Part::DropRow(i)).unwrap();
+                            let room = (field.w - 24).min(row.w - 4);
+                            assert!(width(text) <= scale.len(room), "{era:?} {style:?} {scale:?} {text}");
+                        }
+                    }
+                });
+            }
         }
     }
 

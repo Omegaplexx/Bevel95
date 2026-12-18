@@ -35,7 +35,7 @@ pub(crate) fn ms_sans_serif_bold() -> &'static Font {
 /// on the PC, by `bevel_winkit::font::gdi`'s tests). Kept in bevel-art (`art/assets/fonts`).
 const STORED: [(&str, i32, bool, crate::art::Pic); 19] = [
     // Windows 3.1's System font (2026-12-10): VGASYS.FON's one font, 16 pixels, bold by its own
-    // drawing, code page 1252's 224 letters only (`core::win31`).
+    // drawing. Also the Russian and Polish letters of VGASYSR.FON and VGASYSE.FON.
     ("System", 16, false, crate::art::pic("letters/system-16px", crate::art::ANY)),
     // Notepad's letters in the 95 and 98 looks (2026-12-01): Fixedsys 8 x 15 from Windows' own
     // vgafix.fon, code page 1252's 224 letters only (`core::notepad::fixedsys`).
@@ -126,7 +126,7 @@ pub fn segoe_bold(px: i32) -> &'static Font {
     static READ: [std::sync::OnceLock<Font>; 5] = [const { std::sync::OnceLock::new() }; 5];
     let k = STORED_BOLD.iter().rposition(|&(p, _)| p <= px.max(12)).expect("12 px is stored");
     READ[k].get_or_init(|| match Font::from_stored_smooth(&STORED_BOLD[k].1, "Segoe UI Bold") {
-        Ok(font) => font,
+        Ok(font) => Font { em: EmPx(STORED_BOLD[k].0), bold: true, ..font },
         Err(e) => panic!("Bevel95's built-in letters cannot be read (a mistake in the program): {e}"),
     })
 }
@@ -138,7 +138,7 @@ pub fn segoe_caption() -> &'static Font {
     READ.get_or_init(|| {
         const BYTES: crate::art::Pic = crate::art::pic("letters/segoe-ui-12px-gdi-cleartype", crate::art::ANY);
         match Font::from_stored_smooth(&BYTES, "Segoe UI") {
-            Ok(font) => font,
+            Ok(font) => Font { em: EmPx(12), ..font },
             Err(e) => panic!("Bevel95's built-in letters cannot be read (a mistake in the program): {e}"),
         }
     })
@@ -154,7 +154,7 @@ pub fn tahoma_cleartype(bold: bool) -> &'static Font {
         const BOLD: crate::art::Pic = crate::art::pic("letters/tahoma-11px-bold-cleartype", crate::art::ANY);
         let (bytes, name) = if bold { (BOLD, "Tahoma Bold") } else { (REGULAR, "Tahoma") };
         match Font::from_stored_smooth(&bytes, name) {
-            Ok(font) => Font { dialog: true, ..font },
+            Ok(font) => Font { em: EmPx(11), dialog: true, bold, ..font },
             Err(e) => panic!("Bevel95's built-in letters cannot be read (a mistake in the program): {e}"),
         }
     })
@@ -411,6 +411,21 @@ pub fn split_access_key(label: &str) -> (String, Option<usize>) {
         }
     }
     (text, key)
+}
+
+/// The marked letter, with the same case folding as a typed character. Use the index
+/// used for drawing the underline, including after a literal "&&" or non-Latin text.
+pub fn access_letter(label: &str) -> Option<char> {
+    if !label.contains('&') {
+        return None;
+    }
+    let (text, key) = split_access_key(label);
+    text.chars().nth(key?).map(fold_char)
+}
+
+/// Whether the character Windows sent matches the label's underlined access key.
+pub fn matches_access_key(label: &str, ch: char) -> bool {
+    access_letter(label) == Some(fold_char(ch))
 }
 
 /// `text` with case taken out, for finding what a person types: lowercase, letter by letter, in
@@ -801,7 +816,7 @@ impl Font {
     }
 
     /// The glyph for `ch`. If the font does not have it: nothing for an invisible mark
-    /// (`invisible`); for an East Asian character, the one fetched from today's Windows
+    /// (`invisible`); for an East Asian character or missing ClearType letter, the one fetched from today's Windows
     /// (`extra`); else the glyph of its stand-in if the font has that (`stand_in`); else one
     /// fetched; else '?'. Every width and every drawing goes through here, so labels, menus,
     /// tooltips and text fields all agree, one glyph for each character.
@@ -836,12 +851,11 @@ impl Font {
             return Pick::Nothing;
         }
         let fetched = |font: &Font| font.extra(ch).map(Pick::Extra);
-        // The round dots as the bullet first (Bevel95's own rule), then East Asian characters
-        // fetched before the best fit (a fullwidth letter stays fullwidth), then the best fit
-        // (Windows 95's near letter: Latin letters keep the old fonts), then any other fetched.
+        // Keep a fullwidth letter fullwidth and the accents on e.g. Polish letters missing from
+        // the short ClearType sheets. The classic faces keep their own best-fit rules.
         let dot = matches!(ch, '\u{25CF}' | '\u{2B24}' | '\u{26AB}');
-        if !dot
-            && extra::east_asian(ch)
+        let before_fit = extra::east_asian(ch) || (self.is_smooth() && ch.is_alphabetic());
+        if before_fit
             && let Some(p) = fetched(self)
         {
             return p;
@@ -850,7 +864,7 @@ impl Font {
             return Pick::Own(i);
         }
         if !dot
-            && !extra::east_asian(ch)
+            && !before_fit
             && let Some(p) = fetched(self)
         {
             return p;
@@ -1202,8 +1216,8 @@ mod stored_tests {
                 assert_eq!(font.glyphs().len(), 224);
                 assert!(font.glyphs().iter().all(|g| g.advance == 8));
             } else if face == "System" {
-                // Windows 3.1's System font: the same 224 bytes, its letters of their own widths.
-                assert_eq!(font.glyphs().len(), 224);
+                // System adds 16 Polish and 66 Russian letters. Ó and ó were already stored.
+                assert_eq!(font.glyphs().len(), 224 + 16 + 66);
                 assert_eq!(font.height, 16);
             } else {
                 assert_eq!(font.glyphs().len(), 468, "{face} {px} {bold}");
@@ -1410,6 +1424,26 @@ mod tests {    use super::*;
         assert_eq!(split_access_key("Tom && Jerry"), ("Tom & Jerry".to_string(), None));
         assert_eq!(split_access_key(&escape_access_keys("AT&T")), ("AT&T".to_string(), None));
         assert_eq!(split_access_key("plain"), ("plain".to_string(), None));
+    }
+
+    #[test]
+    fn the_underlined_character_is_the_access_key_in_every_alphabet() {
+        for (label, key) in [
+            ("&Программы", 'п'),
+            ("На&стройки", 'С'),
+            ("Zakoń&cz", 'C'),
+            ("&Łącza", 'ł'),
+            ("程序(&P)", 'p'),
+            ("程式集(&P)", 'P'),
+            ("プログラム(&P)", 'p'),
+            ("A && B (&Z)", 'z'),
+        ] {
+            assert!(matches_access_key(label, key), "{label}");
+        }
+        assert!(!matches_access_key("A && B", 'b'));
+        assert!(!matches_access_key("П&оиск", 'п'));
+        assert!(!matches_access_key("&Łącza", 'l'));
+        assert!(!matches_access_key("プログラム(&P)", 'プ'));
     }
 
     #[test]

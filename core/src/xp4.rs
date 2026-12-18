@@ -39,6 +39,8 @@ use crate::art::{Look, Pic};
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::scale::Scale;
 
+pub(crate) mod label;
+
 /// A part that has a master.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Master {
@@ -48,6 +50,9 @@ pub enum Master {
     /// The flag and the word on the Start button (the 1x picture is one cut per state; at the size
     /// the flag, the word's shadow and the word are laid at their places).
     StartWord,
+    /// A translated Start button keeps the flag separate from the slanted letters and their shadow.
+    StartFlag,
+    StartLabel { text: &'static str, shadow: bool },
     /// A task button (TaskBand's six states).
     TaskButton,
     TaskFlash,
@@ -349,6 +354,8 @@ fn master_pic(master: Master, state: i32) -> Icon {
         (Master::MenuMoreArrow, _) => (MENU_ARROW, 64),
         (Master::MenuLogoff, _) => (MENU_LOGOFF, 388),
         (Master::StartWord, _) => (WORD, 164),
+        (Master::StartFlag, _) => (FLAG, 100),
+        (Master::StartLabel { text, shadow }, _) => return label::master(text, shadow),
         (Master::MenuShadow, _) => (SHADOW, 391),
         // (not a master: laid by `menu_icon`; its 4x size for completeness)
         (Master::MenuIcon(k) | Master::MenuIconHot(k), _) => return menu_icon(k, 4 * 24),
@@ -517,7 +524,8 @@ pub fn upscale_on(full: &Framebuffer, under: &Framebuffer, ops: &[Op], scale: Sc
         if op.master == Master::MenuShadow {
             // The whole shadow (over the masters' word too), its 1x share enlarged smoothly.
             let p = shrunk(Master::MenuShadow, 0, times(scale, 391), times(scale, 5));
-            crate::xp::paint_part(&mut big, &p, 1, 0, (0, 0, 0, 0), Rect::new(0, 0, p.width, r.h), false);
+            let margins = (times(scale, op.margins.0), times(scale, op.margins.1), 0, 0);
+            crate::xp::paint_part(&mut big, &p, 1, 0, margins, r, false);
             continue;
         }
         if let Master::MenuIcon(k) = op.master {
@@ -542,8 +550,11 @@ pub fn upscale_on(full: &Framebuffer, under: &Framebuffer, ops: &[Op], scale: Sc
         // The round arrow (no margins, not tiled) is made once at the rectangle it is laid in: 19
         // times the size can be a column more or less than that rectangle at a size between whole
         // numbers, and the stretch then doubled or dropped a column (an outside artist's review,
-        // 2026-12-15). Every other part keeps its master shrunk to its 1x size times the size.
-        let (w, h) = if op.master == Master::TrayChevron { (r.w, r.h) } else { (times(scale, op.pic.width), times(scale, sh)) };
+        // 2026-12-15). Size the translated flag and word once at their final places too.
+        let (w, h) = match op.master {
+            Master::TrayChevron | Master::StartFlag | Master::StartLabel { .. } => (r.w, r.h),
+            _ => (times(scale, op.pic.width), times(scale, sh)),
+        };
         let p = shrunk(op.master, op.state, w, h);
         let m = op.margins;
         let margins = (times(scale, m.0), times(scale, m.1), times(scale, m.2), times(scale, m.3));

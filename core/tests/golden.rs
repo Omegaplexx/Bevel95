@@ -29,6 +29,8 @@ use bevel_core::properties;
 use bevel_core::window_icons::{self, ClassicWindow};
 use bevel_core::{icons, start};
 
+mod translated;
+
 const WIDTH: i32 = 640;
 const SCREEN_H: i32 = 480;
 const CLOCK: &str = "3:45 PM";
@@ -6110,15 +6112,19 @@ fn two_fifty_six_color_scenes_use_the_screens_colors() {
 
 #[test]
 fn golden_images_match() {
+    compare_golden_images(scenes().into_iter().map(|s| (s.name, s.image)), "cargo regen-golden");
+}
+
+fn compare_golden_images(images: impl IntoIterator<Item = (String, Framebuffer)>, writer: &str) {
     let mut failures = Vec::new();
-    for Scene { name, image, .. } in scenes() {
+    for (name, image) in images {
         let path = test_dir("golden").join(format!("{name}.png"));
         let actual_path = path.with_extension("actual.png");
         let diff_path = path.with_extension("diff.png");
         let expected = match read_png(&path) {
             Ok(e) => e,
             Err(e) => {
-                failures.push(format!("{name}: cannot read {} ({e}); `cargo regen-golden` creates it", path.display()));
+                failures.push(format!("{name}: cannot read {} ({e}); `{writer}` creates it", path.display()));
                 continue;
             }
         };

@@ -104,6 +104,12 @@ fn label(fb: &mut Framebuffer, scale: Scale, how: Letters, dpi: Dpi, (x, y): (i3
     let (plain, key) = split_access_key(text);
     let cut = letters_within(fb, scale, how, font, dpi.segoe_px(), false, (x, y), &plain, color, false, clip, Limit::at(right));
     if let Some(k) = key.filter(|_| keys && !cut) {
+        if crate::language::current() != crate::language::Language::En {
+            if let Some(line) = super::menu::key_line(scale, how, dpi, (x, y), &plain, k) {
+                fb.fill(line, color);
+            }
+            return;
+        }
         let before: String = plain.chars().take(k).collect();
         let ch: String = plain.chars().skip(k).take(1).collect();
         let (x0, w) = (x + font.measure(&before), font.measure(&ch).max(1));
@@ -283,7 +289,9 @@ fn tip_of(master: Master, text: &str, size: (i32, i32), dpi: Dpi, scale: Scale, 
     put_to(&mut fb, master, 0, (4, 4, 4, 4), Rect::new(0, 0, w, h), scale, clip, (w, h));
     let x = 6;
     // (the box hugs its text: Windows 7's own letters kept within the 1x line times the size)
-    letters_fit(&mut fb, scale, how, font, dpi.segoe_px(), false, (x, sp::text_top(font, 0, h, 0)), text, sp::TIP_TEXT, false, clip, true);
+    for (y, line) in sp::tip_rows(font, text, h) {
+        letters_fit(&mut fb, scale, how, font, dpi.segoe_px(), false, (x, y), line, sp::TIP_TEXT, false, clip, true);
+    }
     let shares = fb.pixels.iter().map(|p| (p >> 24) as u8).collect();
     (opaque(fb), shares)
 }

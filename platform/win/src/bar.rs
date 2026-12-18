@@ -17,6 +17,7 @@ use bevel_core::desktop::DesktopCommand;
 use bevel_core::dialog::DialogKind;
 use bevel_core::fb::{Framebuffer, Icon, Rect};
 use bevel_core::flyout::{self, Flyout};
+use bevel_core::language::Language;
 use bevel_core::layout::BarLayout;
 use bevel_core::paint::{self, Bar, ScrollArrow, Task, TaskState};
 use bevel_core::programs::{Folder, Shown};
@@ -641,6 +642,8 @@ pub struct App {
     pub desktop: bool,
     /// What the Programs menu shows (Bevel95 Settings, Programs page).
     pub programs_shown: Shown,
+    /// The requested display language, independent of the keyboard indicator in the 7 look.
+    pub ui_language: Language,
     /// What a lone press of the Windows key opens (Bevel95 Settings, Taskbar page).
     pub windows_key: WindowsKey,
     /// What Windows key + E opens (`win_e`; Bevel95 Settings, Taskbar page; 2026-12-09).
@@ -1174,6 +1177,7 @@ pub fn run() -> u32 {
     }
 
     let mut settings = load_settings();
+    bevel_winkit::look::select_language(settings.language);
     let saved_style = settings.bar_style;
     // The way back after a failure (the review of brief 112): the bar stopped by an error in a
     // style other than the classic one last time: the classic style for this run, said at every
@@ -1386,6 +1390,7 @@ pub fn run() -> u32 {
             start_options: settings.start,
             desktop: settings.desktop,
             programs_shown: settings.programs,
+            ui_language: settings.language,
             windows_key: settings.windows_key,
             win_e: settings.win_e,
             group: settings.group,
@@ -1784,14 +1789,33 @@ fn widest_time(font: &Font) -> String {
         .unwrap_or_default()
 }
 
-/// Bevel95's date in the user's long date format ("Sunday, November 8, 2026"): the clock's
-/// tooltip.
+/// The clock's tooltip uses Windows' long date in the chosen language. The time and the
+/// short date on the bar itself keep the person's regional settings.
 fn long_date(offset: i64) -> String {
+    tooltip_date(&datetime_window::to_systemtime(clock_now(offset)), bevel_core::language::current())
+}
+
+fn tooltip_date(day: &SYSTEMTIME, language: bevel_core::language::Language) -> String {
+    use bevel_core::language::Language;
+    let locale = match language {
+        Language::Ru => Some(wide("ru-RU")),
+        Language::Pl => Some(wide("pl-PL")),
+        Language::Ja => Some(wide("ja-JP")),
+        Language::ZhCn | Language::ZhTw => Some(wide(language.code())),
+        Language::Auto | Language::En => None,
+    };
     let mut buf = [0u16; 128];
-    let day = datetime_window::to_systemtime(clock_now(offset));
-    // SAFETY: the buffer length is passed; null means the user's locale and its format.
-    let n = unsafe { GetDateFormatEx(null(), DATE_LONGDATE, &day, null(), buf.as_mut_ptr(), buf.len() as i32, null()) };
-    if n > 1 { String::from_utf16_lossy(&buf[..n as usize - 1]).replace(['\u{202F}', '\u{A0}'], " ") } else { String::new() }
+    // English keeps the original user format. It is also the fallback if the locale is unavailable.
+    for name in locale.iter().map(|s| s.as_ptr()).chain([null()]) {
+        // SAFETY: a live nul-terminated locale name or null for the user default, a valid date
+        // and a writable buffer whose length is passed in UTF-16 units.
+        let n = unsafe { GetDateFormatEx(name, DATE_LONGDATE, day, null(), buf.as_mut_ptr(), buf.len() as i32, null()) };
+        if n > 1 {
+            return String::from_utf16_lossy(&buf[..n as usize - 1]).replace(['\u{202F}', '\u{A0}'], " ");
+        }
+        log_win32("GetDateFormatEx(clock tooltip)");
+    }
+    String::new()
 }
 
 /// Bevel95's date in the user's short date format ("11/25/2026"): Windows 7's clock's second line
@@ -2977,7 +3001,7 @@ fn show_tip(bar: HWND) {
     };
     let text = match target {
         // The speaker's tooltip, as Windows 2000 shows it.
-        Hover::Tray(key) if tray::is_volume(key) => Some("Volume".to_string()),
+        Hover::Tray(key) if tray::is_volume(key) => Some(bevel_core::language::tr("Volume").to_string()),
         Hover::Tray(NETWORK_KEY) => {
             with_app(|app| bevel_core::status::network_tooltip(app.era, &app.network))
         }
@@ -2987,14 +3011,14 @@ fn show_tip(bar: HWND) {
         // "French (France)", as Windows 7 shows it.
         Hover::Language => Some(crate::language::long_name(crate::language::current())),
         Hover::Quick(i) => with_app(|app| app.ql.tooltip(app.band_look(), i)).flatten(),
-        Hover::Start => Some("Start".to_string()),
+        Hover::Start => Some(bevel_core::language::tr("Start").to_string()),
         Hover::Pinned(k) => with_app(|app| {
             let link = app.ql.shortcuts.get(k)?.path.file_name()?.to_string_lossy().into_owned();
             Some(bevel_core::quick_launch::shortcut_tooltip(&link).to_string())
         })
         .flatten(),
-        Hover::ShowDesktop => Some("Show desktop".to_string()),
-        Hover::TrayArrow => Some("Show hidden icons".to_string()),
+        Hover::ShowDesktop => Some(bevel_core::language::tr("Show desktop").to_string()),
+        Hover::TrayArrow => Some(bevel_core::language::tr("Show hidden icons").to_string()),
         // The button's label: its window's title (Windows 7 Basic). shortcut: unmeasured under
         // Basic, a stack's label included; upgrade from Basic captures.
         Hover::Task(t) => with_app(|app| app.groups.get(t).map(|g| g.label.clone())).flatten(),
@@ -4270,6 +4294,26 @@ pub fn set_programs_shown(shown: Shown) {
         save_setting("programs", shown.setting());
         log(&format!("programs: the menu now shows {}", shown.setting()));
     }
+}
+
+/// Save the choice, even when Auto and an explicit language currently show the same words.
+/// Start builds its menu afresh on opening. Discard the previous button's bounds and tooltip.
+pub fn set_ui_language(language: Language) {
+    if !with_app(|app| std::mem::replace(&mut app.ui_language, language) != language).unwrap_or(false) {
+        return;
+    }
+    save_setting("language", language.code());
+    crate::dialogs::close_power_dialog();
+    bevel_winkit::look::select_language(language);
+    popup::close(false);
+    crate::tray_box::close(false);
+    let bar = BAR_HWND.load(Ordering::SeqCst) as HWND;
+    hide_tip(bar);
+    own_icon::refresh_tip(bar);
+    with_app(|app| app.layout = None);
+    repaint();
+    // Program Manager reads the new language before drawing its menus again.
+    kit::tell_programs_look_changed();
 }
 
 /// Puts what Taskbar Properties or Bevel95 Settings says into effect and into settings.txt
@@ -7786,6 +7830,17 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_clock_tip_formats_the_same_day_in_each_language() {
+        use bevel_core::language::Language;
+        let day = SYSTEMTIME { wYear: 2026, wMonth: 11, wDay: 8, ..SYSTEMTIME::default() };
+        for lang in Language::TRANSLATED {
+            let date = tooltip_date(&day, lang);
+            assert!(!date.is_empty() && date.contains('8'), "{lang:?}: {date}");
+        }
+        assert_eq!(tooltip_date(&day, Language::En), tooltip_date(&day, Language::Auto));
+    }
 
     /// The larger pictures' list is made again only when what it comes from changed (the review of
     /// 2026-12-16): twenty paints with nothing changed make it once; a group, a shortcut, an icon's

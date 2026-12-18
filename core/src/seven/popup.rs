@@ -166,12 +166,16 @@ pub(crate) const TEXT_DY: i32 = 0;
 pub fn layout(menu: &Menu, dpi: Dpi) -> MenuLayout {
     let g = Geo::of(dpi);
     let font = dpi.letters(false);
+    // The 1x layout is also used above 1. Leave the translated line room for every
+    // Segoe UI sheet, including where the shortcut starts close to it.
+    let translated = crate::language::current() != crate::language::Language::En;
     let widest = menu
         .entries
         .iter()
         .map(|e| {
             let (text, shortcut) = e.parts();
-            let label = font.measure(&split_access_key(text).0);
+            let (name, _) = split_access_key(text);
+            let label = if translated { super::menu::label_width(&name) } else { font.measure(&name) };
             label + shortcut.map_or(0, |s| font.measure(s) + 16)
         })
         .max()
@@ -390,11 +394,26 @@ fn vista_list_paint(fb: &mut Framebuffer, menu: &Menu, l: &MenuLayout) {
 
 // ---- tooltips ----
 
+/// A network tooltip lists the speed and packet counts on separate lines. Keep the
+/// original single line in English, and use the same rows in both painting paths.
+fn tip_lines(text: &str) -> impl Iterator<Item = &str> {
+    let count = if crate::language::current() == crate::language::Language::En { 1 } else { usize::MAX };
+    text.splitn(count, '\n').map(|s| s.trim_end_matches('\r'))
+}
+
+pub(crate) fn tip_rows<'a>(font: &Font, text: &'a str, h: i32) -> impl Iterator<Item = (i32, &'a str)> {
+    let pitch = font.height;
+    let single = h - (tip_lines(text).count() as i32 - 1) * pitch;
+    let top = text_top(font, 0, single, 0);
+    tip_lines(text).enumerate().map(move |(i, line)| (top + pitch * i as i32, line))
+}
+
 /// A tooltip's size for `text` at `dpi` (measured at 100%: the letters' width and 12, 21 high;
 /// other scales the letters' size and these times the scale, PROVISIONAL).
 pub fn tooltip_size(dpi: Dpi, text: &str) -> (i32, i32) {
     let font = dpi.letters(false);
-    (font.measure(text) + 12, 21)
+    let width = tip_lines(text).map(|s| font.measure(s)).max().unwrap_or(0);
+    (width + 12, 21 + (tip_lines(text).count() as i32 - 1) * font.height)
 }
 
 /// The bar's own tooltips (Start, a pinned program, Show desktop, the hidden icons' arrow) are a
@@ -410,7 +429,7 @@ pub fn bar_tooltip_size(dpi: Dpi, text: &str) -> (i32, i32) {
 /// Vista's tooltip's size for `text` at 100% (2026-12-09; Quick Launch's "Show desktop" on the
 /// Reference PC): the letters' width and 13, 20 high.
 pub fn tooltip_size_vista(text: &str) -> (i32, i32) {
-    (Dpi::P100.letters(false).measure(text) + 13, 20)
+    bar_tooltip_size(Dpi::P100, text)
 }
 
 /// Paints Vista's tooltip for `text` at 100% (`tooltip_size_vista`): its own picture (771), the
@@ -425,7 +444,9 @@ pub fn tooltip_paint_vista(fb: &mut Framebuffer, text: &str, behind: u32) {
         }
     }
     nine(fb, VISTA_TIP, 0, Rect::new(0, 0, w, h), (4, 4, 4, 4));
-    font.draw(fb, 6, text_top(font, 0, h, 0), text, TIP_TEXT);
+    for (y, line) in tip_rows(font, text, h) {
+        font.draw(fb, 6, y, line, TIP_TEXT);
+    }
 }
 
 pub fn tooltip_paint(fb: &mut Framebuffer, dpi: Dpi, text: &str, behind: u32) {
@@ -438,7 +459,9 @@ pub fn tooltip_paint(fb: &mut Framebuffer, dpi: Dpi, text: &str, behind: u32) {
         }
     }
     nine(fb, TIP, 0, Rect::new(0, 0, w, h), (4, 4, 4, 4));
-    font.draw(fb, 6, text_top(font, 0, h, 0), text, TIP_TEXT);
+    for (y, line) in tip_rows(font, text, h) {
+        font.draw(fb, 6, y, line, TIP_TEXT);
+    }
 }
 
 #[cfg(test)]

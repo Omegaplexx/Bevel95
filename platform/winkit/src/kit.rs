@@ -1743,6 +1743,14 @@ pub fn tell_programs_look_changed() {
     }
 }
 
+/// Ask just one companion that survived a restart to reread its settings.
+pub fn tell_program_look_changed(window: HWND) {
+    // SAFETY: an opaque window handle and a registered message with no pointers.
+    if unsafe { PostMessageW(window, look_changed_message(), next_look_stamp(), 0) } == 0 {
+        log_win32("PostMessageW (refresh companion settings)");
+    }
+}
+
 /// Switches a running program's taskbar and Alt+Tab icons to the current look.
 pub fn set_program_icons<H: Hosted>(small: &Icon, big: &Icon) {
     lift::<H, _>(|host| install_icons(host.hwnd, &mut host.icons, [Some(small), Some(big)], host.look.theme.colors.luna));

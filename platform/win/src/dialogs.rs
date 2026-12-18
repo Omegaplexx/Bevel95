@@ -172,6 +172,17 @@ pub fn close() {
     }
 }
 
+/// A power dialog keeps its labels and button positions from when it opened.
+/// The Run window is independent and may contain an unfinished command.
+pub fn close_power_dialog() {
+    if kit::with::<DialogHost, _>(|h| h.form.dialog.kind != DialogKind::Run) == Some(true) {
+        kit::close::<DialogHost>();
+    }
+    if kit::hwnd::<crate::seven_shut_down::ShutDownHost>().is_some() {
+        crate::seven_shut_down::close();
+    }
+}
+
 /// A copy of the screen with every other pixel (counted in 1× pixels) black, shown over
 /// everything, as Windows dimmed the screen behind Shut Down; under XP's style (`gray`) the copy
 /// fading from its colors to gray (`fade_step`), as XP showed the screen behind Turn off computer

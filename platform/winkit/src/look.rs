@@ -6,6 +6,7 @@
 
 
 use bevel_core::config;
+use bevel_core::language::{self, Language};
 use bevel_core::scale::Scale;
 use bevel_core::theme::{self, Depth, Era};
 use windows_sys::Win32::Foundation::{POINT, RECT};
@@ -17,6 +18,21 @@ use windows_sys::Win32::UI::HiDpi::{
 use crate::font;
 use crate::kit::Look;
 use crate::log::data_dir;
+
+/// The display language is independent of the keyboard layout and regional date format.
+/// Let only the programs with translated menus link the words into their executables.
+pub fn select_language(requested: Language) {
+    static CHECKED: std::sync::Once = std::sync::Once::new();
+    CHECKED.call_once(|| language::report_errors(crate::log::log));
+    // SAFETY: this reads a LANGID for the current user and takes no arguments.
+    let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
+    language::select(requested, Language::from_windows(id));
+}
+
+/// Program Manager reads the language at startup and when the bar sends a change of look.
+pub fn load_language() {
+    select_language(settings().language);
+}
 
 /// Makes this process draw in real screen pixels (the pictures are enlarged by whole numbers
 /// here, never smoothed by Windows). Once, before any window.

@@ -77,7 +77,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // (the same 224 letters as 98's VGAFIX.FON: the Notepad survey of 2026-12-01).
     file!("letters/fixedsys-15px", EVERY_LOOK, TrueColor, "fonts/fixedsys-15px.glyphs"),
     // Windows 3.1's System font: VGASYS.FON (Windows 11's vgasys.fon is the 3.1 Reference PC's
-    // file byte for byte), 16 pixels, code page 1252's 224 letters.
+    // file byte for byte), 16 pixels. Polish and Russian additions from VGASYSE/R.FON.
     file!("letters/system-16px", EVERY_LOOK, TrueColor, "fonts/system-16px.glyphs"),
     // Notepad's letters in Windows 2000 and XP: Lucida Console 10 pt (13 px, 8 x 13 cells), as this
     // PC's GDI draws it without smoothing (the same pixels as 2000's and XP's but the comma: the

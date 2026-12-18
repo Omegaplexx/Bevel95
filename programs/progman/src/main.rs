@@ -110,8 +110,9 @@ impl Hosted for Pm {
         kit::close::<RunBox>();
         kit::close::<BoxHost>();
     }
-    /// The bar's size changed: the window follows (its dress stays 3.1's).
+    /// The bar's size or language changed: the window follows (its dress stays 3.1's).
     fn look_changed() {
+        look::load_language();
         let (_, paints) = look::load();
         let shell = look::bar_style().is_bar_less();
         kit::update::<Pm>(|pm| {
@@ -589,6 +590,7 @@ fn main() {
     if instance::existing() {
         return;
     }
+    look::load_language();
     let (_, paints) = look::load();
     let saved = state::parse(&state_file::load(&state_path()).text().unwrap_or_default());
     let (place, zoomed) = match saved.window {

@@ -1,5 +1,6 @@
 //! The settings file: a few `name = value` lines that a person can edit in Notepad.
 
+use crate::language::Language;
 use crate::programs::Shown;
 use crate::scale::{Scale, Way, scale_for_dpi};
 use crate::theme::{Depth, Era};
@@ -7,6 +8,8 @@ use crate::theme::{Depth, Era};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
     pub era: Era,
+    /// The language chosen on the Theme page. Auto follows Windows at each start.
+    pub language: Language,
     /// True Color or 16 Colors (Bevel95 Settings, General page; the bar menu's Bevel95 >
     /// Colors). A file without the line: True Color, as everything was drawn before.
     pub colors: Depth,
@@ -319,6 +322,7 @@ impl Default for Config {
     fn default() -> Config {
         Config {
             era: Era::Win95,
+            language: Language::Auto,
             colors: Depth::TrueColor,
             scale: Some(DEFAULT_SCALE),
             scaling: Way::Even,
@@ -387,6 +391,10 @@ pub const DEFAULT_FILE: &str = "\
 
 # Look: win95, win98 or win2000
 era = win95
+
+# Menu language. Auto follows Windows' display language where available, otherwise English.
+# Choose auto, en, ru, pl, zh-CN, zh-TW or ja.
+language = auto
 
 # The style of the taskbar and Start menu: bar_style = classic (the look above), xp (Windows XP's)
 # or 7 (Windows 7's; its other windows in the Windows 2000 look). Written when you choose XP or 7.
@@ -548,6 +556,10 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 "win98" | "98" => config.era = Era::Win98,
                 "win2000" | "2000" => config.era = Era::Win2000,
                 _ => warn("era must be win95, win98 or win2000"),
+            },
+            "language" => match Language::parse(&value) {
+                Some(language) => config.language = language,
+                None => warn("language must be auto, en, ru, pl, zh-CN, zh-TW or ja"),
             },
             "colors" => match Depth::from_setting(&value) {
                 Some(depth) => config.colors = depth,
@@ -769,6 +781,20 @@ pub fn without_setting(text: &str, key: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_language_setting_keeps_the_choice_including_auto() {
+        assert_eq!(parse("").0.language, Language::Auto);
+        for language in Language::ALL {
+            let text = with_setting(DEFAULT_FILE, "language", language.code());
+            assert_eq!(parse(&text), (Config { language, ..Config::default() }, vec![]));
+            assert_eq!(parse(&text.to_ascii_uppercase()).0.language, language);
+        }
+        let (settings, warnings) = parse("language = pl\nlanguage = unknown\nera = win98");
+        assert_eq!((settings.language, settings.era), (Language::Pl, Era::Win98));
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].starts_with("line 2: language"));
+    }
 
     /// An outside review of 2026-12-12, finding 40: a settings.txt with a setting on two lines (the
     /// last one counts) gets the change where it counts; comments and other settings stay.

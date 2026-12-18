@@ -56,6 +56,7 @@ pub mod icons;
 pub mod kit;
 pub mod kit_corners;
 pub mod kit_letters;
+pub mod language;
 pub mod layout;
 pub mod mail;
 pub mod maximized;
