@@ -5,7 +5,7 @@
 # 等號右邊留白即可顯示英文。
 
 # Language and Start
-Language: = 語言：
+La&nguage: = 語言(&N)：
 Automatic (Windows) = 自動（依 Windows 設定）
 Start = 開始
 start = 開始

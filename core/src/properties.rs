@@ -686,7 +686,7 @@ fn label_of(era: Era, part: Part) -> Option<String> {
         Part::LookVista => Some("Windows &Vista".to_string()),
         Part::LookWin31 => Some("Windows &3.1".to_string()),
         Part::LookList => Some(LOOK_LIST_LABEL.to_string()),
-        Part::LanguageList => Some(tr("Language:").to_string()),
+        Part::LanguageList => Some(tr("La&nguage:").to_string()),
         Part::WinKey(k) => Some(windows_key_label(k).to_string()),
         Part::Lines(s) => Some(lines_label(s).to_string()),
         Part::SizeList => Some(SIZE_LIST_LABEL.to_string()),
@@ -1323,14 +1323,8 @@ impl Properties {
 
     /// The control of the current page whose access key is `ch` (Apply too).
     pub fn access_key(&self, ch: char) -> Option<Part> {
-        let ch = ch.to_ascii_lowercase();
         let parts = controls(self.era, self.xp(), self.current_page()).into_iter().map(|p| shown_part(p, &self.values)).chain([Part::Apply]);
-        parts.filter(|&p| self.enabled(p)).find(|&p| {
-            label_of(self.era, p).is_some_and(|label| {
-                let (text, key) = split_access_key(&label);
-                key.and_then(|k| text.chars().nth(k)).is_some_and(|c| c.to_ascii_lowercase() == ch)
-            })
-        })
+        parts.filter(|&p| self.enabled(p)).find(|&p| label_of(self.era, p).is_some_and(|label| crate::text::matches_access_key(&label, ch)))
     }
 
     /// The option button an arrow key moves to from `part` (within its group), if any.
@@ -4047,6 +4041,32 @@ mod tests {
     }
 
     #[test]
+    fn the_language_access_key_alone_reaches_the_list_in_each_look() {
+        let font = one_glyph_font();
+        let fonts = Fonts { regular: &font, bold: &font };
+        for (era, bar_style) in crate::theme::ALL_SEVEN_LOOKS {
+            for language in [Language::En].into_iter().chain(Language::TRANSLATED) {
+                crate::language::with_language(language, || {
+                    let mut p = Properties::new(Sheet::Bevel95, era, Values { era, bar_style, ..values() });
+                    p.show_page(THEME);
+                    let label = label_of(era, Part::LanguageList).unwrap();
+                    let key = crate::text::access_letter(&label).unwrap();
+                    assert_eq!(p.access_key(key), None, "{language:?} when hidden");
+                    p.language = Some(Language::Auto);
+                    p.changed = true;
+                    let mut w = PropertiesWindow::new(p, &fonts);
+                    for ch in [key, key.to_uppercase().next().unwrap()] {
+                        w.props.focus = Part::LookList;
+                        kit::Form::access(&mut w, ch);
+                        assert_eq!(w.props.focus, Part::LanguageList, "{language:?} {bar_style:?} {ch}");
+                        assert_eq!(w.props.language, Some(Language::Auto));
+                    }
+                });
+            }
+        }
+    }
+
+    #[test]
     fn the_language_list_keeps_the_choice_until_ok_or_apply() {
         let font = one_glyph_font();
         let fonts = Fonts { regular: &font, bold: &font };
@@ -4113,7 +4133,7 @@ mod tests {
                     assert!(frame.y >= PAGE.y && frame.bottom() <= PAGE.bottom());
                     assert!(frame.bottom() <= field.y || frame.y >= field.bottom());
                     assert!(frame.x >= PAGE.x && frame.right() <= PAGE.right());
-                    let label = label_of(era, list).unwrap();
+                    let label = split_access_key(&label_of(era, list).unwrap()).0;
                     let choices = p.choices(list);
                     let mut fb = Framebuffer::new(SIZE.0, SIZE.1, 0);
                     let (_, ops) = crate::kit_letters::record(style.is_seven_like(), || paint(&mut fb, theme, &fonts, &p, &l));

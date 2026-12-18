@@ -6,7 +6,7 @@
 # & をそのまま表示するには && と入力します。右側を空欄にすると英語で表示されます。
 
 # Language and Start
-Language: = 言語:
+La&nguage: = 言語(&N):
 Automatic (Windows) = 自動 (Windows)
 Start = スタート
 start = スタート

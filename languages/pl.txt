@@ -6,7 +6,7 @@
 # Aby użyć wersji angielskiej, zostaw prawą stronę pustą.
 
 # Language and Start
-Language: = Język:
+La&nguage: = &Język:
 Automatic (Windows) = Automatycznie (Windows)
 Start = Start
 start = start

@@ -5,7 +5,7 @@
 # 等号右边留空时显示英文。以 # 开头的行是注释。请用 UTF-8 保存。
 
 # Language and Start
-Language: = 语言：
+La&nguage: = 语言(&N)：
 Automatic (Windows) = 自动（跟随 Windows）
 Start = 开始
 start = 开始

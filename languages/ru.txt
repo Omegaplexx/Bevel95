@@ -6,7 +6,7 @@
 # Чтобы оставить английский текст, не пишите ничего после знака =.
 
 # Language and Start
-Language: = Язык:
+La&nguage: = &Язык:
 Automatic (Windows) = Автоматически (Windows)
 Start = Пуск
 start = пуск
