@@ -84,8 +84,9 @@ pub struct Config {
     pub scale_7: Option<Scale>,
     /// The Vista style's size (`scale_vista`, 2026-12-09): its 1x picture enlarged by whole sizes.
     pub scale_vista: Option<Scale>,
-    /// `seven_aero = yes`: the 7 style's Aero look, its bar and Start menu of glass (2026-12-08);
-    /// no, the default, Windows 7 Basic. `seven_color = sky` (Window Color and Appearance's sixteen
+    /// `seven_aero = yes`: the 7 style's Aero look, its bar and Start menu of glass (2026-12-08); the
+    /// default since 2026-12-18 (the person's decision: people thought Bevel95 had no glass), so a
+    /// file without the line has glass; `no` is Windows 7 Basic. `seven_color = sky` (Window Color and Appearance's sixteen
     /// by name) and `seven_transparency = no` (its Enable transparency box cleared) are Aero's.
     /// Each written only when changed.
     pub seven_aero: bool,
@@ -352,7 +353,8 @@ impl Default for Config {
             scale_xp: None,
             scale_7: None,
             scale_vista: None,
-            seven_aero: false,
+            // Aero by default (2026-12-18); every reader of the setting takes it from here.
+            seven_aero: true,
             seven_color: crate::seven::glass::Colorization::default(),
             seven_transparency: true,
             seven_peek: true,
@@ -401,7 +403,7 @@ language = auto
 # Each style keeps its own size: scale (the classic looks), scale_xp and scale_7.
 # Under XP: xp_drawn = upscaled (above size 1 drawn from Bevel95's larger pictures, the default)
 # or exact (the 1x pictures enlarged); xp_folders = own (Bevel95's XP folder windows, the default)
-# or windows (Windows' own Explorer; by hand only). Under 7: seven_aero = yes draws Windows 7's Aero glass (no, the default: Windows 7 Basic), in
+# or windows (Windows' own Explorer; by hand only). Under 7: seven_aero = yes draws Windows 7's Aero glass (the default; no: Windows 7 Basic), in
 # seven_color = sky (twilight, sea, leaf, lime, sun, pumpkin, ruby, fuchsia, blush, violet,
 # lavender, taupe, chocolate, slate or frost), seven_transparency = no makes it opaque;
 # seven_peek = no: resting on Show desktop no longer peeks at the desktop. Above size 1:
@@ -914,6 +916,19 @@ mod tests {
         for q in QuickSearch::ALL {
             assert_eq!(parse(&with_setting(DEFAULT_FILE, "quick_search", q.setting())).0.quick_search, q);
         }
+    }
+
+    /// Glass by default (2026-12-18): a file without the line (a new one, an old one, an empty one) has
+    /// Aero; an explicit `seven_aero = no` stays Basic; the new file says nothing either way.
+    #[test]
+    fn aero_is_on_unless_the_file_says_no() {
+        assert!(Config::default().seven_aero);
+        assert!(parse("").0.seven_aero);
+        assert!(parse(DEFAULT_FILE).0.seven_aero);
+        assert!(parse("era = win2000\nbar_style = 7\n").0.seven_aero);
+        assert!(!parse("bar_style = 7\nseven_aero = no\n").0.seven_aero);
+        assert!(parse("bar_style = 7\nseven_aero = yes\n").0.seven_aero);
+        assert!(!DEFAULT_FILE.lines().any(|l| l.trim_start().starts_with("seven_aero")), "no line in a new file");
     }
 
     #[test]
