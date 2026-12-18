@@ -1178,6 +1178,7 @@ pub fn run() -> u32 {
 
     let mut settings = load_settings();
     bevel_winkit::look::select_language(settings.language);
+    log_start_language(settings.language, log);
     let saved_style = settings.bar_style;
     // The way back after a failure (the review of brief 112): the bar stopped by an error in a
     // style other than the classic one last time: the classic style for this run, said at every
@@ -1787,6 +1788,15 @@ fn widest_time(font: &Font) -> String {
         .map(|m| time_text(&SYSTEMTIME { wHour: (m / 60) as u16, wMinute: (m % 60) as u16, wSecond: 0, ..t }))
         .max_by_key(|text| font.measure(text))
         .unwrap_or_default()
+}
+
+/// Only the bar's startup reports the choice. Changing looks or opening another program
+/// can also select a language, but must not repeat this line.
+fn log_start_language(requested: Language, write: impl FnOnce(&str)) {
+    if requested == Language::Auto {
+        let code = bevel_core::language::current().code();
+        write(&format!("language: auto = {code}"));
+    }
 }
 
 /// The clock's tooltip uses Windows' long date in the chosen language. The time and the
@@ -7830,6 +7840,18 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_automatic_start_logs_the_resolved_language_code() {
+        for resolved in Language::ALL.into_iter().filter(|&l| l != Language::Auto) {
+            bevel_core::language::with_language(resolved, || {
+                let mut line = String::new();
+                log_start_language(Language::Auto, |s| line.push_str(s));
+                assert_eq!(line, format!("language: auto = {}", resolved.code()));
+                log_start_language(resolved, |_| panic!("an explicit choice needs no resolution"));
+            });
+        }
+    }
 
     #[test]
     fn the_clock_tip_formats_the_same_day_in_each_language() {
