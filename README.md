@@ -94,6 +94,12 @@ Everything is under **Bevel95** in the taskbar's right-click menu.
 - **Updating**: Bevel95 checks for a new version by itself. When there is one, the taskbar's right-click menu shows **Updated version available!** at the top. Download the new installer and run it: it updates your copy and keeps your settings (a portable copy is updated with the new portable zip instead, see below). The check can be switched off in Bevel95 > Settings > General.
 - **Monitor Lines**: Bevel95 > Monitor Lines, at sizes 2x and up.
 
+### Languages
+
+The Start menu, the Start button, the taskbar's menus and the shut down windows can be shown in **English, Russian, Polish, Simplified Chinese, Traditional Chinese, Japanese, Spanish, Portuguese (Brazil) and Portuguese (Portugal)**. Bevel95 follows your Windows language by itself. To choose another, use the Language list in the welcome window, or Bevel95 > Settings > Theme > Language.
+
+This is a first step: Settings, Help and the programs themselves are still in English. If a word is not the one you remember from your Windows, open an [issue](https://github.com/madkmedia/Bevel95/issues) or edit the [language files](languages) and send a pull request.
+
 ### Files and logging
 
 All files and settings are stored in `%LOCALAPPDATA%\Bevel95`, except for portable copies which keep them next to `bevel95.exe`. Every file Bevel95 keeps there, and what each one is for, is listed in [docs/files.md](docs/files.md).
