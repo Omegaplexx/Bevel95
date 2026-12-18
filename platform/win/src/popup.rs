@@ -362,7 +362,7 @@ pub fn open_quick_item_menu(bar: HWND, index: usize, x: i32, y: i32) {
 /// it; brief 70). `all`: every icon of the band instead (only for the leak check of
 /// `bar::WM_QUICK_LAUNCH`, which opens the list also where nothing is left out; it starts nothing).
 pub fn open_quick_list(bar: HWND, all: bool) {
-    let Some((targets, menu, at)) = with_app(|app| {
+    let Some((targets, menu, at, style)) = with_app(|app| {
         let band = app.quick_band()?;
         let rows: Vec<usize> = if all { (0..app.ql.items.len()).collect() } else { band.hidden.clone() };
         if rows.is_empty() {
@@ -381,12 +381,15 @@ pub fn open_quick_list(bar: HWND, all: bool) {
         }
         let (entries, targets): (Vec<_>, Vec<_>) = rows.into_iter().map(|(n, p, t)| ((n, p), t)).unzip();
         let all_names: Vec<String> = (0..app.ql.items.len()).map(name).collect();
-        Some((targets, bevel_core::quick_launch::list_menu(entries, &all_names), at))
+        // Under the Vista look in Vista's own dress (its popup menu, the pictures in the gutter):
+        // a classic cascade there mixed 2000's menu into Vista's bar (2026-12-17).
+        let style = if app.vista() { MenuStyle::Popup } else { MenuStyle::Cascade };
+        Some((targets, bevel_core::quick_launch::list_menu(entries, &all_names), at, style))
     })
     .flatten() else {
         return;
     };
-    open_root(bar, Kind::QuickList(targets), menu, MenuStyle::Cascade, At::Chevron(at));
+    open_root(bar, Kind::QuickList(targets), menu, style, At::Chevron(at));
 }
 
 /// Whether Windows 2000's Quick Launch list is open.
@@ -883,6 +886,17 @@ fn start_finals(kind: &Kind, menu: &mut Menu, layout: &MenuLayout, scale: Scale)
             .into_iter()
             .filter_map(|(i, r)| Some((i, r, often.get(i)?.clone())))
             .collect(),
+        // Quick Launch's "»" list in Vista's dress above size 1 (2026-12-17): each shortcut's own
+        // picture read at the final size (the built-in icons keep theirs, resampled smoothly).
+        Kind::QuickList(targets) if menu.vista && scale.quarters() > 4 => {
+            bevel_core::seven::popup::icon_boxes(menu, layout, bevel_core::seven::Dpi::P100)
+                .into_iter()
+                .filter_map(|(i, r)| match targets.get(i)? {
+                    crate::quick_launch::Target::File(path) => Some((i, r, path.display().to_string())),
+                    crate::quick_launch::Target::Builtin(_) => None,
+                })
+                .collect()
+        }
         _ => return Vec::new(),
     };
     let mut wanted = Vec::new();
@@ -3232,7 +3246,11 @@ fn popup_from_masters(app: &crate::bar::App, popup: &Popup) -> Option<Framebuffe
     } else {
         Letters::Original
     };
-    let (big, _) = hd::upscale(&rec, scale, letters, &bigs);
+    let (mut big, _) = hd::upscale(&rec, scale, letters, &bigs);
+    // The pictures read at their final size (Quick Launch's "»" list under Vista: `start_finals`).
+    for (r, icon) in &popup.finals {
+        paint::draw_final_icon(&mut big, scale, *r, icon);
+    }
     let (w, h) = (scale.len(popup.layout.width), scale.len(popup.layout.height));
     ((big.width, big.height) == (w, h)).then_some(big)
 }

@@ -191,6 +191,26 @@ pub fn layout(menu: &Menu, dpi: Dpi) -> MenuLayout {
     MenuLayout { width, height: y + g.border, rects, shortcut_x: 0, frame: g.border, columns: vec![(0, width)], lines: Vec::new(), scroll: None }
 }
 
+/// The 16 x 16 box of an entry's program picture (an entry `r` of a menu at `dpi`): centred in the
+/// gutter, as Windows' themed menus lay an item's bitmap where a check would go. Only Quick Launch's
+/// "»" list under the Vista look has such entries (2026-12-17; PROVISIONAL: no capture of Vista's
+/// chevron list).
+pub fn icon_box(dpi: Dpi, r: Rect) -> Rect {
+    let g = Geo::of(dpi);
+    Rect::new(g.border + (g.gutter - 16) / 2, r.y + (r.h - 16) / 2, 16, 16)
+}
+
+/// The boxes of the program pictures of `menu`'s entries (`icon_box`), by entry.
+pub fn icon_boxes(menu: &Menu, l: &MenuLayout, dpi: Dpi) -> Vec<(usize, Rect)> {
+    menu.entries
+        .iter()
+        .zip(&l.rects)
+        .enumerate()
+        .filter(|(_, (e, _))| e.kind != EntryKind::Separator && e.mark.is_none() && e.glyph.is_none())
+        .map(|(i, (_, r))| (i, icon_box(dpi, *r)))
+        .collect()
+}
+
 /// Paints a popup menu (`fb` as `layout` makes it).
 pub fn paint(fb: &mut Framebuffer, menu: &Menu, l: &MenuLayout, dpi: Dpi) {
     // (kept only while a recording runs: the menu drawn from its masters above size 1; Vista's from
@@ -245,6 +265,10 @@ pub fn paint(fb: &mut Framebuffer, menu: &Menu, l: &MenuLayout, dpi: Dpi) {
                 MenuGlyph::Close => CLOSE,
             };
             at_size(fb, pic, off, g.border + (g.gutter - pic.w) / 2, r.y + (r.h - pic.h) / 2);
+        }
+        if let (Some(icon), None, None) = (&e.icon, e.mark, e.glyph) {
+            let b = icon_box(dpi, *r);
+            fb.draw_icon(icon, b.x + (b.w - icon.width) / 2, b.y + (b.h - icon.height) / 2);
         }
         // (Vista's unavailable entries in 808080, Menu part 8's; its shortcut texts nearer the
         // right edge: the window menu's "Alt+F4")

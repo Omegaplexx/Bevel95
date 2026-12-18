@@ -3787,6 +3787,27 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         scenes.push(Scene { section: vsection, name: format!("vista-hd-popup-{label}"), caption: "Vista's popup menu drawn from its masters (Vista's own entry under the pointer, check background; the border, face, gutter, check, arrow and separator 7's, byte for byte Vista's at 100%)", image: vista_popup_scene(q) });
         scenes.push(Scene { section: vsection, name: format!("vista-hd-tooltip-{label}"), caption: "Vista's tooltip from its master (771's), its rounded corners' coverage over what is behind", image: vista_tooltip_scene(q) });
     }
+    // 2026-12-17: Quick Launch with many icons under Vista shows them all while the bar has room.
+    for (q, label) in [(4, "1"), (8, "2")] {
+        scenes.push(Scene {
+            section: vsection,
+            name: format!("vista-quick-launch-14-{label}"),
+            caption: "Vista bar 1024 columns wide (1x) with Show desktop, Windows Explorer's stand-in and twelve made-up shortcuts on Quick Launch (2026-12-17): the band grows to show all fourteen, no chevron, the task buttons after it; at 2 drawn from the masters",
+            image: vista_quick_scene(q, 1024, 12, false),
+        });
+        scenes.push(Scene {
+            section: vsection,
+            name: format!("vista-quick-launch-full-{label}"),
+            caption: "The same fourteen icons on a bar of 683 columns (a 1366 wide screen at size 2): the band grows only until the task area keeps one full button and the page arrows; the rest behind the chevron, drawn pushed in while its list is open",
+            image: vista_quick_scene(q, 683, 12, true),
+        });
+        scenes.push(Scene {
+            section: vsection,
+            name: format!("vista-quick-list-{label}"),
+            caption: "Quick Launch's \u{bb} list under Vista in Vista's own popup menu (2026-12-17; before, 2000's classic cascade): each icon in the gutter, its name, the second under the pointer; at 2 from the masters, the pictures resampled smoothly (the bar lays ones read at the size over them)",
+            image: vista_quick_list_scene(q),
+        });
+    }
     scenes.push(Scene { section: vsection, name: "vista-hd-orb-2".into(), caption: "The Vista orb at 2: resting, under the pointer, held, the menu open; each the cap above the bar and the bar's part from one sample", image: vista_orb_scene(8) });
     scenes.push(Scene { section: vsection, name: "vista-hd-list-2".into(), caption: "Vista's group list at 2 from its masters: the dark face, the second entry under the pointer, the windows' pictures (the first given large), white names", image: vista_list_scene(8) });
     // 2026-12-15, stage 5: DWM's frame from the new material, the box of hidden icons, the Jump
@@ -5003,6 +5024,61 @@ fn vista_popup_scene(quarters: i32) -> Framebuffer {
     let mut menu = Menu::new(entries);
     menu.hover = Some(3);
     menu.show_keys = true;
+    menu.vista = true;
+    menu.seven_dpi = Some(dpi);
+    let layout = bevel_core::seven::popup::layout(&menu, dpi);
+    let mut fb = Framebuffer::new(layout.width, layout.height, rgb(0x000000));
+    if quarters == 4 {
+        bevel_core::seven::popup::paint(&mut fb, &menu, &layout, dpi);
+        return fb;
+    }
+    let ((), rec) = bevel_core::seven4::popup::record(|| bevel_core::seven::popup::paint(&mut fb, &menu, &layout, dpi));
+    bevel_core::seven4::popup::upscale(&rec.expect("the popup was recorded"), Scale::from_quarters(quarters), bevel_core::seven4::bar::Letters::Smooth, &[]).0
+}
+
+/// The made-up pictures of `n` shortcuts (the golden's four, in turn).
+fn made_up_shortcuts(n: usize) -> Vec<Option<Icon>> {
+    [&COMPUTER, &DOCUMENT, &MAIL, &FOLDER].iter().cycle().take(n).map(|a| Some(icon(a, 1))).collect()
+}
+
+/// The Vista bar `width` 1x columns wide at Bevel95's size `quarters` with Quick Launch's Show
+/// desktop, Windows Explorer's stand-in (a folder) and `shortcuts` made-up shortcuts, three windows,
+/// two notification icons and the clock (`open`: six notification icons, two of them the system's,
+/// and the chevron's list open).
+fn vista_quick_scene(quarters: i32, width: i32, shortcuts: usize, open: bool) -> Framebuffer {
+    let theme = &bevel_core::theme::WINVISTA;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    let mut icons = vec![Some(bevel_core::vista::show_desktop_picture()), Some(icon(&FOLDER, 1))];
+    icons.extend(made_up_shortcuts(shortcuts));
+    let bar = Bar {
+        tasks: vec![task("Inbox - Mail", &MAIL, TaskState::Active), task("Notes", &DOCUMENT, TaskState::Normal), task("Pictures", &FOLDER, TaskState::Normal)],
+        tray: [&COMPUTER, &FOLDER, &MAIL, &DOCUMENT, &COMPUTER, &FOLDER].iter().take(if open { 6 } else { 2 }).map(|a| Some(icon(a, 1))).collect(),
+        system_icons: if open { 2 } else { 0 },
+        xp_arrow: Some(false),
+        clock: "3:45 PM".into(),
+        clock_widest: WIDEST.into(),
+        quick_launch: Some(bevel_core::quick_launch::Band { icons, hot: Some(3), list_open: open, ..Default::default() }),
+        ..Bar::default()
+    };
+    let mut fb = Framebuffer::new(width, bevel_core::vista::H, 0);
+    if quarters == 4 {
+        paint::paint_bar(&mut fb, theme, &fonts, &bar);
+        return fb;
+    }
+    let (_, rec) = bevel_core::vista4::bar::record(|| paint::paint_bar(&mut fb, theme, &fonts, &bar));
+    bevel_core::vista4::bar::upscale(&rec.expect("the Vista bar was recorded"), Scale::from_quarters(quarters), bevel_core::seven4::bar::Letters::Smooth)
+}
+
+/// Quick Launch's "»" list under Vista (`quick_launch::list_menu` in Vista's popup dress, as the bar
+/// opens it): five made-up shortcuts, the second under the pointer.
+fn vista_quick_list_scene(quarters: i32) -> Framebuffer {
+    let dpi = bevel_core::seven::Dpi::P100;
+    let names = ["Notes", "Mail", "Pictures", "Calculator", "My Documents"];
+    let rows: Vec<(String, Option<Icon>)> = names.iter().map(|n| n.to_string()).zip(made_up_shortcuts(names.len())).collect();
+    let all: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+    let mut menu = bevel_core::quick_launch::list_menu(rows, &all);
+    menu.hover = Some(1);
     menu.vista = true;
     menu.seven_dpi = Some(dpi);
     let layout = bevel_core::seven::popup::layout(&menu, dpi);

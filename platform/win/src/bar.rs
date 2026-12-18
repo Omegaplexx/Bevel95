@@ -301,7 +301,7 @@ pub static WM_TEST_OPEN: Private = Private::new("Bevel95.Bar.TestOpen");
 
 /// Whether this bar answers `WM_TEST_OPEN`: started with `BEVEL95_TEST_OPEN=1` (read once, as
 /// `perf::enabled` reads its switch).
-fn test_open_on() -> bool {
+pub(crate) fn test_open_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| test_open_switch(std::env::var_os("BEVEL95_TEST_OPEN").as_deref()))
 }
@@ -5857,7 +5857,11 @@ fn final_pictures(app: &App, state: &mut Bar, width_1x: i32) -> Vec<(Rect, Icon)
             // (`xp_icons`' rule; at size 1 the band's own, as XP drew it), the person's shortcut's
             // own from the store, as a task button's program file.
             LiveIcon::Quick(i) => match app.ql.items.get(i) {
-                // (Vista's built-in icons are drawn by `vista4::bar`: Show desktop from its master)
+                // (Vista's Windows Explorer: the picture it borrows from 7 at the final size, never its
+                // 16 resampled, 2026-12-17; Show desktop is drawn by `vista4::bar` from its master)
+                Some(bevel_core::quick_launch::Item::Builtin(bevel_core::quick_launch::Builtin::WindowsExplorer)) if app.vista() => {
+                    Some(bevel_core::style_pictures::seven_window(bevel_core::window_icons::ClassicWindow::Folder, side))
+                }
                 Some(bevel_core::quick_launch::Item::Builtin(_)) if app.vista() => None,
                 Some(bevel_core::quick_launch::Item::Builtin(b)) if side > 16 => {
                     Some(bevel_core::xp_icons::icon(bevel_core::quick_launch::xp_picture(*b), side))
@@ -5888,6 +5892,17 @@ fn final_pictures(app: &App, state: &mut Bar, width_1x: i32) -> Vec<(Rect, Icon)
         if let Some(p) = picture {
             state.drawn_later.push(which);
             out.push((r, p));
+        }
+    }
+    // Vista: every shortcut of Quick Launch at its final size, also those in the "»" list, so the
+    // list has them sharp when it opens (2026-12-17).
+    if app.vista() && app.quick_launch_on() {
+        let side = app.final_scale().len(16);
+        for s in &app.ql.shortcuts {
+            let key = (s.path.display().to_string(), side);
+            if !wanted.contains(&key) {
+                wanted.push(key);
+            }
         }
     }
     seven_store::want_sized(Asker::BarSized, &wanted);
