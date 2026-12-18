@@ -132,10 +132,12 @@ fn pictures(lang: Language) -> Vec<(String, Framebuffer)> {
         let scale = Scale::whole(size);
         let mut add = |scene: &str, image| images.push((format!("lang-{}-{scene}-{size}", lang.code()), image));
         // 3.1 has no Start button. Vista and 7 have one without lettering.
-        add("win95-button", button(&WIN95, &classic, scale));
-        add("win98-button", button(&WIN98, &classic, scale));
+        let cjk = matches!(lang, Language::Ja | Language::ZhCn | Language::ZhTw);
+        add(if cjk { "win95-button-clear" } else { "win95-button" }, button(&WIN95, &classic, scale));
+        add(if cjk { "win98-button-clear" } else { "win98-button" }, button(&WIN98, &classic, scale));
         add("win2000-button", button(&WIN2000, &later, scale));
-        add("winxp-button", button(&WINXP, &later, scale));
+        let xp = if cjk && size == 1 { "winxp-button-clear" } else { "winxp-button" };
+        add(xp, button(&WINXP, &later, scale));
         add("vista-button", vista_button(scale));
         add("win7-button", button(&WIN7, &later, scale));
         add("win95-menu", scale.enlarge(&win95));
@@ -152,6 +154,42 @@ fn pictures(lang: Language) -> Vec<(String, Framebuffer)> {
         assert_eq!((big.width, big.height), (2 * small.width, 2 * small.height), "{name}");
     }
     images
+}
+
+/// Retain the earlier pictures to guard the unmodified flag, bevel and XP background.
+#[test]
+fn the_start_button_changes_stay_within_the_word() {
+    for lang in ["ja", "zh-CN", "zh-TW"] {
+        for look in ["win95", "win98", "winxp"] {
+            let xp = look == "winxp";
+            for size in 1..=if xp { 1 } else { 2 } {
+                let read = |suffix: &str| {
+                    let name = format!("lang-{lang}-{look}-button{suffix}-{size}.png");
+                    read_png(&test_dir("golden").join(name)).unwrap()
+                };
+                let (old, new) = (read(""), read("-clear"));
+                let pad = if xp { 0 } else { 2 * size };
+                assert_eq!((old.width + 2 * pad, old.height), (new.width, new.height));
+                for y in 0..old.height {
+                    for x in 0..old.width {
+                        let offset = if xp {
+                            if x >= 31 && x < old.width - 16 {
+                                continue;
+                            }
+                            0
+                        } else if x < 20 * size {
+                            0
+                        } else if x >= old.width - 3 * size {
+                            2 * pad
+                        } else {
+                            pad
+                        };
+                        assert_eq!(old.get(x, y), new.get(x + offset, y), "{lang} {look} {x},{y}");
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Keep the original as a check that only the Japanese title changed.

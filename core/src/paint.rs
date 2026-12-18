@@ -453,8 +453,9 @@ fn paint_start(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, r: Rect, pres
     let (dx, dy) = if pressed { s.pressed_shift } else { (0, 0) };
     let content = r.inset(2 + s.pad_x + dx, 2 + s.pad_y + dy, 2 + s.pad_x - dx, 2 + s.pad_y - dy);
     fb.draw_icon(&start_flag(), content.x, content.y);
-    let x = content.x + s.icon + s.icon_gap;
-    label(fb, fonts.bold, x, content.y, theme.text.label_baseline, crate::language::tr(s.label), c.text);
+    let word = crate::language::tr(s.label);
+    let x = content.x + s.icon + s.icon_gap + layout::start_word_pad(theme, word);
+    label(fb, fonts.bold, x, content.y, theme.text.label_baseline, word, c.text);
     if pressed && s.focus_rect {
         focus_rect(fb, r.inset(3, 3, 3, 3));
     }

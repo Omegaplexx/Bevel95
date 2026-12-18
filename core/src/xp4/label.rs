@@ -43,9 +43,36 @@ pub(crate) fn paint(fb: &mut Framebuffer, cut: &Icon, state: i32, text: &'static
     let r = place(text);
     for shadow in [true, false] {
         let part = Master::StartLabel { text, shadow };
-        let pic = shrunk(part, 0, r.w, r.h);
+        let pic = if !shadow && text.chars().any(crate::text::extra::east_asian) {
+            super::shrunk_with(part, 0, r.w, r.h, || native_ink(text, r))
+        } else {
+            shrunk(part, 0, r.w, r.h)
+        };
         paint_part_as(part, fb, &pic, 1, 0, (0, 0, 0, 0), r, false);
     }
+}
+
+/// One-pixel strokes in Han and kana lose contrast when slanted and filtered twice.
+/// At 1x keep each stroke fully white and use the fractional part of its lean
+/// only on the outside edge. The shadow and larger masters stay smooth.
+fn native_ink(text: &str, r: Rect) -> Icon {
+    let mut ink = Framebuffer::new(r.w, r.h, 0);
+    BOLD.draw(&mut ink, PAD, PAD, text, u32::MAX);
+    for (y, row) in ink.pixels.chunks_exact_mut(r.w as usize).enumerate() {
+        let fifths = PAD + BOLD.ascent - y as i32;
+        let shift = (fifths + 2).div_euclid(5);
+        row.rotate_right(shift.rem_euclid(r.w) as usize);
+        let rest = fifths - shift * 5;
+        if rest != 0 {
+            for x in 1..row.len() {
+                let (from, to) = if rest > 0 { (x - 1, x) } else { (x, x - 1) };
+                if row[from] == u32::MAX && row[to] == 0 {
+                    row[to] = ((rest.unsigned_abs() * 51) << 24) | 0xFFFFFF;
+                }
+            }
+        }
+    }
+    Icon { width: r.w, height: r.h, pixels: ink.pixels }
 }
 
 /// Like the English masters, white on a soft 454C10 shadow one pixel right and down. The slope
@@ -100,6 +127,27 @@ mod tests {
     use crate::text::{Fonts, extra::with_metrics};
     use crate::theme::WINXP;
     use crate::xp4::record;
+
+    #[test]
+    fn the_native_han_and_kana_strokes_keep_their_full_weight_on_xp() {
+        for lang in [Language::Ja, Language::ZhCn, Language::ZhTw] {
+            crate::text::extra::fixtures::language_fixture(lang, || {
+                let text = translation().unwrap();
+                let r = place(text);
+                let mut fb = Framebuffer::new(width(), 30, 0);
+                let cut = Icon { width: 22, height: 30, pixels: vec![0; 22 * 30] };
+                let (_, ops) = record(|| paint(&mut fb, &cut, 0, text));
+                let word = ops.iter().find(|op| op.master == Master::StartLabel { text, shadow: false }).unwrap();
+                let mut plain = Framebuffer::new(r.w, r.h, 0);
+                BOLD.draw(&mut plain, PAD, PAD, text, u32::MAX);
+                let rows = |pixels: &[u32]| {
+                    pixels.chunks_exact(r.w as usize).map(|row| row.iter().filter(|&&p| p == u32::MAX).count()).collect::<Vec<_>>()
+                };
+                assert!(rows(&plain.pixels).iter().sum::<usize>() > 0);
+                assert_eq!(rows(&word.pic.pixels), rows(&plain.pixels), "{lang:?}");
+            });
+        }
+    }
 
     #[test]
     fn the_translated_word_replaces_the_whole_english_cut_in_every_state() {

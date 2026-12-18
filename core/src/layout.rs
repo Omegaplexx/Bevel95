@@ -179,10 +179,17 @@ pub fn row_of(layout: &BarLayout, index: usize) -> usize {
     layout.scroll.map_or(0, |s| index / s.per_row.max(1))
 }
 
+/// Full-cell glyphs in 95 and 98 have virtually no side bearings. Leave a little
+/// room on both sides of the word, keeping the flag in its original position.
+pub(crate) fn start_word_pad(theme: &Theme, word: &str) -> i32 {
+    if theme.era != crate::theme::Era::Win2000 && word.chars().any(crate::text::extra::east_asian) { 2 } else { 0 }
+}
+
 /// The Start button: as wide as its contents (bevel, padding, flag, gap, bold label).
 pub fn start_button(theme: &Theme, fonts: &Fonts) -> Rect {
     let s = &theme.start;
-    let label = fonts.bold.measure(crate::language::tr(s.label));
+    let word = crate::language::tr(s.label);
+    let label = fonts.bold.measure(word) + 2 * start_word_pad(theme, word);
     let w = 2 + s.pad_x + s.icon + s.icon_gap + label + s.label_margin_right + s.pad_x + 2;
     Rect::new(s.margin_left, theme.bar.item_y(), w, theme.bar.item_h())
 }
@@ -441,11 +448,16 @@ mod tests {
                         if theme.bar_style == BarStyle::Classic {
                             // The pressed label is closest to the frame. Allow for the dotted focus line.
                             let m = theme.start;
-                            let x = start.x + 2 + m.pad_x + m.icon + m.icon_gap + m.pressed_shift.0;
+                            let pad = start_word_pad(theme, tr("Start"));
+                            let x = start.x + 2 + m.pad_x + m.icon + m.icon_gap + pad + m.pressed_shift.0;
                             let y = start.y + 2 + m.pad_y + theme.text.label_baseline - bold.ascent + m.pressed_shift.1;
                             let word = s.rect(Rect::new(x, y, bold.measure(tr("Start")), bold.height));
                             let inside = s.rect(start.inset(3, 3, 3 + i32::from(m.focus_rect), 3));
                             assert!(word.right() <= inside.right(), "{lang:?} {} {q}/4", theme.font_face);
+                            if matches!(lang, Language::ZhCn | Language::ZhTw | Language::Ja) && theme.era != crate::theme::Era::Win2000 {
+                                assert_eq!(pad, 2);
+                                assert!(word.right() + s.len(pad) <= inside.right(), "{lang:?} {q}/4");
+                            }
                             assert!(word.y >= inside.y && word.bottom() <= inside.bottom());
                         }
                     }
