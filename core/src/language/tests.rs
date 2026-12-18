@@ -45,6 +45,34 @@ fn malformed_lines_are_isolated_and_the_log_never_contains_the_text() {
     assert!(add(&mut HashMap::new(), b"A && &B = &B").is_ok());
 }
 
+/// A review of 2026-12-18: one line of thousands of letters (from a pull request) is skipped, so no
+/// menu or window grows to thousands of pixels; a phrase up to four times its English (at least 32
+/// characters) stays.
+#[test]
+fn an_overlong_phrase_is_skipped_and_never_widens_a_menu() {
+    let long = |n: usize, c: char| std::iter::repeat_n(c, n).collect::<String>();
+    let file = format!(
+        "Run = {}\nHelp = {}\nShut Down = {}\nShut = {}\n{} = ok\nB = {}\n",
+        long(10_000, 'x'),
+        long(5_000, '漢'),
+        long(36, 'ж'),
+        long(33, 'y'),
+        long(100, 'k'),
+        long(32, 'z'),
+    );
+    let words = read(Box::leak(file.into_bytes().into_boxed_slice()));
+    assert_eq!(words.errors, [(1, "phrase too long"), (2, "phrase too long"), (4, "phrase too long")]);
+    assert_eq!(words.entries.len(), 3);
+    assert_eq!(words.entries["Shut Down"].chars().count(), 36);
+    assert_eq!(words.entries["B"].chars().count(), 32);
+    // The limit is in characters, not bytes: 36 Cyrillic letters are 72 bytes.
+    assert!(words.entries["Shut Down"].len() > 36);
+    // Every phrase in the five files is within its limit.
+    for lang in Language::TRANSLATED {
+        assert!(lang.words().errors.is_empty(), "{lang:?} {:?}", lang.words().errors);
+    }
+}
+
 #[test]
 fn absent_phrases_and_look_specific_keys_have_plain_english_fallbacks() {
     with_language(Language::Pl, || {

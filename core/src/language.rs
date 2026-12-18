@@ -181,8 +181,11 @@ fn add(entries: &mut HashMap<&'static str, &'static str>, line: &'static [u8]) -
     if value.is_empty() {
         return Ok(());
     }
-    if value.len() > 2048 || value.contains('=') {
+    if value.contains('=') {
         return Err("unexpected text after phrase");
+    }
+    if value.chars().count() > longest(key) {
+        return Err("phrase too long");
     }
     if !same_fields(key, value) {
         return Err("wrong placeholders");
@@ -195,6 +198,14 @@ fn add(entries: &mut HashMap<&'static str, &'static str>, line: &'static [u8]) -
     }
     entries.insert(key, value);
     Ok(())
+}
+
+/// The most characters a translation of `key` may have: four times its English, at least 32 and at
+/// most 256. Menus and windows grow to fit their words, so without a limit one line of a file could
+/// make a menu thousands of pixels wide (a review of 2026-12-18). The longest phrase in the files
+/// then was 114 characters.
+fn longest(key: &str) -> usize {
+    (english(key).chars().count() * 4).clamp(32, 256)
 }
 
 fn markers(text: &str) -> Result<usize, &'static str> {
