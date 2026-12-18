@@ -1206,6 +1206,72 @@ impl Font {
 mod stored_tests {
     use super::*;
 
+    const WESTERN: &str = "áéíóúñü¿¡ãõâêôçàÁÉÍÓÚÑÜÃÕÂÊÔÇÀ";
+
+    /// Each classic face, XP's smoothed letters and the full ClearType sheets have
+    /// these letters already. Keep their own drawing even when a source is installed.
+    #[test]
+    fn spanish_and_portuguese_use_the_stored_letters() {
+        use crate::scale::Scale;
+
+        struct NoFetch;
+        impl extra::Source for NoFetch {
+            fn fetch(&self, want: &extra::Want<'_>, ch: char) -> Option<extra::Fetched> {
+                panic!("asked for a stored {ch} in {want:?}");
+            }
+        }
+
+        fn check(font: &Font, scales: &[Scale]) {
+            for ch in WESTERN.chars() {
+                let g = font.glyph(ch);
+                assert_eq!(g.ch, ch, "{} at {} px", font.name, font.em_pixels());
+                assert!(g.advance > 0 && g.ink.iter().any(|&b| b), "{ch} in {}", font.name);
+                let mut cell = Framebuffer::new(g.advance + 8, font.height, 0);
+                assert_eq!(font.draw(&mut cell, 4, 0, &ch.to_string(), 0xFFFFFF), g.advance);
+                for &scale in scales {
+                    let picture = scale.enlarge(&cell);
+                    assert!(picture.pixels.iter().any(|&p| p != 0), "{ch} in {} at {scale}", font.name);
+                }
+            }
+        }
+
+        extra::with_source(std::sync::Arc::new(NoFetch), || {
+            let sizes = [Scale::ONE, Scale::from_quarters(6), Scale::whole(2)];
+            for (face, px, bold) in stored_list() {
+                check(&stored(face, px, bold).unwrap(), &sizes);
+            }
+            for font in [xp_caption(), xp_user_name(), segoe_caption(), tahoma_cleartype(false), tahoma_cleartype(true)] {
+                check(font, &sizes);
+            }
+            // Vista and 7 can enlarge the original letters or draw at the final size.
+            check(segoe(12, false), &sizes);
+            for px in [15, 18, 21, 24] {
+                check(segoe(px, false), &[Scale::ONE]);
+            }
+        });
+    }
+
+    /// Segoe UI Bold and Italic store only printable ASCII. The same face on
+    /// Windows provides the rest. Check the recorded metrics at every native size.
+    #[test]
+    fn spanish_and_portuguese_keep_their_accents_in_segoe_bold_and_italic() {
+        use crate::language::Language;
+
+        for lang in [Language::Es, Language::PtBr, Language::PtPt] {
+            extra::with_metrics(lang, || {
+                for px in [12, 15, 18, 21, 24] {
+                    for font in [segoe_bold(px), segoe(px, true)] {
+                        for ch in WESTERN.chars() {
+                            let g = font.glyph(ch);
+                            assert_eq!(g.ch, ch, "{lang:?} {} at {px} px", font.name);
+                            assert!(g.advance > 0 && g.ink.iter().any(|&b| b), "{ch} in {} at {px} px", font.name);
+                        }
+                    }
+                }
+            });
+        }
+    }
+
     /// Every built-in font reads, with every alphabet's letters (the review of brief 89).
     #[test]
     fn every_stored_font_reads() {

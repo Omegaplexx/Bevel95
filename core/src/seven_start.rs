@@ -721,13 +721,16 @@ mod tests {
         assert_eq!(fitted_scale(requested, sm::W, 768), requested);
         for lang in Language::TRANSLATED {
             crate::text::extra::with_metrics(lang, || {
-                for (w, h) in [(800, 600), (768, 1366), (1920, 1080)] {
+                for (w, h) in [(800, 600), (768, 1366), (1366, 768), (1920, 1080)] {
                     let screen = Rect::new(-w, 0, w, h);
                     let button = Rect::new(-w, h - 80, 108, 80);
                     let room = requested.old_fit(button.y);
                     for m in [menu("User", &[], room, Dpi::P100), vista_menu("User", &[], room, false)] {
                         let l = layout(&m);
                         let s = fitted_scale(requested, l.width, w);
+                        if w == 1366 {
+                            assert_eq!(s, requested, "{lang:?}");
+                        }
                         let (width, height) = (s.len(l.width), s.len(l.height));
                         let (x, y) = crate::layout::place_start_menu(button, width, height, screen);
                         assert_eq!((x, y + height), (button.x, button.y));

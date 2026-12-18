@@ -505,6 +505,14 @@ mod tests {
                     };
                     let opts = StartOptions { favorites: true, ..StartOptions::default() };
                     let root = menu(era, opts, "A&B", |_| None);
+                    let scale = Scale::whole(2);
+                    let screen = crate::fb::Rect::new(0, 0, 1366, 768);
+                    let mut button = scale.rect(crate::layout::start_button(theme, &fonts));
+                    button.y += screen.h - scale.len(theme.bar.height);
+                    let long = long_rule(era, LongKind::Other, false);
+                    let (shown, x, y) = place_start(theme, &fonts, era, &root, MenuStyle::Start, long, 0, scale, screen, button);
+                    assert!(x >= 0 && x + scale.len(shown.width) <= screen.w, "{lang:?} {era:?}");
+                    assert!(y >= 0 && y + scale.len(shown.height) <= button.y, "{lang:?} {era:?}");
                     for (entry, row) in entries(era, opts).iter().zip(&root.entries) {
                         let expected = !matches!(entry, None | Some(WindowsUpdate));
                         assert_eq!(text::split_access_key(&row.label).1.is_some(), expected, "{lang:?} {era:?} {}", row.label);

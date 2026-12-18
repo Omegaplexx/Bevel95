@@ -1868,7 +1868,12 @@ fn drop_frame(font: &Font, p: &Properties, list: Part) -> Option<Rect> {
     let w = field.w.max(widest);
     let x = field.x.min(SIZE.0 - 4 - w);
     let h = choices.len() as i32 * DROP_ROW_H + 2;
-    let above = matches!(list, Part::AeroList | Part::LanguageList) && field.bottom() + h > SIZE.1 - 4;
+    // Ten language choices would cover OK and Cancel even on the shorter Theme page.
+    let above = match list {
+        Part::LanguageList => field.bottom() + h > PAGE.bottom(),
+        Part::AeroList => field.bottom() + h > SIZE.1 - 4,
+        _ => false,
+    };
     let y = if above { field.y - h } else { field.bottom() };
     Some(Rect::new(x, y, w, h))
 }

@@ -341,7 +341,13 @@ pub fn layout(dialog: &Dialog) -> DialogLayout {
                 (Part::No, button(171, 183, 78)),
                 (Part::Help, button(255, 183, 78)),
             ]);
-            (347, 222, tr("95/98: Shut Down Windows"), parts)
+            // Spanish 95 still used 3.1's "Salir de Windows". 98 changed it to "Cerrar Windows".
+            let title = if current() == Language::Es {
+                tr("Exit Windows")
+            } else {
+                tr("95/98: Shut Down Windows")
+            };
+            (347, 222, title, parts)
         }
         (DialogKind::ShutDown, Era::Win98) => {
             // The option rows are 12 dialog units apart, rounded to pixels: 19 or 20.

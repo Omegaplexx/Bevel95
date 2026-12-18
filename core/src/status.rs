@@ -212,14 +212,21 @@ fn speed(bps: u64) -> String {
         b if b >= 1_000 => (format!("{:.1}", b as f64 / 1e3), tr("Kbps")),
         b => (b.to_string(), tr("bps")),
     };
-    let number = if matches!(current(), Language::Ru | Language::Pl) { number.replace('.', ",") } else { number };
+    let number = match current() {
+        Language::Ru | Language::Pl | Language::Es | Language::PtBr | Language::PtPt => number.replace('.', ","),
+        _ => number,
+    };
     format!("{number} {unit}")
 }
 
 /// A count with thousands separators ("12,345"), as Windows wrote counts in English.
 fn grouped(n: u64) -> String {
     let digits = n.to_string();
-    let separator = if matches!(current(), Language::Ru | Language::Pl) { ' ' } else { ',' };
+    let separator = match current() {
+        Language::Ru | Language::Pl | Language::PtPt => ' ',
+        Language::Es | Language::PtBr => '.',
+        _ => ',',
+    };
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
         if i > 0 && (digits.len() - i).is_multiple_of(3) {
@@ -341,6 +348,17 @@ mod tests {
         assert_eq!(grouped(0), "0");
         assert_eq!(grouped(999), "999");
         assert_eq!(grouped(1000), "1,000");
+    }
+
+    #[test]
+    fn spanish_and_portuguese_network_counts_use_local_separators() {
+        for language in [Language::Es, Language::PtBr, Language::PtPt] {
+            crate::language::with_language(language, || {
+                assert_eq!(speed(866_700_000), "866,7 Mbps");
+                let count = if language == Language::PtPt { "1 234 567" } else { "1.234.567" };
+                assert_eq!(grouped(1_234_567), count);
+            });
+        }
     }
 
     #[test]

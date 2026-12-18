@@ -117,6 +117,9 @@ fn pictures(lang: Language) -> Vec<(String, Framebuffer)> {
         Language::ZhCn => "王伟",
         Language::ZhTw => "陳怡君",
         Language::Ja => "田中",
+        Language::Es => "Inés",
+        Language::PtBr => "João",
+        Language::PtPt => "Inês",
         _ => unreachable!(),
     };
     let (ms, ms_bold) = stored(&WIN95);

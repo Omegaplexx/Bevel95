@@ -393,7 +393,7 @@ pub const DEFAULT_FILE: &str = "\
 era = win95
 
 # Menu language. Auto follows Windows' display language where available, otherwise English.
-# Choose auto, en, ru, pl, zh-CN, zh-TW or ja.
+# Choose auto, en, ru, pl, zh-CN, zh-TW, ja, es, pt-BR or pt-PT.
 language = auto
 
 # The style of the taskbar and Start menu: bar_style = classic (the look above), xp (Windows XP's)
@@ -559,7 +559,7 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
             },
             "language" => match Language::parse(&value) {
                 Some(language) => config.language = language,
-                None => warn("language must be auto, en, ru, pl, zh-CN, zh-TW or ja"),
+                None => warn("language must be auto, en, ru, pl, zh-CN, zh-TW, ja, es, pt-BR or pt-PT"),
             },
             "colors" => match Depth::from_setting(&value) {
                 Some(depth) => config.colors = depth,

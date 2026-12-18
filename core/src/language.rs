@@ -20,11 +20,17 @@ pub enum Language {
     ZhCn,
     ZhTw,
     Ja,
+    Es,
+    PtBr,
+    PtPt,
 }
 
 impl Language {
-    pub const ALL: [Self; 7] = [Self::Auto, Self::En, Self::Ru, Self::Pl, Self::ZhCn, Self::ZhTw, Self::Ja];
-    pub const TRANSLATED: [Self; 5] = [Self::Ru, Self::Pl, Self::ZhCn, Self::ZhTw, Self::Ja];
+    pub const ALL: [Self; 10] = [
+        Self::Auto, Self::En, Self::Ru, Self::Pl, Self::ZhCn, Self::ZhTw, Self::Ja, Self::Es, Self::PtBr, Self::PtPt,
+    ];
+    pub const TRANSLATED: [Self; 8] =
+        [Self::Ru, Self::Pl, Self::ZhCn, Self::ZhTw, Self::Ja, Self::Es, Self::PtBr, Self::PtPt];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -35,6 +41,9 @@ impl Language {
             Self::ZhCn => "zh-CN",
             Self::ZhTw => "zh-TW",
             Self::Ja => "ja",
+            Self::Es => "es",
+            Self::PtBr => "pt-BR",
+            Self::PtPt => "pt-PT",
         }
     }
 
@@ -47,6 +56,9 @@ impl Language {
             Self::ZhCn => "简体中文",
             Self::ZhTw => "繁體中文",
             Self::Ja => "日本語",
+            Self::Es => "Español",
+            Self::PtBr => "Português (Brasil)",
+            Self::PtPt => "Português (Portugal)",
         }
     }
 
@@ -60,6 +72,9 @@ impl Language {
             0x19 => Self::Ru,
             0x15 => Self::Pl,
             0x11 => Self::Ja,
+            0x0a => Self::Es,
+            0x16 if lang_id == 0x0416 => Self::PtBr,
+            0x16 => Self::PtPt,
             0x04 => match lang_id {
                 0x0404 | 0x0c04 | 0x1404 | 0x7c04 => Self::ZhTw,
                 0x0004 | 0x0804 | 0x1004 => Self::ZhCn,
@@ -76,6 +91,9 @@ impl Language {
             Self::ZhCn => include_bytes!("../../languages/zh-CN.txt"),
             Self::ZhTw => include_bytes!("../../languages/zh-TW.txt"),
             Self::Ja => include_bytes!("../../languages/ja.txt"),
+            Self::Es => include_bytes!("../../languages/es.txt"),
+            Self::PtBr => include_bytes!("../../languages/pt-BR.txt"),
+            Self::PtPt => include_bytes!("../../languages/pt-PT.txt"),
             Self::En | Self::Auto => &[],
         }
     }

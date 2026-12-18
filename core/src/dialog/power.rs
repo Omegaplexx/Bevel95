@@ -279,6 +279,15 @@ mod tests {
     }
 
     #[test]
+    fn spanish_windows_95_keeps_the_earlier_exit_title() {
+        crate::language::with_language(Language::Es, || {
+            let title = |era| layout(&Dialog::new(DialogKind::ShutDown, era)).title;
+            assert_eq!(title(Era::Win95), "Salir de Windows");
+            assert_eq!(title(Era::Win98), "Cerrar Windows");
+        });
+    }
+
+    #[test]
     fn translated_choices_fit_their_hit_areas_and_have_distinct_keys() {
         for lang in Language::TRANSLATED {
             text::extra::with_metrics(lang, || {

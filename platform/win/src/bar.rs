@@ -1811,7 +1811,8 @@ fn tooltip_date(day: &SYSTEMTIME, language: bevel_core::language::Language) -> S
         Language::Ru => Some(wide("ru-RU")),
         Language::Pl => Some(wide("pl-PL")),
         Language::Ja => Some(wide("ja-JP")),
-        Language::ZhCn | Language::ZhTw => Some(wide(language.code())),
+        Language::Es => Some(wide("es-ES")),
+        Language::ZhCn | Language::ZhTw | Language::PtBr | Language::PtPt => Some(wide(language.code())),
         Language::Auto | Language::En => None,
     };
     let mut buf = [0u16; 128];

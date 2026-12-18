@@ -19,7 +19,14 @@ fn display_languages_are_resolved_independently_of_the_keyboard() {
         (0x0404, ZhTw),
         (0x0c04, ZhTw),
         (0x1404, ZhTw),
-        (0x0416, En),
+        (0x040a, Es),
+        (0x080a, Es),
+        (0x0c0a, Es),
+        (0x580a, Es),
+        (0x0416, PtBr),
+        (0x0816, PtPt),
+        (0x0016, PtPt),
+        (0x040c, En),
         (0, En),
     ] {
         let windows = Language::from_windows(id);
@@ -67,7 +74,7 @@ fn an_overlong_phrase_is_skipped_and_never_widens_a_menu() {
     assert_eq!(words.entries["B"].chars().count(), 32);
     // The limit is in characters, not bytes: 36 Cyrillic letters are 72 bytes.
     assert!(words.entries["Shut Down"].len() > 36);
-    // Every phrase in the five files is within its limit.
+    // Every supplied phrase is within its limit.
     for lang in Language::TRANSLATED {
         assert!(lang.words().errors.is_empty(), "{lang:?} {:?}", lang.words().errors);
     }

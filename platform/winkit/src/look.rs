@@ -26,7 +26,45 @@ pub fn select_language(requested: Language) {
     CHECKED.call_once(|| language::report_errors(crate::log::log));
     // SAFETY: this reads a LANGID for the current user and takes no arguments.
     let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
-    language::select(requested, Language::from_windows(id));
+    // A supplemental display language can share the same placeholder LANGID
+    // (LOCALE_CUSTOM_UI_DEFAULT) with unrelated languages. Only then ask for a name.
+    let display = if requested == Language::Auto && id == 0x1400 {
+        supplemental_display_language()
+    } else {
+        Language::from_windows(id)
+    };
+    language::select(requested, display);
+}
+
+fn supplemental_display_language() -> Language {
+    use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+    let (mut count, mut length) = (0, 0);
+    // SAFETY: with a null buffer this returns the required number of UTF-16 code units.
+    if unsafe { GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, std::ptr::null_mut(), &mut length) } == 0 {
+        crate::log::log_win32("GetUserPreferredUILanguages (length)");
+        return Language::En;
+    }
+    if length == 0 {
+        return Language::En;
+    }
+    let mut names = vec![0; length as usize];
+    // SAFETY: the buffer holds length code units. A changed list that no longer fits fails the call.
+    if unsafe { GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, names.as_mut_ptr(), &mut length) } == 0 {
+        crate::log::log_win32("GetUserPreferredUILanguages (names)");
+        return Language::En;
+    }
+    first_display_language(&names)
+}
+
+fn first_display_language(names: &[u16]) -> Language {
+    let first = names.split(|&c| c == 0).next().unwrap_or_default();
+    let tag = String::from_utf16_lossy(first);
+    match tag.split('-').next() {
+        Some(code) if code.eq_ignore_ascii_case("es") => Language::Es,
+        _ if tag.eq_ignore_ascii_case("pt-BR") => Language::PtBr,
+        Some(code) if code.eq_ignore_ascii_case("pt") => Language::PtPt,
+        _ => Language::En,
+    }
 }
 
 /// Program Manager reads the language at startup and when the bar sends a change of look.
@@ -185,6 +223,25 @@ mod tests {
     use super::*;
     use crate::state_file::Read;
     use bevel_core::folder::tabs::{CloseAt, Place};
+
+    #[test]
+    fn supplemental_locales_follow_only_the_first_display_language() {
+        for (tag, expected) in [
+            ("es-419", Language::Es),
+            ("es-MX", Language::Es),
+            ("pt-br", Language::PtBr),
+            ("pt-PT", Language::PtPt),
+            ("pt-AO", Language::PtPt),
+            ("pt-MZ", Language::PtPt),
+            ("pt", Language::PtPt),
+            ("esx", Language::En),
+            ("fr-FR", Language::En),
+        ] {
+            let list: Vec<u16> = format!("{tag}\0pt-BR\0\0").encode_utf16().collect();
+            assert_eq!(first_display_language(&list), expected);
+        }
+        assert_eq!(first_display_language(&[]), Language::En);
+    }
 
     /// N1 of the second review: a settings.txt that cannot be read (or is empty for a moment)
     /// never says "tabs off"; a missing one is the defaults; a readable one says what it holds,

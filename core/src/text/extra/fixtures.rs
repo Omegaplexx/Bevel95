@@ -58,6 +58,7 @@ fn characters(lang: Language) -> BTreeSet<char> {
         Language::Ja => "田中年月日月火水木金土曜日",
         Language::ZhCn => "王伟年月日星期一二三四五六",
         Language::ZhTw => "陳怡君年月日星期一二三四五六",
+        Language::Es | Language::PtBr | Language::PtPt => "áéíóúñü¿¡ãõâêôçàÁÉÍÓÚÑÜÃÕÂÊÔÇÀ",
         _ => "",
     };
     language::phrases(lang)

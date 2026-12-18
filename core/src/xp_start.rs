@@ -768,6 +768,11 @@ mod tests {
                 m.show_keys = true;
                 let l = layout(&m);
                 assert_eq!(l.width, width_for(i32::MAX));
+                let screen = Scale::whole(2);
+                let compact = menu_in("User", &names(2), &names(6), screen.old_fit(768) - 30);
+                let shown = layout_in(&compact, screen.old_fit(1366));
+                assert_eq!(shown.width, l.width, "{lang:?}");
+                assert!(screen.len(shown.width) <= 1366 && screen.len(shown.height + 30) <= 768, "{lang:?}");
                 assert_eq!(l.width, layout(&menu_in("User", &[], &[], 200)).width);
                 let narrow = layout_in(&m, 400);
                 assert_eq!(narrow.width, width_for(400));
