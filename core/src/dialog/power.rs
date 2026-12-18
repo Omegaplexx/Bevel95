@@ -97,6 +97,27 @@ pub(super) fn fit_xp(kind: DialogKind, l: &mut DialogLayout) {
     }
 }
 
+// The Japanese bitmap face beside bold Tahoma gives the title two-pixel stems but
+// single-pixel crossbars. Give the latter a second row only where a clear row
+// will still separate them from the next stroke (especially in 電 and 源).
+fn thicken_japanese_title(fb: &mut Framebuffer, title: &str, top: i32, white: u32) {
+    let mut pen = TITLE_X;
+    for (ch, _) in text::extra::groups(title) {
+        let g = XP_TITLE.glyph(ch);
+        if matches!(g, text::GlyphRef::Fetched(_)) {
+            for x in 0..g.ink_w {
+                let ink = |y: i32| (0..XP_TITLE.height).contains(&y) && g.ink[(y * g.ink_w + x) as usize];
+                for y in 0..XP_TITLE.height - 1 {
+                    if ink(y) && !ink(y - 1) && !ink(y + 1) && !ink(y + 2) {
+                        fb.set(pen + g.ink_x + x, top + y + 1, white);
+                    }
+                }
+            }
+        }
+        pen += g.advance;
+    }
+}
+
 /// Keep XP's own flag, symbols and blue bands. Use clean rows of the same gradient
 /// behind the moved symbols and their labels, stretching only the background.
 pub(super) fn paint_xp(fb: &mut Framebuffer, fonts: &Fonts, d: &Dialog, l: &DialogLayout, picture: crate::art::Pic) {
@@ -118,7 +139,11 @@ pub(super) fn paint_xp(fb: &mut Framebuffer, fonts: &Fonts, d: &Dialog, l: &Dial
         }
     }
     let white = rgb(0xFFFFFF);
-    XP_TITLE.draw(fb, TITLE_X, (44 - XP_TITLE.height) / 2, l.title, white);
+    let top = (44 - XP_TITLE.height) / 2;
+    XP_TITLE.draw(fb, TITLE_X, top, l.title, white);
+    if d.kind == DialogKind::ShutDown && crate::language::current() == crate::language::Language::Ja {
+        thicken_japanese_title(fb, l.title, top, white);
+    }
     let row = usize::from(d.kind == DialogKind::LogOff);
     for (i, &(_, english)) in xp_choices(d.kind).iter().enumerate() {
         let part = Part::Option(i);
@@ -225,6 +250,32 @@ mod tests {
         let theme = if d.xp { &crate::theme::WINXP_DIALOGS } else { crate::theme::theme(d.era) };
         let mut fb = Framebuffer::new(l.width, l.height, 0);
         paint_dialog(&mut fb, theme, &f, &d, &l);
+    }
+
+    #[test]
+    fn japanese_turn_off_title_has_heavier_strokes_without_closing_the_gaps() {
+        text::extra::fixtures::language_fixture(Language::Ja, || {
+            let d = Dialog::new_xp(DialogKind::ShutDown);
+            let l = layout(&d);
+            let mut fb = Framebuffer::new(l.width, l.height, 0);
+            paint_dialog(&mut fb, &crate::theme::WINXP_DIALOGS, &fonts(d.era), &d, &l);
+            let white = rgb(0xFFFFFF);
+            let mut original = Framebuffer::new(l.width, 44, 0);
+            let width = XP_TITLE.draw(&mut original, TITLE_X, (44 - XP_TITLE.height) / 2, l.title, white);
+            let mut added = 0;
+            for x in TITLE_X..TITLE_X + width {
+                for y in 1..43 {
+                    if original.get(x, y) == white {
+                        assert_eq!(fb.get(x, y), white);
+                    } else if fb.get(x, y) == white {
+                        assert_eq!(original.get(x, y - 1), white);
+                        assert_ne!(original.get(x, y + 1), white);
+                        added += 1;
+                    }
+                }
+            }
+            assert!(added > 0);
+        });
     }
 
     #[test]

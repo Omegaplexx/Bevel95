@@ -142,7 +142,8 @@ fn pictures(lang: Language) -> Vec<(String, Framebuffer)> {
         add("winxp-menu", xp_menu(user, &later, scale));
         add("win7-menu", seven_menu(user, &later, scale));
         add("win2000-shutdown", scale.enlarge(&win2000));
-        add("winxp-shutdown", xp_shutdown(&later, scale));
+        let title = if lang == Language::Ja { "winxp-shutdown-bold" } else { "winxp-shutdown" };
+        add(title, xp_shutdown(&later, scale));
         add("win7-shutdown", seven_shut_down_scene(scale.quarters(), true, false));
     }
     let (one, two) = images.split_at(12);
@@ -151,6 +152,27 @@ fn pictures(lang: Language) -> Vec<(String, Framebuffer)> {
         assert_eq!((big.width, big.height), (2 * small.width, 2 * small.height), "{name}");
     }
     images
+}
+
+/// Keep the original as a check that only the Japanese title changed.
+#[test]
+fn the_rest_of_the_japanese_power_dialog_is_unchanged() {
+    for size in [1, 2] {
+        let read = |suffix: &str| {
+            let path = test_dir("golden").join(format!("lang-ja-winxp-shutdown{suffix}-{size}.png"));
+            read_png(&path).unwrap()
+        };
+        let (old, bold) = (read(""), read("-bold"));
+        assert_eq!((old.width, old.height), (bold.width, bold.height));
+        let title = Scale::whole(size).rect(Rect::new(10, 10, 250, 24));
+        for y in 0..old.height {
+            for x in 0..old.width {
+                if !title.contains(x, y) {
+                    assert_eq!(old.get(x, y), bold.get(x, y), "outside the title at {x},{y}");
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -173,7 +195,10 @@ fn write_translated_goldens() {
     let dir = test_dir("golden");
     for lang in Language::TRANSLATED {
         for (name, fb) in letters::language_fixture(lang, || pictures(lang)) {
-            write_png(&dir.join(format!("{name}.png")), &fb);
+            let path = dir.join(format!("{name}.png"));
+            if !path.exists() || std::env::var_os("BEVEL95_ONLY_NEW_GOLDENS").is_none() {
+                write_png(&path, &fb);
+            }
         }
     }
 }
