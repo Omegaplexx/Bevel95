@@ -2687,44 +2687,63 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
         && let Some((list, hover)) = p.drop
         && let Some(frame) = drop_frame(font, p, list)
     {
-        if c.aero {
-            let choices = p.choices(list);
-            crate::aero_controls::open_list(fb, font, frame, &choices.iter().map(String::as_str).collect::<Vec<&str>>(), hover);
-            return;
-        }
-        crate::kit_letters::cover(fb, frame, false);
-        fb.fill(frame, rgb(0xFFFFFF));
-        fb.frame(frame, c.text, c.text);
-        for (i, label) in p.choices(list).iter().enumerate() {
-            let row = Rect::new(frame.x + 1, frame.y + 1 + DROP_ROW_H * i as i32, frame.w - 2, DROP_ROW_H);
-            let color = if i == hover {
-                fb.fill(row, c.menu_highlight);
-                c.menu_highlight_text
-            } else {
-                c.text
-            };
-            font.draw(fb, row.x + 2, row.y, label, color);
-        }
+        let choices = p.choices(list);
+        paint_open_list(fb, theme, font, frame, &choices.iter().map(String::as_str).collect::<Vec<&str>>(), hover);
     }
 }
+
+/// An open drop-down list in `frame`, over everything (as Shut Down's in Windows 2000: a 1px frame,
+/// white rows of `DROP_ROW_H`, the highlighted one `hover` in the menu's highlight; under the 7 and
+/// Vista dress Windows 7's own list). Shared with the welcome's Language list.
+pub fn paint_open_list(fb: &mut Framebuffer, theme: &Theme, font: &Font, frame: Rect, choices: &[&str], hover: usize) {
+    let c = &theme.colors;
+    if c.aero {
+        crate::aero_controls::open_list(fb, font, frame, choices, hover);
+        return;
+    }
+    crate::kit_letters::cover(fb, frame, false);
+    fb.fill(frame, rgb(0xFFFFFF));
+    fb.frame(frame, c.text, c.text);
+    for (i, label) in choices.iter().enumerate() {
+        let row = Rect::new(frame.x + 1, frame.y + 1 + DROP_ROW_H * i as i32, frame.w - 2, DROP_ROW_H);
+        let color = if i == hover {
+            fb.fill(row, c.menu_highlight);
+            c.menu_highlight_text
+        } else {
+            c.text
+        };
+        font.draw(fb, row.x + 2, row.y, label, color);
+    }
+}
+
+/// The height of one row of an open drop-down list (`paint_open_list`).
+pub const OPEN_LIST_ROW_H: i32 = DROP_ROW_H;
 
 /// A drop-down list's field (as Shut Down's in Windows 2000): the sunken field, what is chosen,
 /// highlighted while it has the focus and is closed, and the button with its arrow. Not usable:
 /// the face color inside and the text grayed (PROVISIONAL: not measured).
 #[allow(clippy::too_many_arguments)]
 fn paint_list_field(fb: &mut Framebuffer, theme: &Theme, font: &Font, p: &Properties, list: Part, r: Rect, enabled: bool, keys: bool) {
+    let focused = p.focus == list && p.drop.is_none();
+    paint_drop_field(fb, theme, font, r, &p.list_text(list), focused, p.pressed == Some(list), enabled, keys);
+}
+
+/// `paint_list_field` for any window: the field `r` showing `text`, `focused` (it has the focus and
+/// its list is closed), its button `pressed`. Shared with the welcome's Language list.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_drop_field(fb: &mut Framebuffer, theme: &Theme, font: &Font, r: Rect, text: &str, focused: bool, pressed: bool, enabled: bool, keys: bool) {
     let c = &theme.colors;
     if c.aero {
         // Windows 7's drop-down list: the read-only box, the chosen entry black (6D6D6D grayed),
         // on 3399FF while it has the focus and is closed (PROVISIONAL: as the classic field).
-        let field = crate::aero_controls::drop_list(fb, r, Rect::new(r.right() - 18, r.y + 2, 16, r.h - 4), p.pressed == Some(list), enabled);
+        let field = crate::aero_controls::drop_list(fb, r, Rect::new(r.right() - 18, r.y + 2, 16, r.h - 4), pressed, enabled);
         let item = Rect::new(field.x + 1, field.y + 1, field.w - 2 - 16, field.h - 2);
-        let focused = enabled && p.focus == list && p.drop.is_none();
+        let focused = enabled && focused;
         if focused {
             fb.fill(item, c.menu_highlight);
         }
         let color = if !enabled { crate::aero_controls::disabled_text() } else if focused { c.menu_highlight_text } else { c.text };
-        font.draw(fb, item.x + 1, item.y + 1, &p.list_text(list), color);
+        font.draw(fb, item.x + 1, item.y + 1, text, color);
         if focused && keys {
             dialog::invert_dots(fb, theme, item);
         }
@@ -2735,31 +2754,29 @@ fn paint_list_field(fb: &mut Framebuffer, theme: &Theme, font: &Font, p: &Proper
         // field EBEBE4 inside its 7F9DB9 line, the words A1A192, the drop button's disabled picture.
         let field = crate::luna_controls::field(fb, r, false);
         let item = Rect::new(field.x + 1, field.y + 1, field.w - 2 - 16, field.h - 2);
-        font.draw(fb, item.x + 1, item.y + 1, &p.list_text(list), crate::luna_controls::DISABLED_TEXT);
+        font.draw(fb, item.x + 1, item.y + 1, text, crate::luna_controls::DISABLED_TEXT);
         crate::luna_controls::combo_button(fb, Rect::new(field.right() - 16, field.y, 16, field.h), false, false);
         return;
     }
     let field = dialog::well(fb, r, c);
     let item = Rect::new(field.x + 1, field.y + 1, field.w - 2 - 16, field.h - 2);
-    let text = p.list_text(list);
     if !enabled {
         fb.fill(field, c.face);
-        font.draw(fb, item.x + 2, item.y + 2, &text, c.etch);
-        font.draw(fb, item.x + 1, item.y + 1, &text, c.shadow);
+        font.draw(fb, item.x + 2, item.y + 2, text, c.etch);
+        font.draw(fb, item.x + 1, item.y + 1, text, c.shadow);
     } else {
-        let focused = p.focus == list && p.drop.is_none();
         let color = if focused {
             fb.fill(item, c.menu_highlight);
             c.menu_highlight_text
         } else {
             c.text
         };
-        font.draw(fb, item.x + 1, item.y + 1, &text, color);
+        font.draw(fb, item.x + 1, item.y + 1, text, color);
         if focused && keys {
             dialog::invert_dots(fb, theme, item);
         }
     }
-    dialog::drop_down(fb, Rect::new(field.right() - 16, field.y, 16, field.h), c, p.pressed == Some(list));
+    dialog::drop_down(fb, Rect::new(field.right() - 16, field.y, 16, field.h), c, pressed);
 }
 
 /// A list's sunken 2-pixel edge; under the 7 style Windows 7's list border (ListView's 828790) with

@@ -7,6 +7,8 @@
 # Language and Start
 La&nguage: = 語言(&N)：
 Automatic (Windows) = 自動（依 Windows 設定）
+&Language: = 語言(&L)：
+Automatic (Windows' language) = 自動（Windows 語言）
 Start = 開始
 start = 開始
 

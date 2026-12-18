@@ -8,6 +8,8 @@
 # Language and Start
 La&nguage: = 言語(&N):
 Automatic (Windows) = 自動 (Windows)
+&Language: = 言語(&L):
+Automatic (Windows' language) = 自動 (Windows の言語)
 Start = スタート
 start = スタート
 

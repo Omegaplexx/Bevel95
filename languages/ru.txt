@@ -8,6 +8,8 @@
 # Language and Start
 La&nguage: = &Язык:
 Automatic (Windows) = Автоматически (Windows)
+&Language: = &Язык:
+Automatic (Windows' language) = Автоматически (язык Windows)
 Start = Пуск
 start = пуск
 

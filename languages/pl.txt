@@ -8,6 +8,8 @@
 # Language and Start
 La&nguage: = &Język:
 Automatic (Windows) = Automatycznie (Windows)
+&Language: = &Język:
+Automatic (Windows' language) = Automatycznie (język Windows)
 Start = Start
 start = start
 

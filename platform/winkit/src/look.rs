@@ -24,16 +24,18 @@ use crate::log::data_dir;
 pub fn select_language(requested: Language) {
     static CHECKED: std::sync::Once = std::sync::Once::new();
     CHECKED.call_once(|| language::report_errors(crate::log::log));
+    let display = if requested == Language::Auto { windows_language() } else { Language::En };
+    language::select(requested, display);
+}
+
+/// What `auto` means on this PC: Windows' display language where Bevel95 has its words, else
+/// English (never `Auto`). The welcome's Language list shows its label in it.
+pub fn windows_language() -> Language {
     // SAFETY: this reads a LANGID for the current user and takes no arguments.
     let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
     // A supplemental display language can share the same placeholder LANGID
     // (LOCALE_CUSTOM_UI_DEFAULT) with unrelated languages. Only then ask for a name.
-    let display = if requested == Language::Auto && id == 0x1400 {
-        supplemental_display_language()
-    } else {
-        Language::from_windows(id)
-    };
-    language::select(requested, display);
+    if id == 0x1400 { supplemental_display_language() } else { Language::from_windows(id) }
 }
 
 fn supplemental_display_language() -> Language {

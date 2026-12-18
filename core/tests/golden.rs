@@ -1791,6 +1791,35 @@ fn welcome_scene_listing(theme: &Theme, era: Era, fonts: &Fonts, style: bevel_co
     fb
 }
 
+/// The welcome's Language list open (2026-12-18), its seventh row (日本語) under the pointer, the
+/// focus on the list: the welcome of a first start over a bar in `era`'s look, at `scale` (whole sizes
+/// are the 1x picture enlarged in the classic looks). The names in other alphabets are drawn from the
+/// recorded measures (`with_metrics`): their places and widths are Windows' letters', their ink a box.
+fn welcome_language_scene(theme: &Theme, era: Era, _fixture_fonts: &Fonts, scale: Scale) -> Framebuffer {
+    use bevel_core::kit::Form;
+    use bevel_core::welcome::{Answers, Welcome, WelcomeWindow};
+    // The look's stored sheets, as the program draws with (the recorded measures are theirs).
+    let (regular, bold) = (bevel_core::text::stored(theme.font_face, theme.font_px, false).unwrap(), bevel_core::text::stored(theme.font_face, theme.font_px, true).unwrap());
+    let fonts = &Fonts { regular: &regular, bold: &bold };
+    bevel_core::text::extra::fixtures::with_metrics(bevel_core::language::Language::En, || {
+        let answers = Answers { era, ..Answers::default() };
+        let mut w = WelcomeWindow::new(Welcome::new(answers, Scale::whole(2)).with_exit_shortcut(true), fonts.regular);
+        w.layout(fonts);
+        open_language_list(&mut w);
+        let (width, height) = w.size();
+        let mut fb = Framebuffer::new(width, height, 0);
+        w.paint(&mut fb, theme, fonts);
+        scale.enlarge(&fb)
+    })
+}
+
+/// The welcome's Language list opened from the keyboard (Alt+L, F4), the pointer on 日本語's row.
+fn open_language_list(w: &mut bevel_core::welcome::WelcomeWindow) {
+    w.welcome.focus = bevel_core::welcome::Part::LanguageList;
+    w.welcome.keys = true;
+    w.welcome.drop = Some(6);
+}
+
 /// "Before you start" (2026-12-11), as a fresh portable copy shows it before anything else.
 fn before_note_scene(theme: &Theme, fonts: &Fonts) -> Framebuffer {
     use bevel_core::kit::Form;
@@ -2617,6 +2646,10 @@ fn scenes() -> Vec<Scene> {
         add("setup-first-run", "Bevel95 Setup on a PC without Bevel95 (the one file started): install it (a portable copy is the portable zip since 2026-12-03)", setup_scene(theme, era, &fonts, "first-run"));
         add("welcome", "The first-launch welcome over the bar in this look (2026-12-04: the first-run questions left the installer): the look, the size, the classic desktop, the Windows key, Start with Windows, the check for a new version; the owner's defaults (words and layout provisional)", welcome_scene(theme, era, &fonts, bevel_core::theme::BarStyle::Classic));
         add("run-not-found", "Run, when what was typed cannot be started: the look's own message, titled with what was typed (the Run box stays open, its text selected)", run_message_scene(theme, era, &fonts));
+        add("welcome-language-1", "The welcome's Language list open (2026-12-18), on OK's row, upward over the boxes: Automatic (Windows' language) first and chosen, then every language in its own name (the other alphabets' letters drawn here as the recorded measures' boxes)", welcome_language_scene(theme, era, &fonts, Scale::ONE));
+        if era == Era::Win98 {
+            add("welcome-language-2", "The same at size 2: the 1x picture enlarged", welcome_language_scene(theme, era, &fonts, Scale::whole(2)));
+        }
         if era == Era::Win2000 {
             add("welcome-7", "The first-launch welcome over a bar in Windows 7's style (its windows in the 2000 look): 7 chosen, the classic desktop grayed with its tick kept", welcome_scene(theme, era, &fonts, bevel_core::theme::BarStyle::Seven));
         }
@@ -3948,6 +3981,7 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
                 ("run", "Windows 7's own Run under the 7 style (measured on the Reference PC: its picture, words, editable box and buttons) in Windows 7's frame (Aero's or Basic's)"),
                 ("about", "About Bevel95 under the 7 style: Windows 7's frame (Aero's or Basic's), colours and controls"),
                 ("welcome", "The welcome under the 7 style: Windows 7's frame (Aero's or Basic's), colours and controls"),
+                ("welcome-language", "The welcome under the 7 style with its Language list open (2026-12-18): Windows 7's list, its rows at the final size above 1 (the other alphabets' letters drawn here as the recorded measures' boxes)"),
                 ("quick-search", "Quick Search with \"p\" typed under the 7 style: Windows 7's frame (Aero's or Basic's), colours and controls"),
                 ("datetime", "Date/Time Properties under the 7 style: 2000's pages in Windows 7's frame (Aero's or Basic's), colours and controls"),
             ] {
@@ -3980,6 +4014,7 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
             ("run", "Windows Vista's Run under the Vista style: the same client as Windows 7's (Vista's capture: two rows higher in Vista Basic's two-row-shorter caption), Vista's push buttons, Vista Basic's frame and close face"),
             ("about", "About Bevel95 under the Vista style: Vista Basic's frame, Vista's colours and controls"),
             ("welcome", "The welcome under the Vista style: Vista Basic's frame, Vista's colours and controls"),
+            ("welcome-language", "The welcome under the Vista style with its Language list open (2026-12-18; the other alphabets' letters drawn here as the recorded measures' boxes)"),
             ("quick-search", "Quick Search with \"p\" typed under the Vista style: Vista Basic's frame, Vista's colours and controls; the field Vista's editable box, the list Vista's list box without column headers, the chosen row Vista's light blue"),
             ("notify-icons", "Bevel95's Notification Icons (Bevel95 Settings > Taskbar > Customize...) under the Vista style: Vista Basic's frame and Vista's controls (until 2026-12-16 XP's Customize Notifications)"),
             ("size-question", "The bar's Size question (a size between whole numbers drawn exactly) under the Vista style: Vista Basic's frame and Vista's push buttons"),
@@ -4132,6 +4167,13 @@ fn framed_scene(which: &str, quarters: i32, basic: bool, vista: bool) -> Framebu
             let welcome = bevel_core::welcome::Welcome::new(bevel_core::welcome::Answers::default(), Scale::whole(1));
             drawn(SevenFramed::new(bevel_core::welcome::WelcomeWindow::new(welcome, f.regular), glass()), quarters, &f, theme)
         }
+        // 2026-12-18: its Language list open (`welcome_language_scene`).
+        "welcome-language" => bevel_core::text::extra::fixtures::with_metrics(bevel_core::language::Language::En, || {
+            let welcome = bevel_core::welcome::Welcome::new(bevel_core::welcome::Answers::default(), Scale::whole(1));
+            let mut w = bevel_core::welcome::WelcomeWindow::new(welcome, f.regular);
+            open_language_list(&mut w);
+            drawn(SevenFramed::new(w, glass()), quarters, &f, theme)
+        }),
         "quick-search" => {
             use bevel_core::find::{self, FindWindow};
             let mut window = FindWindow::new(Era::Win2000, find::programs(&sample_programs()), true);
