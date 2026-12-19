@@ -4116,7 +4116,7 @@ fn reposition_with(bar: HWND, afresh: bool) {
     } else {
         // One step on the registration Windows has: a new height is ABM_QUERYPOS and ABM_SETPOS
         // alone, to Explorer itself (`appbar::reserve`; 2026-12-15).
-        appbar::reserve(bar, WM_APPBAR.id(), monitor, height, afresh)
+        over_side_taskbar(monitor, appbar::reserve(bar, WM_APPBAR.id(), monitor, height, afresh))
     };
     // Changing the auto-hide setting makes Windows send several "settings changed"
     // messages, each of which re-fits the bar; only log real moves. Whatever moved, the work area
@@ -4154,6 +4154,69 @@ fn reposition_with(bar: HWND, afresh: bool) {
     // put on top.
     sync_lines();
     crate::monitor_lines::raise();
+}
+
+/// The strip Windows `granted` the bar on `monitor`, as wide as the screen again where Windows cut it
+/// only for its own taskbar standing at the left or right edge, which Windows 11 cannot hide there
+/// (GitHub issue 76: a hole of desktop in the bar's corner; `bevel_core::bar_place::over_side_taskbar`).
+/// The reservation stays as Windows granted it: that taskbar's strip stays out of the work area, which
+/// only Windows can change (said once a run in the log, numbers only).
+fn over_side_taskbar(monitor: RECT, granted: RECT) -> RECT {
+    use bevel_core::start_failure::Edges;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindowVisible};
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static NOT_SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let tray = explorer::explorer_tray();
+    let mut r = RECT::default();
+    // Only over a taskbar Bevel95 has hidden: a visible one (a moment after Explorer's restart, before
+    // the tick hides it again) is never covered by the bar.
+    // SAFETY: plain queries of another process's window (nothing is sent to it); a stale handle fails.
+    let taskbar = (!tray.is_null() && unsafe { IsWindowVisible(tray) == 0 && GetWindowRect(tray, &mut r) != 0 }).then_some(r);
+    let edges = |r: RECT| Edges { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    let out = bevel_core::bar_place::over_side_taskbar(edges(monitor), edges(granted), taskbar.map(edges));
+    let rc = RECT { left: out.left, top: out.top, right: out.right, bottom: out.bottom };
+    if !same_rect(&rc, &granted) && !SAID.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        let side = if rc.left < granted.left { "left" } else { "right" };
+        log(&format!(
+            "Windows' taskbar stands at the {side} edge and keeps its strip reserved (Windows 11 hides a taskbar by itself only at the bottom) \
+             ({},{} to {},{}); the bar spans the screen over it ({},{} to {},{}; Windows granted {},{} to {},{})",
+            r.left.max(monitor.left),
+            r.top.max(monitor.top),
+            r.right.min(monitor.right),
+            r.bottom.min(monitor.bottom),
+            rc.left,
+            rc.top,
+            rc.right,
+            rc.bottom,
+            granted.left,
+            granted.top,
+            granted.right,
+            granted.bottom
+        ));
+    }
+    // Windows granted a strip narrower than the screen and it stays so (another program's bar at a
+    // side, or a taskbar this rule does not know): said once a run, numbers only.
+    let narrow = rc.left > monitor.left || rc.right < monitor.right;
+    if narrow && !NOT_SAID.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        log(&format!(
+            "Windows granted the bar a strip narrower than the screen ({},{} to {},{} of a screen {},{} to {},{}); Windows' own \
+             taskbar window: {}",
+            rc.left,
+            rc.top,
+            rc.right,
+            rc.bottom,
+            monitor.left,
+            monitor.top,
+            monitor.right,
+            monitor.bottom,
+            match taskbar {
+                Some(t) => format!("hidden, {},{} to {},{}", t.left, t.top, t.right, t.bottom),
+                None if tray.is_null() => "not found".to_string(),
+                None => "visible or not readable".to_string(),
+            }
+        ));
+    }
+    rc
 }
 
 /// Where the bar goes among the windows: behind a fullscreen app; else above every window
