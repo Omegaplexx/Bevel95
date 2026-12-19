@@ -848,12 +848,29 @@ pub fn shortcut_properties(path: &Path) {
 mod tests {
     use super::*;
 
-    /// A scratch folder of this test's own (never the person's Quick Launch folder).
-    fn scratch(name: &str) -> PathBuf {
+    /// A scratch folder of this test's own (never the person's Quick Launch folder), taken away with
+    /// everything in it when the test ends, also by a failed check (2026-12-19: the live test's folder
+    /// was left behind at every run, 27 empty folders in the temp folder).
+    struct Scratch(PathBuf);
+
+    impl std::ops::Deref for Scratch {
+        type Target = PathBuf;
+        fn deref(&self) -> &PathBuf {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn scratch(name: &str) -> Scratch {
         let dir = std::env::temp_dir().join(format!("bevel95-ql-identity-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        Scratch(dir)
     }
 
     /// The live test's own folder (2026-12-17): only with `BEVEL95_TEST_OPEN=1`, only a whole path
@@ -955,7 +972,6 @@ mod tests {
         // A folder in its name is no shortcut.
         std::fs::create_dir(&file).unwrap();
         assert_eq!(file_identity(&file), Identity::Gone);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A link to a file is a file here (it was deleted like any file before the check existed): its
@@ -968,14 +984,12 @@ mod tests {
         let link = dir.join("Link.lnk");
         if std::os::windows::fs::symlink_file(&target, &link).is_err() {
             eprintln!("this account may not make symbolic links: the link case was not tried");
-            let _ = std::fs::remove_dir_all(&dir);
             return;
         }
         let id = known(&link);
         assert_ne!(id, known(&target), "the link itself, not the file it points to");
         std::fs::remove_file(&target).unwrap();
         assert_eq!(file_identity(&link), Identity::Known(id), "a link whose target went is still there");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The band's width and the built-in icons taken off share quick-launch.txt (in the tests'
