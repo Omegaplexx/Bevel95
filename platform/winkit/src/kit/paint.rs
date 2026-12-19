@@ -204,7 +204,8 @@ impl<H: Hosted> Host<H> {
         // (and, under the 7 and Vista dress from the masters, what opaque parts its painting laid over
         // what it had painted before, an open list: nothing noted before shows in them, `kit_letters::Cover`)
         let ((((((), recs), icons), form_ops), mut letters), covers) = bevel_core::kit_letters::covered(seven, || {
-            bevel_core::kit_letters::record(letters_on, || {
+            // (and its small pictures at the final size, `kit_letters::note_picture`: Quick Search's rows)
+            bevel_core::kit_letters::record_parts(letters_on, seven, || {
                 luna::parts(masters, || {
                     luna::with_icons(factor, || {
                         luna::record(|| {

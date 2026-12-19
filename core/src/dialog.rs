@@ -456,7 +456,9 @@ fn paint_seven_run(fb: &mut Framebuffer, theme: &Theme, dialog: &Dialog, layout:
         edit.scroll.set(dialog.scroll.get());
         let focused = dialog.focus == Part::Command;
         let top = r.y + (r.h - font.height) / 2;
-        crate::edit::paint_line(fb, font, &edit, x0, top, r.right() - 20 - x0, focused, dialog.caret_on, c);
+        // (the field's inside from its border to the arrow's room: `paint_line_in`)
+        let room = Rect::new(r.x + 2, r.y + 2, r.right() - 20 - (r.x + 2), r.h - 4);
+        crate::edit::paint_line_in(fb, font, &edit, x0, top, r.right() - 20 - x0, room, focused, dialog.caret_on, c);
         dialog.scroll.set(edit.scroll.get());
         // The arrow: black, 7 x 4, from 12 left of the box's right edge, 10 down (measured).
         let (ax, ay) = (r.right() - 12, r.y + 10);
@@ -815,7 +817,7 @@ pub fn paint_dialog(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, dialog: 
                 edit.anchor = dialog.anchor.unwrap_or(dialog.caret).min(edit.len());
                 edit.scroll.set(dialog.scroll.get());
                 let focused = dialog.focus == Part::Command;
-                crate::edit::paint_line(fb, font, &edit, x0, field.y + 1, field.right() - x0 - 1, focused, dialog.caret_on, c);
+                crate::edit::paint_line_in(fb, font, &edit, x0, field.y + 1, field.right() - x0 - 1, field, focused, dialog.caret_on, c);
                 dialog.scroll.set(edit.scroll.get());
             }
             if let Some(r) = layout.rect(Part::DropDown) {

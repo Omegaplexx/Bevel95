@@ -640,6 +640,11 @@ impl Font {
         !self.levels.is_empty()
     }
 
+    /// Whether these are smoothed gray letters (`new_gray`: XP's caption), drawn before any other way.
+    pub(crate) fn is_gray(&self) -> bool {
+        !self.gray.is_empty()
+    }
+
     /// The stored form of ClearType letters: b'C', the cell's height and baseline, then per letter
     /// its character (2 bytes, little-endian), advance, ink's start (signed) and width, and its
     /// coverage, 9 bits a pixel (red × 49 + green × 7 + blue), the first in the highest bit, the

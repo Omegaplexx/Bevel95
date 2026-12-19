@@ -106,6 +106,9 @@ const H_BASIC_BOTTOM: u8 = 18;
 const H_BASIC_CLOSE: u8 = 19;
 const H_BASIC_CLOSE_GLYPH: u8 = 20;
 const H_ICON: u8 = 21;
+/// The property sheet's caption picture (Windows 7's Taskbar and Start Menu Properties): Quick
+/// Search's Taskbar Properties row above size 1 (`quick::sharp_picture`).
+pub const H_SHEET_ICON: u8 = H_ICON;
 const H_BASIC_ICON: u8 = 22;
 /// Windows 7's Date and Time clock: its face and its glass (the dialog masters of 2026-12-16).
 pub const H_CLOCK_FACE: u8 = 23;

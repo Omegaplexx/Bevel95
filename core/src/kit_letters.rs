@@ -51,6 +51,31 @@ pub struct LetterOp {
     /// highlighted item: a list's or tree's row): the dots' colour (the rest black) and whether its
     /// first pixel is a dot (its place on the screen decides at 1x). None: inverted by `color`.
     pub dots: Option<(u32, bool)>,
+    /// The line of an edit field (`edit::paint_line_in`): `at` is the start of the text's room (the
+    /// pen before any scroll), `width` that room's width, `clip` the field's inside; laid at the final
+    /// size unshrunk, with its own scroll, selection and caret (`lay_field`).
+    pub field: Option<FieldLine>,
+    /// Not letters: a small picture whose box is `width` x this height (1x) at `at`, and its picture at
+    /// the final size (`note_picture`), laid centred in the box times the size (2026-12-19: Quick
+    /// Search's rows above size 1, until then their 16 px pictures enlarged in blocks).
+    pub picture: Option<(crate::fb::Icon, i32)>,
+}
+
+/// What an edit field's line shows besides its letters, as its 1x painting knew it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FieldLine {
+    /// The text's room (1x) and the line's height.
+    pub width: i32,
+    pub height: i32,
+    /// How far the 1x text was moved left so the caret shows (`Edit::fit`).
+    pub scroll: i32,
+    /// The caret (a place between characters) while it shows, and its 1x column from the pen.
+    pub caret: Option<usize>,
+    pub caret_x: i32,
+    /// The selection (characters `s..e`) while the field has the keyboard, and its colours (ground,
+    /// letters).
+    pub selection: Option<(usize, usize)>,
+    pub selection_colors: (u32, u32),
 }
 
 impl LetterOp {
@@ -71,6 +96,8 @@ impl LetterOp {
 thread_local! {
     static NOTED: RefCell<Option<Vec<LetterOp>>> = const { RefCell::new(None) };
     static COVERS: RefCell<Option<Vec<Cover>>> = const { RefCell::new(None) };
+    /// Lines of letters are noted (not only pictures: `record_parts`).
+    static LETTERS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Something opaque a window's 1x painting laid over what it had painted before (an open drop-down
@@ -238,19 +265,89 @@ pub fn in_order(
 
 /// Runs `f` (a window's 1x painting) and, when `on`, notes every line of ClearType letters it draws
 /// instead of drawing it (the lines in order). Off: `f` as it is, nothing noted.
+/// Small pictures are noted with them (`note_picture`).
 pub fn record<R>(on: bool, f: impl FnOnce() -> R) -> (R, Vec<LetterOp>) {
-    if !on {
+    record_parts(on, on, f)
+}
+
+/// `record` noting the lines of letters only with `letters`, and the small pictures at the final size
+/// (`note_picture`) with `pictures`: the 7 and Vista dress drawn from the masters with the 100%
+/// letters enlarged (`seven_letters = original`) still lays its pictures sharp.
+pub fn record_parts<R>(letters: bool, pictures: bool, f: impl FnOnce() -> R) -> (R, Vec<LetterOp>) {
+    if !letters && !pictures {
         return (f(), Vec::new());
     }
     let outer = NOTED.with(|n| n.borrow_mut().replace(Vec::new()));
+    let outer_letters = LETTERS.with(|l| l.replace(letters));
     let out = f();
+    LETTERS.with(|l| l.set(outer_letters));
     let got = NOTED.with(|n| std::mem::replace(&mut *n.borrow_mut(), outer)).unwrap_or_default();
     (out, got)
 }
 
 /// Whether lines are being noted now.
 pub(crate) fn noting() -> bool {
+    LETTERS.with(std::cell::Cell::get) && NOTED.with(|n| n.borrow().is_some())
+}
+
+/// Whether small pictures are noted at the final size now (`note_picture`).
+pub fn picturing() -> bool {
     NOTED.with(|n| n.borrow().is_some())
+}
+
+/// Notes a small picture's box `w` x `h` at (`x`, `y`) in `fb` and its picture at the final size,
+/// `big`, while pictures are noted (the caller then draws nothing there at 1x); false otherwise.
+pub fn note_picture(fb: &Framebuffer, x: i32, y: i32, w: i32, h: i32, big: &crate::fb::Icon) -> bool {
+    if !picturing() {
+        return false;
+    }
+    let ((ox, oy), outer) = crate::luna_masters::place();
+    let op = LetterOp {
+        at: (x + ox, y + oy),
+        text: String::new(),
+        color: 0,
+        clip: Rect::new(ox, oy, fb.width, fb.height),
+        bold: false,
+        italic: false,
+        composited: false,
+        width: w,
+        ink_left: 0,
+        // (`carried` finds a line by its middle: the box's)
+        caps_top: h / 2 - 1,
+        on: fb.pixels.as_ptr() as usize,
+        outer,
+        focus: None,
+        dots: None,
+        field: None,
+        picture: Some((big.clone(), h)),
+    };
+    NOTED.with(|n| {
+        if let Some(list) = n.borrow_mut().as_mut() {
+            list.push(op);
+        }
+    });
+    true
+}
+
+/// A noted picture laid centred in its box `r` (1x) at `scale`, straight alpha over what is there,
+/// within `clip` (screen pixels).
+fn lay_picture(big: &mut Framebuffer, pic: &crate::fb::Icon, r: Rect, scale: Scale, clip: Rect) {
+    let b = scale.rect(r);
+    let (x0, y0) = (b.x + (b.w - pic.width) / 2, b.y + (b.h - pic.height) / 2);
+    let area = crate::luna_masters::meet(clip, Rect::new(0, 0, big.width, big.height));
+    for y in 0..pic.height {
+        for x in 0..pic.width {
+            let (px, py) = (x0 + x, y0 + y);
+            let p = pic.pixels[(y * pic.width + x) as usize];
+            let a = p >> 24;
+            if a == 0 || !area.contains(px, py) {
+                continue;
+            }
+            let back = big.get(px, py);
+            let mix = |s: u32| ((((p >> s) & 255) * a + ((back >> s) & 255) * (255 - a) + 127) / 255) << s;
+            big.set(px, py, (back & 0xFF00_0000) | mix(16) | mix(8) | mix(0));
+        }
+    }
 }
 
 /// Called by `Font`'s smooth drawing: notes the line (and the caller then draws nothing) while a
@@ -281,6 +378,8 @@ pub(crate) fn note(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, co
         outer,
         focus: None,
         dots: None,
+        field: None,
+        picture: None,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -288,6 +387,103 @@ pub(crate) fn note(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, co
         }
     });
     true
+}
+
+/// Whether a line of `font` is noted now rather than drawn (its smooth letters while a window's
+/// letters are noted): an edit field then notes its whole line (`note_field`).
+pub(crate) fn notes(font: &Font) -> bool {
+    noting() && font.is_smooth() && !font.is_gray()
+}
+
+/// Called by `edit::paint_line_in` while `notes(font)`: notes an edit field's line, its text's room
+/// starting at (`x`, `y`) in `fb`, the field's inside `room` (in `fb`), as `field` says (the caller
+/// then draws nothing: neither letters nor selection nor caret at 1x).
+#[allow(clippy::too_many_arguments)] // a field's line as `paint_line_in` has it
+pub(crate) fn note_field(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, color: u32, room: Rect, field: FieldLine) {
+    let ((ox, oy), outer) = crate::luna_masters::place();
+    let own = Rect::new(0, 0, fb.width, fb.height);
+    let r = crate::luna_masters::meet(room, own);
+    let name = font.name.as_str();
+    let op = LetterOp {
+        at: (x + ox, y + oy),
+        text: text.to_string(),
+        color,
+        clip: Rect::new(r.x + ox, r.y + oy, r.w, r.h),
+        bold: name.contains("Bold"),
+        italic: name.contains("Italic"),
+        composited: false,
+        width: field.width,
+        ink_left: 0,
+        caps_top: crate::seven::menu::capitals(font).0,
+        on: fb.pixels.as_ptr() as usize,
+        outer,
+        focus: None,
+        dots: None,
+        field: Some(field),
+        picture: None,
+    };
+    NOTED.with(|n| {
+        if let Some(list) = n.borrow_mut().as_mut() {
+            list.push(op);
+        }
+    });
+}
+
+/// Where an edit field's line `op` (`field`) stands at `scale`: the stored sheet and its factor
+/// (never made smaller: a field's letters are the window's letters' size whatever their 1x width),
+/// the pen's start (the text's room's start times the size, less the field's own scroll at that
+/// size) and the cell's top, and the caret's column on the screen.
+pub fn laid_field(op: &LetterOp, field: &FieldLine, scale: Scale) -> (&'static Font, f64, (i32, i32), i32) {
+    let s = f64::from(scale.quarters()) / 4.0;
+    let (font, f) = sheet(scale, op.bold, op.italic);
+    let measure = |t: &str| f64::from(font.measure(t)) * f;
+    let room = s * f64::from(field.width);
+    let total = measure(&op.text);
+    let before: String = op.text.chars().take(field.caret.unwrap_or(0)).collect();
+    let caret = measure(&before);
+    // The whole text fits: from its start. Else the caret where the 1x picture shows it in the room
+    // (times the size), kept within what the text can be moved, and always in sight.
+    let mut scroll = 0.0;
+    if total > room - 1.0 {
+        let want = s * f64::from(field.caret_x - field.scroll);
+        scroll = (caret - want).clamp(0.0, total - room + 1.0);
+        if caret - scroll > room - 1.0 {
+            scroll = caret - room + 1.0;
+        }
+        if caret < scroll {
+            scroll = caret;
+        }
+    }
+    let pen = (s * f64::from(op.at.0)).round() - scroll.round();
+    let top = f64::from(crate::seven::menu::capitals(font).0);
+    let y = (s * f64::from(op.at.1 + op.caps_top) - top * f).round() as i32;
+    (font, f, (pen as i32, y), (pen + caret.round()) as i32)
+}
+
+/// Draws an edit field's line at the final size (`laid_field`) within `clip` (the field's inside on
+/// the screen): the letters, the selection's ground and letters, the caret (as wide as one 1x pixel
+/// at the size, rounded down, at least one) over the line's height times the size.
+fn lay_field(big: &mut Framebuffer, op: &LetterOp, field: &FieldLine, scale: Scale, clip: Rect) {
+    let (font, f, (x, y), caret_x) = laid_field(op, field, scale);
+    let measure = |t: &str| (f64::from(font.measure(t)) * f).round() as i32;
+    let line = scale.rect(Rect::new(op.at.0, op.at.1, field.width, field.height));
+    let fill = |big: &mut Framebuffer, r: Rect, color: u32| {
+        let r = crate::luna_masters::meet(crate::luna_masters::meet(r, clip), Rect::new(0, 0, big.width, big.height));
+        big.fill(r, color);
+    };
+    crate::seven4::bar::draw_letters_as(big, font, f, false, &op.text, (x, y), op.color, clip, false);
+    if let Some((s, e)) = field.selection {
+        let upto = |n: usize| -> String { op.text.chars().take(n).collect() };
+        let (x0, x1) = (x + measure(&upto(s)), x + measure(&upto(e)));
+        let r = Rect::new(x0, line.y, x1 - x0, line.h);
+        fill(big, r, field.selection_colors.0);
+        let inside = crate::luna_masters::meet(r, clip);
+        crate::seven4::bar::draw_letters_as(big, font, f, false, &op.text, (x, y), field.selection_colors.1, inside, false);
+    }
+    if field.caret.is_some() {
+        let w = (scale.quarters() / 4).max(1);
+        fill(big, Rect::new(caret_x, line.y, w, line.h), op.color);
+    }
 }
 
 /// Called by `aero_controls::focus`: notes the dotted focus rectangle `r` of `fb` (the caller then
@@ -324,6 +520,8 @@ fn note_focus_as(fb: &Framebuffer, r: Rect, xor: u32, dots: Option<(u32, bool)>)
         outer,
         focus: Some((r.w, r.h)),
         dots,
+        field: None,
+        picture: None,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -441,6 +639,14 @@ pub fn lay(big: &mut Framebuffer, ops: &[LetterOp], scale: Scale) {
             focus_at(big, Rect::new(op.at.0, op.at.1, w, h), scale, clip, op.color, op.dots);
             continue;
         }
+        if let Some(field) = &op.field {
+            lay_field(big, op, field, scale, clip);
+            continue;
+        }
+        if let Some((pic, h)) = &op.picture {
+            lay_picture(big, pic, Rect::new(op.at.0, op.at.1, op.width, *h), scale, clip);
+            continue;
+        }
         let (font, f, at) = laid(op, scale);
         crate::seven4::bar::draw_letters_as(big, font, f, false, &op.text, at, op.color, clip, op.composited);
     }
@@ -481,7 +687,7 @@ pub fn sharp(size: (i32, i32), scale: Scale, letters: bool, paint: impl FnOnce(&
         paint(&mut one);
         return one;
     }
-    let ((((), ops), lines), covers) = covered(true, || record(letters, || crate::luna_masters::parts(true, || paint(&mut one))));
+    let ((((), ops), lines), covers) = covered(true, || record_parts(letters, true, || crate::luna_masters::parts(true, || paint(&mut one))));
     let mut big = scale.enlarge(&one);
     lay_masters_covered(&mut big, &one, &ops, &covers, scale, false, None);
     lay_covered(&mut big, &lines, &covers, scale, (one.width, one.height));

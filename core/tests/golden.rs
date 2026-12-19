@@ -4046,6 +4046,18 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         caption: "Vista's Shut Down Windows with its list open on a PC that can hibernate: Switch User, Log off, Restart, Sleep, Hibernate, Shut Down (Vista's words and capitals)",
         image: shut_down_scene(4, true, true, true, true),
     });
+    // 2026-12-19, the person's photograph of Quick Search at 2 under 7 ("the first letter gets barely
+    // cut off", "the app icons look low res there"): the typed line at the final size whole, the rows'
+    // pictures at the final size, at 1.5 and 2, under 7 Aero and Vista.
+    for (q, label) in [(6, "1-5"), (8, "2")] {
+        for (which, caption) in [
+            ("quick-search-b", "Quick Search with \"b\" typed drawn from the masters (2026-12-19): the typed letter in Segoe UI at the final size, its stem whole, the caret after it; the commands' pictures at the final size (Bevel95's own B, the Recycle Bin's classic picture enlarged smoothly, Windows' own Settings pages' picture until read: here the classic one enlarged smoothly)"),
+            ("quick-search-n", "Quick Search with \"n\" typed drawn from the masters (2026-12-19): the programs' pictures at the final size (Notepad as read; the others their small picture enlarged smoothly until read), Windows 7's own Windows Explorer, Run and Shut Down Windows' pictures"),
+        ] {
+            scenes.push(Scene { section, name: format!("win7-{which}-aero-{label}"), caption, image: seven_framed_scene(which, q, false) });
+            scenes.push(Scene { section, name: format!("vista-{which}-{label}"), caption, image: framed_scene(which, q, true, true) });
+        }
+    }
     // 2026-12-17, an outside review: an open list at the final size shows only its own rows (the
     // window's letters, parts and frame noted before it are kept out of it, `kit_letters::Cover`).
     for (q, label) in [(6, "1-5"), (8, "2")] {
@@ -4174,12 +4186,39 @@ fn framed_scene(which: &str, quarters: i32, basic: bool, vista: bool) -> Framebu
             open_language_list(&mut w);
             drawn(SevenFramed::new(w, glass()), quarters, &f, theme)
         }),
-        "quick-search" => {
+        "quick-search" | "quick-search-b" | "quick-search-n" => {
             use bevel_core::find::{self, FindWindow};
             let mut window = FindWindow::new(Era::Win2000, find::programs(&sample_programs()), true);
-            // (the host's: under 7 and Vista the list as theirs)
+            // (the host's: under 7 and Vista the list as theirs; above size 1 the rows' pictures at the
+            // final size, 2026-12-19)
             window.plain_list = true;
-            window.typed('p');
+            let s = Scale::from_quarters(quarters);
+            if quarters > 4 {
+                let style = if vista { bevel_core::theme::BarStyle::Vista } else { bevel_core::theme::BarStyle::Seven };
+                window.set_sharp(Some((s.len(16), style)));
+            }
+            // (2026-12-19, the made-up rows with pictures: Notepad's, Minesweeper's and Solitaire's of
+            // the core; at the final size Windows 7's own Notepad as read, the others their 16 enlarged
+            // smoothly as while not read yet)
+            if which != "quick-search" {
+                for i in 0..window.programs.len() {
+                    let p = &window.programs[i];
+                    if p.command.is_some() {
+                        continue;
+                    }
+                    let notepad = p.name == "Notepad";
+                    let small = sample_program_icon(Era::Win2000, &Item { name: p.name.clone(), target: p.target.clone() });
+                    window.set_icon(i, small);
+                    if quarters > 4 && notepad {
+                        window.set_final(i, bevel_core::style_pictures::seven_window(ClassicWindow::Notepad, s.len(16)));
+                    }
+                }
+            }
+            window.typed(match which {
+                "quick-search" => 'p',
+                "quick-search-b" => 'b',
+                _ => 'n',
+            });
             drawn(SevenFramed::new(window, glass()), quarters, &f, theme)
         }
         "notify-icons" => {

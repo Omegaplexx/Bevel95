@@ -24,7 +24,7 @@ use crate::quick::{self, Action, Command};
 use crate::scroll::ScrollBar;
 use crate::start::StartEntry;
 use crate::text::{Fonts, fold};
-use crate::theme::{Era, Theme, rgb};
+use crate::theme::{BarStyle, Era, Theme, rgb};
 use crate::window::{self, ButtonLook, Frame, TitleButton};
 
 /// One program the window can find: its name, its folder as the window shows it ("Programs",
@@ -337,6 +337,17 @@ const PAGE_31: usize = 8;
 const RUN_31: Rect = Rect::new(294, 34, 70, 23);
 const CANCEL_31: Rect = Rect::new(294, 61, 70, 23);
 
+/// Where Quick Search opens, `w` x `h` screen pixels, in the work area `work` (the bar's screen less
+/// the bar; 2026-12-19, the person: "I would also like to make quick search in the center of the
+/// screen"): across in the middle, its middle at 45% of the work area's height (a little above the
+/// middle, as a window to type into sits), its top left kept inside the work area. In every look and
+/// at every size; it never moves after (its size never changes while it is open).
+pub fn centred(work: Rect, w: i32, h: i32) -> (i32, i32) {
+    let x = work.x + (work.w - w) / 2;
+    let y = work.y + work.h * 45 / 100 - h / 2;
+    (x.min(work.right() - w).max(work.x), y.min(work.bottom() - h).max(work.y))
+}
+
 /// The parts of the window that the mouse and the keyboard act on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
@@ -421,6 +432,25 @@ pub struct FindWindow {
     /// the list box's border and the light blue chosen row over its whole width; the status line
     /// flat on the face.
     pub plain_list: bool,
+    /// Drawn sharp above size 1 (2026-12-19, the person: "the app icons look low res there"): the
+    /// rows' pictures' side at the final size and the bar's style (`set_sharp`); `None`: the 16 px
+    /// pictures enlarged with the window, as before.
+    pub sharp: Option<(i32, BarStyle)>,
+    /// Each program's picture at the final size (`set_sharp`).
+    finals: Vec<Final>,
+}
+
+/// A row's picture at the final size (`FindWindow::set_sharp`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Final {
+    /// What the row shows: the picture at the final size, or meanwhile its small one enlarged
+    /// smoothly (never in blocks).
+    shown: Option<Icon>,
+    /// `shown` is the final one: nothing more to read.
+    done: bool,
+    /// What Windows' own picture is read of at that size (a program's entry; a command's
+    /// `quick::Sharp::Windows`), by the host off the window's thread (`wanted_finals`).
+    key: Option<String>,
 }
 
 impl FindWindow {
@@ -473,9 +503,70 @@ impl FindWindow {
             shift: false,
             win31: false,
             plain_list: false,
+            sharp: None,
+            finals: Vec::new(),
         };
+        w.finals = vec![Final::default(); w.programs.len()];
         w.refind();
         w
+    }
+
+    /// Drawn sharp above size 1 (`sharp`: the pictures' side at the final size and the bar's style;
+    /// the host sets it as the window opens): each command's picture at that size at once
+    /// (`quick::sharp_picture`), each program's (and a command's of Windows' own) read by the host
+    /// (`wanted_finals`, `set_final`), its 16 px one enlarged smoothly until then.
+    pub fn set_sharp(&mut self, sharp: Option<(i32, BarStyle)>) {
+        self.sharp = sharp;
+        self.finals = (0..self.programs.len()).map(|i| self.final_of(i)).collect();
+    }
+
+    /// Program `i`'s picture at the final size as far as it is known without reading.
+    fn final_of(&self, i: usize) -> Final {
+        let Some((n, style)) = self.sharp else {
+            return Final::default();
+        };
+        let smooth = |icon: Option<&Icon>| icon.map(|icon| crate::xp4::resample(icon, n, n));
+        let p = &self.programs[i];
+        match p.command {
+            Some(action) => match quick::sharp_picture(self.era, style, action, n) {
+                quick::Sharp::Own(icon) | quick::Sharp::Smooth(icon) => Final { shown: Some(icon), done: true, key: None },
+                quick::Sharp::Windows(file) => {
+                    let classic = quick::picture_in(self.era, style == BarStyle::Xp, action);
+                    Final { shown: smooth(classic.as_ref()), done: false, key: Some(file.to_string()) }
+                }
+            },
+            None => Final { shown: smooth(self.icons[i].as_ref().and_then(Option::as_ref)), done: false, key: Some(p.target.clone()) },
+        }
+    }
+
+    /// The rows that show whose picture at the final size is still to be read: each program's place
+    /// and what to read (its entry, or Windows' file or app for a command).
+    pub fn wanted_finals(&self) -> Vec<(usize, String)> {
+        if self.sharp.is_none() || self.win31 {
+            return Vec::new();
+        }
+        self.found
+            .iter()
+            .skip(self.top)
+            .take(PAGE)
+            .filter_map(|&i| {
+                let f = self.finals.get(i)?;
+                (!f.done).then(|| f.key.clone().map(|k| (i, k))).flatten()
+            })
+            .collect()
+    }
+
+    /// Program `i`'s picture at the final size, read.
+    pub fn set_final(&mut self, i: usize, icon: Icon) {
+        if let Some(f) = self.finals.get_mut(i) {
+            f.shown = Some(icon);
+            f.done = true;
+        }
+    }
+
+    /// Program `i`'s picture at the final size as the row shows it now (for the tests).
+    pub fn final_shown(&self, i: usize) -> Option<&Icon> {
+        self.finals.get(i).and_then(|f| f.shown.as_ref())
     }
 
     /// Rows start this far below the list's inside: under the header, or at once without it.
@@ -525,6 +616,9 @@ impl FindWindow {
                 known.insert(p.target.clone(), icon.clone());
             }
         }
+        // (the pictures at the final size already read stay too)
+        let finals: HashMap<String, Final> =
+            self.programs.iter().zip(&self.finals).filter(|(p, f)| p.command.is_none() && f.done).map(|(p, f)| (p.target.clone(), f.clone())).collect();
         let selected = self.selected().map(|p| (p.target.clone(), p.folder.clone()));
         let programs = with_commands(programs);
         let era = self.era;
@@ -533,6 +627,12 @@ impl FindWindow {
             .map(|p| p.command.map(|a| quick::picture(era, a)).or_else(|| known.get(&p.target).cloned()))
             .collect();
         self.programs = programs;
+        self.finals = (0..self.programs.len())
+            .map(|i| match finals.get(&self.programs[i].target).filter(|_| self.programs[i].command.is_none()) {
+                Some(f) => f.clone(),
+                None => self.final_of(i),
+            })
+            .collect();
         self.loaded = true;
         self.refind();
         if let Some((target, folder)) = selected
@@ -568,6 +668,14 @@ impl FindWindow {
     pub fn set_icon(&mut self, i: usize, icon: Option<Icon>) {
         if let Some(slot) = self.icons.get_mut(i) {
             *slot = Some(icon);
+        }
+        // (drawn sharp: the small one enlarged smoothly until the one at the final size is read)
+        if let Some((n, _)) = self.sharp
+            && let Some(f) = self.finals.get_mut(i)
+            && !f.done
+            && self.programs[i].command.is_none()
+        {
+            f.shown = self.icons[i].as_ref().and_then(Option::as_ref).map(|icon| crate::xp4::resample(icon, n, n));
         }
     }
 
@@ -801,7 +909,8 @@ impl kit::Form for FindWindow {
         edit.caret = self.caret.min(edit.len());
         edit.anchor = self.anchor.min(edit.len());
         edit.scroll.set(self.edit.scroll.get());
-        crate::edit::paint_line(&mut field, font, &edit, x0, 1, inside.w - x0 - 1, true, self.caret_on, c);
+        let room = Rect::new(0, 0, inside.w, inside.h);
+        crate::edit::paint_line_in(&mut field, font, &edit, x0, 1, inside.w - x0 - 1, room, true, self.caret_on, c);
         self.edit.scroll.set(edit.scroll.get());
         fb.blit(&field, inside.x, inside.y);
 
@@ -837,7 +946,20 @@ impl kit::Form for FindWindow {
                 // (laid in the list's own picture: its master is noted at the list's place)
                 crate::luna_masters::within((inside.x, inside.y), None, || crate::aero_controls::selected_row(&mut list, Rect::new(0, y, w, ROW_H)));
             }
-            if let Some(Some(icon)) = &self.icons[i] {
+            // Drawn sharp above size 1 (`set_sharp`): the picture at the final size laid over the
+            // enlarged window, nothing drawn at 1x under it (the 7 and Vista dress, `kit_letters`); XP's
+            // way at a whole size (`luna::note_xp_icon`: the 1x one drawn, then replaced).
+            let big = self.sharp.and_then(|_| self.finals.get(i)).and_then(|f| f.shown.as_ref());
+            let laid = big.is_some_and(|big| crate::kit_letters::note_picture(&list, ICON_X, y, 16, 16, big));
+            if let Some(big) = big.filter(|_| !laid)
+                && crate::luna::noting_icons().is_some_and(|w| big.width == 16 * w && big.height == 16 * w)
+            {
+                let small = self.icons[i].clone().flatten().unwrap_or(Icon { width: 16, height: 16, pixels: vec![0; 256] });
+                crate::luna::note_xp_icon(&list, (inside.x, inside.y), &small, ICON_X, y, |_| Some(big.clone()));
+            }
+            if let Some(Some(icon)) = &self.icons[i]
+                && !laid
+            {
                 crate::colors16::draw_picture(&mut list, theme, icon, ICON_X, y);
             }
             // The name, highlighted when selected (as a list's chosen label is).
@@ -1829,5 +1951,58 @@ mod tests {
         assert!(w.loaded);
         assert_eq!((w.text.as_str(), w.selected().unwrap().name.as_str()), ("1", "Program 11"));
         assert_eq!(w.wanted_icons(), [10, 11, 12, 13, 14, 15], "Program 1A is new; 01 was fetched");
+    }
+
+    /// Quick Search opens across in the middle of the work area, its middle at 45% of its height,
+    /// inside it at every size (2026-12-19): on a 2560 x 1440 screen less a 60-pixel bar at the
+    /// bottom, on a work area that starts right of a bar at the left, and for a window larger than
+    /// the work area (its top left kept in it).
+    #[test]
+    fn it_opens_centred_a_little_above_the_middle() {
+        let work = Rect::new(0, 0, 2560, 1380);
+        for (w, h) in [(330, 264), (660, 528), (495, 396), (990, 792)] {
+            let (x, y) = centred(work, w, h);
+            assert_eq!(x, (2560 - w) / 2, "{w} x {h}");
+            assert_eq!(y + h / 2, 1380 * 45 / 100, "{w} x {h}");
+            assert!(y >= 0 && y + h <= 1380);
+        }
+        assert_eq!(centred(Rect::new(80, 0, 1840, 1080), 330, 264), (80 + (1840 - 330) / 2, 486 - 132));
+        assert_eq!(centred(Rect::new(0, 40, 800, 560), 990, 792), (0, 40), "larger than the work area: its top left in it");
+        assert_eq!(centred(Rect::new(0, 0, 800, 300), 330, 264), (235, 3), "a low work area: inside it");
+        assert_eq!(centred(Rect::new(0, 0, 800, 280), 330, 264), (235, 0), "45% would reach below: kept inside");
+    }
+
+    /// Drawn sharp (`set_sharp`): every command's picture at the final size at once; a program's
+    /// small one enlarged smoothly (never in blocks) until its picture at the final size is read; the
+    /// rows that show want theirs, once; a new reading keeps those read.
+    #[test]
+    fn sharp_rows_show_pictures_at_the_final_size() {
+        let mut tree = Folder::default();
+        tree.add(&[], Item { name: "Program A".into(), target: "C:\\a.lnk".into() });
+        let mut w = FindWindow::new(Era::Win2000, programs(&tree), true);
+        w.set_sharp(Some((32, BarStyle::Seven)));
+        let a = w.programs.iter().position(|p| p.name == "Program A").unwrap();
+        for (i, p) in w.programs.iter().enumerate().filter(|(_, p)| p.command.is_some()) {
+            let shown = w.final_shown(i).unwrap_or_else(|| panic!("{}", p.name));
+            assert_eq!((shown.width, shown.height), (32, 32), "{}", p.name);
+        }
+        assert_eq!(w.final_shown(a), None, "no small picture yet");
+        let small = Icon { width: 16, height: 16, pixels: (0..256u32).map(|i| 0xFF00_0000 | ((i % 16) * 16 * 0x0001_0101)).collect() };
+        w.set_icon(a, Some(small.clone()));
+        let standin = w.final_shown(a).unwrap().clone();
+        assert_eq!(standin, crate::xp4::resample(&small, 32, 32), "smoothly enlarged");
+        // (not in blocks: neighbouring pixels of one 1x pixel differ somewhere)
+        assert!((0..32).any(|y| (0..31).step_by(2).any(|x| standin.pixels[y * 32 + x] != standin.pixels[y * 32 + x + 1])));
+        assert!(w.wanted_finals().contains(&(a, "C:\\a.lnk".to_string())));
+        let read = Icon { width: 32, height: 32, pixels: vec![0xFF12_3456; 1024] };
+        w.set_final(a, read.clone());
+        assert!(!w.wanted_finals().iter().any(|&(i, _)| i == a));
+        assert_eq!(w.final_shown(a), Some(&read));
+        w.set_programs(programs(&tree));
+        let a = w.programs.iter().position(|p| p.name == "Program A").unwrap();
+        assert_eq!(w.final_shown(a), Some(&read), "kept on a new reading");
+        // Not sharp: nothing wanted, nothing shown at the final size.
+        w.set_sharp(None);
+        assert!(w.wanted_finals().is_empty() && w.final_shown(a).is_none());
     }
 }
