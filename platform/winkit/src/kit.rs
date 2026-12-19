@@ -167,6 +167,10 @@ impl Look {
 pub enum Kind {
     /// One of the bar's own windows: above every window, no taskbar button.
     Tool,
+    /// As `Tool`, owned by `owner` (a full-screen window that belongs to it: the gray screen behind
+    /// a power window). Windows keeps an owned window above its owner whatever is clicked, so the
+    /// window can never be lost behind it; `owner` stays usable (not modal).
+    ToolOver { owner: HWND },
     /// A program's main window: it has a taskbar button, can be minimized, and shows these
     /// pictures there and in Alt+Tab (16×16 and 32×32).
     Program { small: Option<Icon>, big: Option<Icon> },
@@ -1494,6 +1498,7 @@ pub fn open_another<H: Hosted>(
     let title = wide(hosted.form().title());
     let (ex_style, style, owner) = match &kind {
         Kind::Tool => (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WS_POPUP, null_mut()),
+        Kind::ToolOver { owner } => (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WS_POPUP, *owner),
         Kind::Program { .. } => (WS_EX_APPWINDOW, WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU, null_mut()),
         Kind::ResizableProgram { .. } => (
             WS_EX_APPWINDOW, WS_POPUP | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_THICKFRAME | WS_SYSMENU, null_mut(),

@@ -3858,6 +3858,8 @@ fn show_windows_taskbar(bar: HWND) {
     crate::peek::end_now();
     crate::preview::close();
     popup::close(false);
+    // A power window and its full-screen gray (2026-12-18): never left over Windows' taskbar.
+    dialogs::close_power_dialog();
     volume_popup::close(false);
     crate::seven_network::close(false);
     crate::tray_box::close(false);
@@ -4727,6 +4729,8 @@ fn look_after_start(bar: HWND, second: bool) {
 fn tick(bar: HWND) {
     // Bevel95's own window resources: logged every ten minutes, warned about past 2,000.
     bevel_winkit::log::watch_gui_resources();
+    // An Aero Peek whose pointer left unnoticed ends (no full-screen surface stays without its cause).
+    crate::peek::guard();
     // Whether Win+E is Bevel95's now (the keyboard hook asks only this; the look, the style and the
     // setting can change at any moment).
     if let Some(ours) = with_app(|app| explore_is_ours(app.win_e, app.bar_style, start_menu::xp_own_folders())) {
@@ -6897,6 +6901,9 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         WM_HOTKEY if wparam as i32 == HOTKEY_TOGGLE => {
             popup::close(false);
+            // A power window and its full-screen gray go first: Ctrl+Win+T is the way back to
+            // Windows from anything of Bevel95's (2026-12-18).
+            dialogs::close_power_dialog();
             toggle(bar);
             return 0;
         }
