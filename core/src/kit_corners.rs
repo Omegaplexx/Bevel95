@@ -159,7 +159,7 @@ mod tests {
     /// and Vista the four parts' masters on the window's 1x plan, checked against each part's master
     /// sampled on its own in `aero_controls`' tests), paler behind, the title's glow at the final size.
     fn masters_frame(glass: &Glass, w: i32, h: i32, s: Scale) -> std::collections::HashMap<(i32, i32), (u32, u8)> {
-        let note = FrameNote { title: "Run".into(), at: (8, 7), color: aero_controls::TEXT, aero: true, letters: true };
+        let note = FrameNote { client_top: aero_controls::TOP, title: "Run".into(), at: (8, 7), color: aero_controls::TEXT, aero: true, letters: true };
         let note = (!glass.basic).then_some(&note);
         aero_controls::sharp_frame(glass, w, h, s, (0, 0), (s.len(w), s.len(h)), note).into_iter().map(|(x, y, c, a)| ((x, y), (c, a))).collect()
     }

@@ -446,6 +446,20 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // DWMWindow parts 9 and 10 (the close button alone, in front and not, 4 states of 22; the
     // atlas's ATLASRECT 8002), 12 (its 96-DPI glyph, 4 of 14) and 11 (the red glow round it when
     // hot), straight alpha as the atlas holds them.
+    seven("seven/folder-basic-face", include_bytes!("../assets/seven/folder-basic-face.rgba")),
+    seven("seven/folder-basic-marks", include_bytes!("../assets/seven/folder-basic-marks.rgba")),
+    seven("seven/folder-aero-face", include_bytes!("../assets/seven/folder-aero-face.rgba")),
+    seven("seven/folder-minimize", include_bytes!("../assets/seven/folder-minimize.rgba")),
+    seven("seven/folder-maximize", include_bytes!("../assets/seven/folder-maximize.rgba")),
+    seven("seven/folder-restore", include_bytes!("../assets/seven/folder-restore.rgba")),
+    seven("seven/folder-items", include_bytes!("../assets/seven/folder-items.rgba")),
+    seven("seven/folder-aero-glow", include_bytes!("../assets/seven/folder-aero-glow.rgba")),
+    seven("seven/folder-back", include_bytes!("../assets/seven/folder-back.rgba")),
+    seven("seven/folder-forward", include_bytes!("../assets/seven/folder-forward.rgba")),
+    seven("seven/folder-well", include_bytes!("../assets/seven/folder-well.rgba")),
+    seven("seven/folder-search", include_bytes!("../assets/seven/folder-search.rgba")),
+    seven("seven/folder-field", include_bytes!("../assets/seven/folder-field.rgba")),
+    seven("seven/folder-refresh", include_bytes!("../assets/seven/folder-refresh.rgba")),
     seven("seven/dwm-close", include_bytes!("../assets/seven/dwm-close.rgba")),
     seven("seven/dwm-close-inactive", include_bytes!("../assets/seven/dwm-close-inactive.rgba")),
     seven("seven/dwm-close-glyph", include_bytes!("../assets/seven/dwm-close-glyph.rgba")),

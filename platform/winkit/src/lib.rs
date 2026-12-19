@@ -46,6 +46,7 @@ pub mod change_watch;
 pub mod jobs;
 pub mod kit;
 pub mod log;
+pub mod magnifier;
 pub mod look;
 pub mod menu;
 pub mod off_thread;

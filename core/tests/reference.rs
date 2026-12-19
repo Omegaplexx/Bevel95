@@ -638,6 +638,7 @@ fn cases() -> Vec<Case> {
     calculator_help_cases(&mut out, &f95, &f2k);
     html_help_command_cases(&mut out, &f95, &f2k);
     folder_window_cases(&mut out, &f95);
+    seven_folder_caption(&mut out);
     folder_menu_cases(&mut out, &f95);
     explorer_window_cases(&mut out, &f95, &f2k);
     explorer_toolbar_cases(&mut out, &f95, &f2k);
@@ -5358,6 +5359,33 @@ fn picture_masks(at: (i32, i32), list_at: (i32, i32), cols: i32, which: &[usize]
             Rect::new(at.0 + list_at.0 + c * 75 + 21, at.1 + list_at.1 + r * 75 + 2, 32, 32)
         })
         .collect()
+}
+
+/// Restored Windows 7 Basic, with both travel buttons enabled. The window's rounded
+/// outer corners show the desktop. Compare the caption between them, including
+/// the complete minimize, maximize and close group. Folder data is synthetic.
+fn seven_folder_caption(out: &mut Vec<Case>) {
+    use bevel_core::aero_controls::Glass;
+    use bevel_core::folder::{FolderWindow, Place};
+    use bevel_core::kit::Form;
+    let (w, h) = (800, 600);
+    let mut window = FolderWindow::new(Era::Win2000, "Projects", Icon { width: 16, height: 16, pixels: vec![0; 256] }, true, (w, h));
+    let glass = Glass {
+        glass: Framebuffer::new(w, h, rgb(0xb9d1ea)),
+        at: (122, 74), screen: (1024, 768), basic: true, active: true, vista: false,
+    };
+    window.set_seven(Some(glass), Place::Folder(r"D:\Home\Projects".into()));
+    window.set_history_ends(true, true);
+    let fonts = Fonts { regular: text::segoe(12, false), bold: text::segoe(12, true) };
+    window.layout(&fonts);
+    let mut ours = Framebuffer::new(w, h, rgb(0));
+    window.paint(&mut ours, &bevel_core::theme::WIN7_DIALOGS, &fonts);
+    out.push(Case {
+        name: "vm-win7-explorer-caption",
+        file: "vm/win7/explorer/both-directions.png",
+        regions: vec![region((8, 0), Rect::new(130, 74, w - 16, 30))],
+        ours, masks: vec![], vga: false,
+    });
 }
 
 /// Whole Windows 95 folder windows against the Reference PC (`vm/win95-truecolor-folder-*`): the

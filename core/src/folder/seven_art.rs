@@ -1,0 +1,272 @@
+//! Windows 7 ExplorerFrame, the DWM atlas, Basic's Window class and imageres.
+//! Only the folder painter registers these masters. Other programs never refer to them.
+
+use crate::{
+    aero_controls::{Hd, Row},
+    art::{Look, pic_exactly},
+    fb::{Framebuffer, Rect},
+};
+
+const BASE: u8 = crate::aero_controls::HD.len() as u8;
+const MASTERS: [Hd; 14] = [
+    Hd {
+        key: "seven4/folder-basic-face",
+        pic: pic_exactly::<87040>("seven4/folder-basic-face", Look::Win7),
+        w: 20,
+        h: 68,
+        states: 16,
+        margins: (2, 2, 7, 7),
+    },
+    Hd {
+        key: "seven4/folder-basic-marks",
+        pic: pic_exactly::<259584>("seven4/folder-basic-marks", Look::Win7),
+        w: 52,
+        h: 52,
+        states: 24,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-aero-face",
+        pic: pic_exactly::<698368>("seven4/folder-aero-face", Look::Win7),
+        w: 124,
+        h: 88,
+        states: 16,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-minimize",
+        pic: pic_exactly::<49920>("seven4/folder-minimize", Look::Win7),
+        w: 52,
+        h: 60,
+        states: 4,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-maximize",
+        pic: pic_exactly::<46592>("seven4/folder-maximize", Look::Win7),
+        w: 52,
+        h: 56,
+        states: 4,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-restore",
+        pic: pic_exactly::<65280>("seven4/folder-restore", Look::Win7),
+        w: 60,
+        h: 68,
+        states: 4,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-items",
+        pic: pic_exactly::<163840>("seven4/folder-items", Look::Win7),
+        w: 64,
+        h: 64,
+        states: 10,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-aero-glow",
+        pic: pic_exactly::<122304>("seven4/folder-aero-glow", Look::Win7),
+        w: 196,
+        h: 156,
+        states: 1,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-back",
+        pic: pic_exactly::<186624>("seven4/folder-back", Look::Win7),
+        w: 108,
+        h: 108,
+        states: 4,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-forward",
+        pic: pic_exactly::<186624>("seven4/folder-forward", Look::Win7),
+        w: 108,
+        h: 108,
+        states: 4,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-well",
+        pic: pic_exactly::<519680>("seven4/folder-well", Look::Win7),
+        w: 280,
+        h: 116,
+        states: 4,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-search",
+        pic: pic_exactly::<32768>("seven4/folder-search", Look::Win7),
+        w: 64,
+        h: 64,
+        states: 2,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-field",
+        pic: pic_exactly::<16896>("seven4/folder-field", Look::Win7),
+        w: 44,
+        h: 96,
+        states: 1,
+        margins: (5, 5, 3, 3),
+    },
+    Hd {
+        key: "seven4/folder-refresh",
+        pic: pic_exactly::<16384>("seven4/folder-refresh", Look::Win7),
+        w: 64,
+        h: 64,
+        states: 1,
+        margins: (0, 0, 0, 0),
+    },
+];
+pub(super) fn register() {
+    let _ = crate::aero_controls::FOLDER_MASTERS.set(&MASTERS);
+}
+
+pub(super) const BASIC_FACE: Row = Row {
+    name: "folder basic-face",
+    bytes: pic_exactly::<5440>("seven/folder-basic-face", Look::Win7),
+    width: 5,
+    states: 16,
+    margins: (2, 2, 7, 7),
+    tile: false,
+    premultiplied: true,
+    hd: BASE,
+};
+pub(super) const BASIC_MARKS: Row = Row {
+    name: "folder basic-marks",
+    bytes: pic_exactly::<16224>("seven/folder-basic-marks", Look::Win7),
+    width: 13,
+    states: 24,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 1,
+};
+pub(super) const AERO_FACE: Row = Row {
+    name: "folder aero-face",
+    bytes: pic_exactly::<43648>("seven/folder-aero-face", Look::Win7),
+    width: 31,
+    states: 16,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: false,
+    hd: BASE + 2,
+};
+pub(super) const MINIMIZE: Row = Row {
+    name: "folder minimize",
+    bytes: pic_exactly::<3120>("seven/folder-minimize", Look::Win7),
+    width: 13,
+    states: 4,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: false,
+    hd: BASE + 3,
+};
+pub(super) const MAXIMIZE: Row = Row {
+    name: "folder maximize",
+    bytes: pic_exactly::<2912>("seven/folder-maximize", Look::Win7),
+    width: 13,
+    states: 4,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: false,
+    hd: BASE + 4,
+};
+pub(super) const RESTORE: Row = Row {
+    name: "folder restore",
+    bytes: pic_exactly::<4080>("seven/folder-restore", Look::Win7),
+    width: 15,
+    states: 4,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: false,
+    hd: BASE + 5,
+};
+pub(super) const ITEMS: Row = Row {
+    name: "folder items",
+    bytes: pic_exactly::<10240>("seven/folder-items", Look::Win7),
+    width: 16,
+    states: 10,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: false,
+    hd: BASE + 6,
+};
+pub(super) const AERO_GLOW: Row = Row {
+    name: "folder aero-glow",
+    bytes: pic_exactly::<7644>("seven/folder-aero-glow", Look::Win7),
+    width: 49,
+    states: 1,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: false,
+    hd: BASE + 7,
+};
+pub(super) const BACK: Row = Row {
+    name: "folder back",
+    bytes: pic_exactly::<11664>("seven/folder-back", Look::Win7),
+    width: 27,
+    states: 4,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 8,
+};
+pub(super) const FORWARD: Row = Row {
+    name: "folder forward",
+    bytes: pic_exactly::<11664>("seven/folder-forward", Look::Win7),
+    width: 27,
+    states: 4,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 9,
+};
+pub(super) const WELL: Row = Row {
+    name: "folder well",
+    bytes: pic_exactly::<32480>("seven/folder-well", Look::Win7),
+    width: 70,
+    states: 4,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 10,
+};
+pub(super) const SEARCH: Row = Row {
+    name: "folder search",
+    bytes: pic_exactly::<2048>("seven/folder-search", Look::Win7),
+    width: 16,
+    states: 2,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 11,
+};
+pub(super) const FIELD: Row = Row {
+    name: "folder field",
+    bytes: pic_exactly::<1056>("seven/folder-field", Look::Win7),
+    width: 11,
+    states: 1,
+    margins: (5, 5, 3, 3),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 12,
+};
+pub(super) const REFRESH: Row = Row {
+    name: "folder refresh",
+    bytes: pic_exactly::<1024>("seven/folder-refresh", Look::Win7),
+    width: 16,
+    states: 1,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 13,
+};
+
+pub(super) fn draw(fb: &mut Framebuffer, row: &Row, state: i32, r: Rect) {
+    crate::aero_controls::lay(fb, row, state, r);
+}

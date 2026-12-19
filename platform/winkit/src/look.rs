@@ -158,9 +158,18 @@ pub type FolderTabs = (bevel_core::folder::tabs::Place, bevel_core::folder::tabs
 /// and a window keeps its tabs as they are; an unreadable file is never taken for "off". (The
 /// look itself still falls back to the defaults on such a file, as it always did.)
 pub fn load_with_tabs() -> (Era, Look, Option<FolderTabs>) {
+    let (era, look, tabs, _) = folder_settings();
+    (era, look, tabs)
+}
+
+/// Explorer's frame and tabs must come from the same settings read as its scale.
+pub type FolderGlass = (bevel_core::seven::glass::Colorization, bool, bool);
+
+pub fn folder_settings() -> (Era, Look, Option<FolderTabs>, Option<FolderGlass>) {
     let (settings, tabs) = settings_and_tabs(settings_read());
     let scale = settings.scale_at(main_screen().1);
-    (settings.era, for_settings(&settings, scale), tabs)
+    let glass = (settings.bar_style == theme::BarStyle::Seven).then_some((settings.seven_color, settings.seven_aero, settings.seven_transparency));
+    (settings.era, for_settings(&settings, scale), tabs, glass)
 }
 
 /// The settings a reading gives, and the tabs when the reading says what they are.

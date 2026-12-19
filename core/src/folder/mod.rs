@@ -30,6 +30,8 @@ pub mod menus;
 pub mod options;
 pub mod pane;
 pub mod saved;
+pub mod seven;
+mod seven_art;
 pub mod shortcut;
 pub mod status;
 pub mod tabs;
@@ -106,6 +108,7 @@ const VK_MULTIPLY: u16 = 0x6A;
 /// What takes clicks in the window, and what the platform carries out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
+    Seven(seven::Hit),
     Minimize,
     Maximize,
     Close,
@@ -225,6 +228,7 @@ pub struct Space {
 /// A folder window.
 #[derive(Clone, Debug)]
 pub struct FolderWindow {
+    seven: Option<Box<seven::Seven>>,
     pub era: Era,
     pub title: String,
     /// The title bar's 16×16 picture.
@@ -372,6 +376,7 @@ impl FolderWindow {
     /// A window of `size` (1×) titled `title`, for a folder of files or My Computer (`files`).
     pub fn new(era: Era, title: &str, icon: Icon, files: bool, size: (i32, i32)) -> FolderWindow {
         let mut w = FolderWindow {
+            seven: None,
             era,
             title: title.to_string(),
             icon,
@@ -1339,6 +1344,15 @@ impl FolderWindow {
     pub fn resize(&mut self, size: (i32, i32), maximized: bool) {
         self.size = (size.0.max(1), size.1.max(1));
         self.maximized = maximized;
+        if let Some(seven) = &mut self.seven {
+            // A worker reply can still be the old size during a live resize.
+            let fb = &mut seven.glass.glass;
+            if (fb.width, fb.height) != self.size {
+                let backdrop = fb.get(fb.width / 2, fb.height / 2);
+                fb.reset(self.size.0, self.size.1, backdrop);
+            }
+            self.seven_dismiss();
+        }
         self.fit();
     }
 
@@ -1350,12 +1364,21 @@ impl FolderWindow {
     /// empty). The first time they are put in rows as wide as the list; if they then need a scroll
     /// bar down, as wide as the list beside it.
     pub fn set_items(&mut self, items: Vec<Item>) {
+        let items = self.seven_filter(items);
         let first = self.view.items.is_empty() && !items.is_empty();
         self.set_items_inner(items, first);
     }
 
     /// Late pictures do not change the place, size or label of any item.
     pub fn set_pictures(&mut self, pictures: Vec<(String, Picture)>) -> Vec<Rect> {
+        if let Some(all) = self.seven.as_mut().and_then(|s| s.unfiltered.as_mut()) {
+            let by_id: HashMap<_, _> = pictures.iter().map(|(id, p)| (id, p)).collect();
+            for item in all {
+                if let Some(p) = by_id.get(&item.id) {
+                    item.picture = (*p).clone();
+                }
+            }
+        }
         let dirty = self.view.set_pictures(pictures);
         let list = self.list();
         if self.barricaded() || list.w <= 4 || list.h <= 4 { Vec::new() } else { dirty }
@@ -1413,6 +1436,7 @@ impl FolderWindow {
     /// Where the list (and with the tree, both panes) go: from below the menu bar or the rebar to
     /// the status bar.
     fn panes_area(&self) -> Rect {
+        if self.is_seven() { return self.seven_inside(); }
         let f = self.frame();
         let (above, after_menu, over_panes) = self.row_shifts();
         // 98 and 2000: the rebar already carries a row above or inside it (`fit`).
@@ -1692,7 +1716,7 @@ impl FolderWindow {
     /// The whole inside of the list's sunken edge (the web view's panel and the icons share it).
     fn whole_inside(&self) -> Rect {
         let l = self.list();
-        if self.xp {
+        if self.xp || self.is_seven() {
             return l;
         }
         Rect::new(l.x + 2, l.y + 2, (l.w - 4).max(0), (l.h - 4).max(0))
@@ -1732,12 +1756,14 @@ impl FolderWindow {
 
     /// Details' header's height (XP's 20, the classic looks' 17).
     fn header_h(&self) -> i32 {
+        if self.is_seven() { return 25; }
         if self.xp { xp_files::HEADER_H } else { HEADER_H }
     }
 
     /// How far Details' rows start below the list's top: the header, and in Windows 2000 two rows
     /// of white under it (`win2000-truecolor-view-v1-details-one`: rows from 19).
     fn header_space(&self) -> i32 {
+        if self.is_seven() { return self.header_h(); }
         if self.xp {
             return xp_files::HEADER_H;
         }
@@ -1752,6 +1778,7 @@ impl FolderWindow {
     /// Changes the view (View menu, the Views button, the empty area's View): the items go into the
     /// new view's order from the top left, the list scrolled to its start.
     pub fn set_view_mode(&mut self, mode: ViewMode) {
+        let mode = if self.is_seven() { ViewMode::Details } else { mode };
         if mode == self.view.mode() {
             return;
         }
@@ -1805,6 +1832,13 @@ impl FolderWindow {
 
     /// Shows the folder as remembered (or as it opens: `opening_view`).
     pub fn apply_view_state(&mut self, v: &saved::ViewState) {
+        if self.is_seven() {
+            self.set_view_mode(ViewMode::Details);
+            self.view.set_details(self.columns());
+            self.view.set_columns(&[272, 120, 120, 80]);
+            self.fit();
+            return;
+        }
         self.set_view_mode(v.mode);
         self.view.set_details(self.columns());
         self.view.set_columns(&v.columns);
@@ -2490,7 +2524,22 @@ impl Form for FolderWindow {
         self.fit();
     }
 
+    fn cut_rows(&self) -> Vec<(i32, i32, i32)> {
+        self.frame_glass().map(|g| crate::aero_controls::corner_cuts(g, self.size.0, self.size.1)).unwrap_or_default()
+    }
+
+    fn frame_glass(&self) -> Option<&crate::aero_controls::Glass> {
+        self.seven.as_ref().filter(|_| !self.maximized).map(|s| &s.glass)
+    }
+
+    fn title_rows(&self) -> std::ops::Range<i32> {
+        if self.is_seven() { 3..30 } else { crate::kit::TITLE_ROWS }
+    }
+
     fn paint(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts) {
+        if let Some(s) = &self.seven {
+            return self.paint_seven(fb, theme, s);
+        }
         let c = &theme.colors;
         let pressed = self.pressed.and_then(|p| self.title_button(p));
         window::paint_sizable_frame(fb, theme, fonts, self.era, &self.title, &self.icon, self.active, pressed, self.maximized);
@@ -2643,6 +2692,7 @@ impl Form for FolderWindow {
     }
 
     fn hit(&self, x: i32, y: i32) -> Option<Part> {
+        if self.is_seven() { return self.seven_hit(x, y); }
         let w = self.size.0;
         for (part, button) in [(Part::Minimize, TitleButton::Minimize), (Part::Maximize, TitleButton::Maximize), (Part::Close, TitleButton::Close)] {
             if window::sizable_button_rect(w, self.maximized, button).contains(x, y) {
@@ -2741,7 +2791,7 @@ impl Form for FolderWindow {
             Some(Part::Divider(_)) => Pointer::HeaderDivider,
             Some(Part::Split) if self.era == Era::Win95 => Pointer::Split95,
             Some(Part::Split) => Pointer::SizeWE,
-            Some(Part::Address) => Pointer::Text,
+            Some(Part::Address | Part::Seven(seven::Hit::Search)) => Pointer::Text,
             Some(Part::WebLink(_)) => Pointer::Hand,
             Some(Part::XpTask(xp_tasks::Hit::Header(_))) => Pointer::Hand,
             Some(Part::XpTask(xp_tasks::Hit::Task(t))) if !self.task_grayed(t) => Pointer::Hand,
@@ -2750,6 +2800,9 @@ impl Form for FolderWindow {
     }
 
     fn rect(&self, part: Part) -> Option<Rect> {
+        if let Some(r) = self.seven_rect(part) {
+            return Some(r);
+        }
         let w = self.size.0;
         match part {
             Part::Minimize => Some(window::sizable_button_rect(w, self.maximized, TitleButton::Minimize)),
@@ -2841,6 +2894,9 @@ impl Form for FolderWindow {
             // Windows' edit box: caret keys, words, Cut, Copy, Paste, Undo, Ctrl+A, Shift+F10
             // (brief 95); every other key is swallowed while renaming, as before.
             return Some(self.view.rename_edit_key(key, mods).unwrap_or_default());
+        }
+        if let Some(effects) = self.seven_key(key, mods) {
+            return Some(effects);
         }
         // Tabs (brief 110), only while the row shows: Ctrl+T a new tab, Ctrl+W closes the tab in
         // front, Ctrl+Tab and Ctrl+Shift+Tab round the row.
@@ -2959,6 +3015,11 @@ impl Form for FolderWindow {
     }
 
     fn alt_key_with_mods(&mut self, key: Key, _mods: Mods) -> Option<Vec<Effect<Part>>> {
+        if self.is_seven() && key == Key::Other(0x44) {
+            if let Some(s) = &mut self.seven { s.search.blur(); }
+            self.field.focus();
+            return Some(Vec::new());
+        }
         match key {
             // Alt+Enter: the Properties of the selected icons (with none: the folder's).
             Key::Enter if self.view.selection().is_empty() => Some(vec![Effect::Activate(Part::Command(Command::FolderProperties))]),
@@ -2973,6 +3034,7 @@ impl Form for FolderWindow {
     }
 
     fn typed(&mut self, ch: char) -> Vec<Effect<Part>> {
+        if self.search7() && self.seven_input(&ch.to_string(), false) { return Vec::new(); }
         // A rename going on comes first, as for the keys (brief 97).
         if self.view.renaming().is_some() {
             if !ch.is_control() {
@@ -3003,6 +3065,7 @@ impl Form for FolderWindow {
     }
 
     fn access(&mut self, ch: char) -> Vec<Effect<Part>> {
+        if self.is_seven() { return Vec::new(); }
         let lower = ch.to_lowercase().next().unwrap_or(ch);
         let found = self.titles().iter().position(|t| {
             let (text, key) = crate::text::split_access_key(t);
@@ -3035,6 +3098,9 @@ impl Form for FolderWindow {
             }
             self.press_after_rename = part.map(|p| (p, x, y));
             return Press::Act(Part::RenameEnd(false));
+        }
+        if let Some(pressed) = self.seven_press(part, x) {
+            return pressed;
         }
         match part {
             Some(p @ (Part::Minimize | Part::Maximize | Part::Close)) => Press::Hold(p),
@@ -3195,7 +3261,9 @@ impl Form for FolderWindow {
 
     fn double_click(&mut self, x: i32, y: i32) -> Option<Vec<Effect<Part>>> {
         let font = self.font()?;
-        match self.hit(x, y) {
+        let hit = self.hit(x, y);
+        if self.seven_double(hit, x) { return Some(Vec::new()); }
+        match hit {
             // A double-click on the row's empty part: a new tab (brief 110).
             Some(Part::TabRow) if self.view.renaming().is_none() => Some(vec![Effect::Activate(Part::TabNew)]),
             // A word selected; an address without spaces is one word (survey part 3).
@@ -3251,6 +3319,7 @@ impl Form for FolderWindow {
     }
 
     fn drag(&mut self, part: Part, _grab_y: i32, value: i32, x: i32, y: i32) -> bool {
+        if let Some(changed) = self.seven_drag(part, x) { return changed; }
         match part {
             // Dragging over the address selects (survey part 3).
             Part::Address => {
@@ -3478,6 +3547,10 @@ impl Form for FolderWindow {
     }
 
     fn set_active(&mut self, active: bool) {
+        if let Some(s) = &mut self.seven {
+            s.glass.active = active;
+            if !active { self.seven_dismiss(); }
+        }
         self.active = active;
         self.view.active = active;
         // (Another window took the keyboard while a label was renamed: the platform takes the name.)
@@ -3492,10 +3565,12 @@ impl Form for FolderWindow {
     }
 
     fn menu_key(&mut self) -> Vec<Effect<Part>> {
+        if self.is_seven() { return Vec::new(); }
         vec![Effect::Activate(Part::Menu(0))]
     }
 
     fn wheel(&mut self, notches: i32) {
+        if self.seven_wheel(notches) { return; }
         if self.tree_shown && self.tree_focus {
             let top = self.tree.top as i32 - 3 * notches;
             self.tree.top = top.max(0) as usize;
@@ -3511,6 +3586,7 @@ impl Form for FolderWindow {
 
     // Paste, Copy and the menu ask first whether a rename is going on, as the keys do (brief 97).
     fn paste(&mut self, text: &str) {
+        if self.seven_input(text, true) { return; }
         if self.view.renaming().is_some() {
             self.view.rename_paste(text);
         } else if self.field.focused {
@@ -3519,10 +3595,12 @@ impl Form for FolderWindow {
     }
 
     fn take_copy(&mut self) -> Option<String> {
+        if self.search7() { return self.seven.as_mut()?.search.copied.take(); }
         if self.view.renaming().is_some() { self.view.rename_take_copy() } else { self.field.copied.take() }
     }
 
     fn field_menu(&self, clipboard_has_text: bool) -> Option<crate::paint::Menu> {
+        if self.is_seven() { return None; }
         if self.view.renaming().is_some() {
             self.view.rename_menu(clipboard_has_text)
         } else {
@@ -3550,10 +3628,12 @@ impl Form for FolderWindow {
     }
 
     fn has_caret(&self) -> bool {
+        if self.search7() { return true; }
         self.view.renaming().is_some() || self.field.focused
     }
 
     fn blink(&mut self, on: bool) {
+        if let Some(s) = &mut self.seven { s.search.caret_on = on; }
         self.field.caret_on = on;
         self.view.blink(on);
     }
@@ -3561,6 +3641,7 @@ impl Form for FolderWindow {
     /// The rename box while a name is renamed, else the address bar's box while it has the
     /// keyboard: a blink changes nothing outside it (`caret_blinks_only_inside_its_rectangle`).
     fn caret_rect(&self) -> Option<Rect> {
+        if self.is_seven() && self.view.renaming().is_none() { return self.seven_caret(); }
         if self.view.renaming().is_some() {
             let font = self.font.as_ref()?;
             return self.view.rename_box(font).map(|(b, _)| b);
@@ -3627,6 +3708,7 @@ impl Form for FolderWindow {
             return false;
         }
         let part = self.hit(x, y);
+        if self.is_seven() { return self.seven_hover(part); }
         let close = u8::from(part == Some(Part::TreeClose));
         let link = match part {
             Some(Part::WebLink(l)) => Some(l),
@@ -3664,6 +3746,7 @@ impl Form for FolderWindow {
     }
 
     fn pointer_left(&mut self) -> bool {
+        if self.is_seven() { return self.seven_hover(None); }
         let changed = (std::mem::replace(&mut self.close_look, 0) != 0) | self.link_hot.take().is_some() | self.tasks.hot.take().is_some() | self.xp_hot.take().is_some();
         (self.explorer() && self.set_hot(None)) || changed
     }

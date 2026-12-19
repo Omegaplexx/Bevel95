@@ -2167,7 +2167,7 @@ fn message<H: Hosted>(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> O
     rest_timers::<H>(hwnd);
     caret_follow::<H>(hwnd);
     tell_after_message();
-    if msg == WM_MOVE {
+    if msg == WM_MOVE || (msg == WM_SIZE && wparam as u32 == SIZE_MAXIMIZED) {
         H::moving(hwnd);
     }
     if matches!(msg, WM_EXITSIZEMOVE | WM_DISPLAYCHANGE)

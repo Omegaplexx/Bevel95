@@ -609,7 +609,7 @@ pub fn one_x_width(part: Part) -> i32 {
         Part::TaskHeader => 186,
         Part::TaskButton => 21,
         Part::Control(name) => crate::luna_controls::TABLE.iter().find(|r| r.name == name).map_or(1, |r| r.width),
-        Part::Seven(i) => crate::aero_controls::HD.get(usize::from(i)).map_or(1, |h| h.w / 4),
+        Part::Seven(i) => crate::aero_controls::master(i).map_or(1, |h| h.w / 4),
     }
 }
 
@@ -835,7 +835,7 @@ thread_local! {
 /// The 7 skin's master `i` (`aero_controls::HD`) in `state`, sampled straight into the slices whose
 /// edges on the screen's pixels are `xs` across and `ys` down (premultiplied; kept in the store).
 pub(crate) fn seven_master(i: u8, state: i32, xs: [i32; 4], ys: [i32; 4]) -> std::rc::Rc<crate::seven4::Pm> {
-    let Some(hd) = crate::aero_controls::HD.get(usize::from(i)).copied() else {
+    let Some(hd) = crate::aero_controls::master(i).copied() else {
         return std::rc::Rc::new(crate::seven4::Pm::clear(xs[3] - xs[0], ys[3] - ys[0]));
     };
     let (ml, mr, mt, mb) = hd.margins;
@@ -854,7 +854,7 @@ pub(crate) fn seven_master(i: u8, state: i32, xs: [i32; 4], ys: [i32; 4]) -> std
 /// or pulse's two states mixed as at 1x), premultiplied over the enlarged picture.
 #[allow(clippy::too_many_arguments)]
 fn lay_seven(big: &mut Framebuffer, op: &Op, i: u8, area: Rect, scale: Scale, coverage: &mut Coverage, secret: bool, base: Option<&Known>) {
-    let Some(hd) = crate::aero_controls::HD.get(usize::from(i)).copied() else { return };
+    let Some(hd) = crate::aero_controls::master(i).copied() else { return };
     // The part at 1x over what was under it, as its painter laid it.
     let at_one = |state: i32| {
         let mut one = op.under.clone();

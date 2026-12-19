@@ -41,7 +41,7 @@ pub const GLYPH_DISABLED: u32 = 0xFFAF_AFAF;
 #[derive(Clone, Copy, Debug)]
 pub struct Row {
     pub name: &'static str,
-    bytes: crate::art::Pic,
+    pub(crate) bytes: crate::art::Pic,
     pub width: i32,
     pub states: i32,
     pub margins: (i32, i32, i32, i32),
@@ -178,6 +178,15 @@ pub const HD: [Hd; 36] = [
     hd!("seven4/menu-search-selected-601", 28, 296, 1, (3, 3, 3, 3)),
     hdv!("vista4/dialogs/V-list-selected", 28, 296, 4, (3, 3, 3, 3)),
 ];
+
+/// Registered only by folder windows. A reference here to the actual table would
+/// put Explorer's entire set of masters into every program using dialog controls.
+pub(crate) static FOLDER_MASTERS: std::sync::OnceLock<&'static [Hd]> = std::sync::OnceLock::new();
+
+pub(crate) fn master(i: u8) -> Option<&'static Hd> {
+    let n = usize::from(i);
+    HD.get(n).or_else(|| FOLDER_MASTERS.get()?.get(n.checked_sub(HD.len())?))
+}
 
 static UPSCALED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
@@ -429,7 +438,7 @@ pub fn picture(fb: &mut Framebuffer, pic: &Icon, hd: u8, at: (i32, i32)) {
 /// The push button's room for its focus rectangle (ContentMargins 3).
 pub const FOCUS_INSET: i32 = 3;
 
-fn lay(fb: &mut Framebuffer, row: &Row, state: i32, r: Rect) {
+pub(crate) fn lay(fb: &mut Framebuffer, row: &Row, state: i32, r: Rect) {
     lay_fading(fb, row, state, r, None);
 }
 
@@ -765,8 +774,27 @@ pub fn frame_no_icon(fb: &mut Framebuffer, glass: &Glass, title: &str, close: (R
 const PLAIN_TITLE_X: i32 = 8;
 
 fn frame_with(fb: &mut Framebuffer, glass: &Glass, title: &str, title_x: i32, close: Option<(Rect, bool)>) {
+    draw_frame(fb, glass, title, title_x, close, client(fb.width, fb.height));
+}
+
+/// Explorer extends the caption's glass down behind the navigation row.
+pub(crate) fn folder_frame(fb: &mut Framebuffer, glass: &Glass, inside: Rect, close: (Rect, bool)) {
+    draw_frame(fb, glass, "", PLAIN_TITLE_X, Some(close), inside);
+}
+
+pub(crate) fn folder_close(fb: &mut Framebuffer, glass: &Glass, r: Rect, held: bool) {
+    let state = if held && is_hot(r) { 2 } else { i32::from(is_hot(r)) };
+    if glass.basic {
+        let n = state + 4 * i32::from(!glass.active);
+        lay(fb, &BASIC_CLOSE, n, r);
+        lay(fb, &BASIC_CLOSE_GLYPH, n, Rect::new(r.x + 9, r.y + 2, 13, 13));
+    } else {
+        close_x(fb, if glass.active { &CLOSE } else { &CLOSE_INACTIVE }, r, state);
+    }
+}
+
+fn draw_frame(fb: &mut Framebuffer, glass: &Glass, title: &str, title_x: i32, close: Option<(Rect, bool)>, inside: Rect) {
     let (w, h) = (fb.width, fb.height);
-    let inside = client(w, h);
     if glass.basic {
         basic_frame(fb, glass, title, title_x, close);
         return;
@@ -787,10 +815,12 @@ fn frame_with(fb: &mut Framebuffer, glass: &Glass, title: &str, title_x: i32, cl
     let font = crate::text::segoe_caption();
     // (above size 1 the whole frame and the glow are drawn again at the final size: `sharp_frame`)
     if crate::luna_masters::noting() {
-        let note = FrameNote { title: title.to_string(), at: (title_x, TITLE_Y), color: TEXT, aero: true, letters: crate::kit_letters::noting() };
+        let note = FrameNote { client_top: inside.y, title: title.to_string(), at: (title_x, TITLE_Y), color: TEXT, aero: true, letters: crate::kit_letters::noting() };
         FRAME_NOTE.with(|n| *n.borrow_mut() = Some(note));
     }
-    glow(fb, title_x, TITLE_Y, title);
+    if !title.is_empty() {
+        glow(fb, title_x, TITLE_Y, title);
+    }
     // ClearType over the glow, colour fringes and all (the contributor's VM's caption; not composited grey).
     caption_title(fb, font, title, (title_x, TITLE_Y));
     let Some((r, held)) = close else {
@@ -902,6 +932,7 @@ pub fn corner_cuts(glass: &Glass, w: i32, h: i32) -> Vec<(i32, i32, i32)> {
 /// size (`kit_letters`; else they are the 1x letters, enlarged, laid again over the frame here).
 #[derive(Clone, Debug, PartialEq)]
 pub struct FrameNote {
+    pub client_top: i32,
     pub title: String,
     pub at: (i32, i32),
     pub color: u32,
@@ -943,7 +974,13 @@ pub fn sharp_frame(glass: &Glass, w: i32, h: i32, scale: crate::scale::Scale, or
     if scale.quarters() <= 4 {
         return Vec::new();
     }
-    let inside = glass.client(w, h);
+    let mut inside = glass.client(w, h);
+    if let Some(note) = note {
+        // Explorer extends the glass down behind its navigation row. The inner
+        // bevel belongs below the row at every scale, including fractional sizes.
+        inside.h += inside.y - note.client_top;
+        inside.y = note.client_top;
+    }
     let caption_end = scale.at(origin.1 + inside.y);
     // (original letters: each 1x pixel's ClearType levels of the title, laid over its final pixels as
     // at 1x; with smooth letters they are drawn after at the final size, `kit_letters`)
@@ -965,7 +1002,7 @@ pub fn sharp_frame(glass: &Glass, w: i32, h: i32, scale: crate::scale::Scale, or
     let pixels = crate::seven4::frame::kit_frame(k, scale, behind);
     let f = scale.quarters() as f32 / 4.0;
     let (x0, y0) = (scale.at(origin.0), scale.at(origin.1));
-    let shine = note.filter(|n| n.aero).map(|n| glow_share(&n.title, n.at.0, n.at.1));
+    let shine = note.filter(|n| n.aero && !n.title.is_empty()).map(|n| glow_share(&n.title, n.at.0, n.at.1));
     pixels
         .into_iter()
         .map(|(x, y, c, share)| {
@@ -1186,7 +1223,7 @@ fn basic_frame(fb: &mut Framebuffer, glass: &Glass, title: &str, title_x: i32, c
     let color = if glass.active { TEXT } else { 0xFF43_4E54 };
     // (above size 1 the whole frame is drawn again at the final size: `sharp_frame`)
     if crate::luna_masters::noting() {
-        let note = FrameNote { title: title.to_string(), at: (x, y), color, aero: false, letters: crate::kit_letters::noting() };
+        let note = FrameNote { client_top: inside.y, title: title.to_string(), at: (x, y), color, aero: false, letters: crate::kit_letters::noting() };
         FRAME_NOTE.with(|n| *n.borrow_mut() = Some(note));
     }
     font.draw(fb, x, y, title, color);
@@ -1464,7 +1501,7 @@ mod tests {
         for basic in [false, true] {
             let glass = Glass { glass: Framebuffer::new(300, 200, 0xFF6F_8DB4), at: (0, 0), screen: (1920, 1080), basic, active: true, vista: false };
             let at = if basic { (12, 11) } else { (8, 7) };
-            let note = |letters: bool| FrameNote { title: "Run".into(), at, color: TEXT, aero: !basic, letters };
+            let note = |letters: bool| FrameNote { client_top: TOP, title: "Run".into(), at, color: TEXT, aero: !basic, letters };
             let plain = sharp_frame(&glass, 300, 200, s, (0, 0), (s.len(300), s.len(200)), Some(&note(true)));
             let lettered = sharp_frame(&glass, 300, 200, s, (0, 0), (s.len(300), s.len(200)), Some(&note(false)));
             let changed: Vec<_> = plain.iter().zip(&lettered).filter(|(a, b)| a != b).map(|(a, b)| (a.0, a.1, a.2, b.2)).collect();
