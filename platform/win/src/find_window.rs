@@ -314,7 +314,7 @@ pub fn open() {
     }
     fetch_icons(&mut form);
     fetch_finals(&mut form);
-    // In every look in the middle of the bar's screen's work area, a little above its middle
+    // In every look in the middle of the bar's screen's work area, across and down
     // (2026-12-19; until then where Run opens, above the Start button; under 3.1 in the middle of
     // the screen). Its size never changes while it is open (the list scrolls), so it never moves.
     let work = work_area();

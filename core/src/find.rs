@@ -339,12 +339,13 @@ const CANCEL_31: Rect = Rect::new(294, 61, 70, 23);
 
 /// Where Quick Search opens, `w` x `h` screen pixels, in the work area `work` (the bar's screen less
 /// the bar; 2026-12-19, the person: "I would also like to make quick search in the center of the
-/// screen"): across in the middle, its middle at 45% of the work area's height (a little above the
-/// middle, as a window to type into sits), its top left kept inside the work area. In every look and
-/// at every size; it never moves after (its size never changes while it is open).
+/// screen"): in the middle of the work area, across and down (first tried with its middle at 45% of
+/// the height; the person, the same day: "feels a bit high"), its top left kept inside the work
+/// area. In every look and at every size; it never moves after (its size never changes while it is
+/// open).
 pub fn centred(work: Rect, w: i32, h: i32) -> (i32, i32) {
     let x = work.x + (work.w - w) / 2;
-    let y = work.y + work.h * 45 / 100 - h / 2;
+    let y = work.y + (work.h - h) / 2;
     (x.min(work.right() - w).max(work.x), y.min(work.bottom() - h).max(work.y))
 }
 
@@ -1953,23 +1954,23 @@ mod tests {
         assert_eq!(w.wanted_icons(), [10, 11, 12, 13, 14, 15], "Program 1A is new; 01 was fetched");
     }
 
-    /// Quick Search opens across in the middle of the work area, its middle at 45% of its height,
-    /// inside it at every size (2026-12-19): on a 2560 x 1440 screen less a 60-pixel bar at the
-    /// bottom, on a work area that starts right of a bar at the left, and for a window larger than
+    /// Quick Search opens in the middle of the work area, across and down, inside it at every size
+    /// (2026-12-19): on a 2560 x 1440 screen less a 60-pixel bar at the bottom, on a work area that
+    /// starts right of a bar at the left and below a bar at the top, and for a window larger than
     /// the work area (its top left kept in it).
     #[test]
-    fn it_opens_centred_a_little_above_the_middle() {
+    fn it_opens_in_the_middle_of_the_work_area() {
         let work = Rect::new(0, 0, 2560, 1380);
         for (w, h) in [(330, 264), (660, 528), (495, 396), (990, 792)] {
             let (x, y) = centred(work, w, h);
             assert_eq!(x, (2560 - w) / 2, "{w} x {h}");
-            assert_eq!(y + h / 2, 1380 * 45 / 100, "{w} x {h}");
+            assert_eq!(y, (1380 - h) / 2, "{w} x {h}");
             assert!(y >= 0 && y + h <= 1380);
         }
-        assert_eq!(centred(Rect::new(80, 0, 1840, 1080), 330, 264), (80 + (1840 - 330) / 2, 486 - 132));
+        assert_eq!(centred(Rect::new(80, 0, 1840, 1080), 330, 264), (80 + (1840 - 330) / 2, 540 - 132));
+        assert_eq!(centred(Rect::new(0, 60, 800, 540), 330, 264), (235, 60 + (540 - 264) / 2), "below a bar at the top");
         assert_eq!(centred(Rect::new(0, 40, 800, 560), 990, 792), (0, 40), "larger than the work area: its top left in it");
-        assert_eq!(centred(Rect::new(0, 0, 800, 300), 330, 264), (235, 3), "a low work area: inside it");
-        assert_eq!(centred(Rect::new(0, 0, 800, 280), 330, 264), (235, 0), "45% would reach below: kept inside");
+        assert_eq!(centred(Rect::new(0, 0, 800, 300), 330, 264), (235, 18), "a low work area: inside it");
     }
 
     /// Drawn sharp (`set_sharp`): every command's picture at the final size at once; a program's
