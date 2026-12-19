@@ -8,7 +8,7 @@ use crate::{
 };
 
 const BASE: u8 = crate::aero_controls::HD.len() as u8;
-const MASTERS: [Hd; 14] = [
+const MASTERS: [Hd; 15] = [
     Hd {
         key: "seven4/folder-basic-face",
         pic: pic_exactly::<87040>("seven4/folder-basic-face", Look::Win7),
@@ -119,6 +119,14 @@ const MASTERS: [Hd; 14] = [
         w: 64,
         h: 64,
         states: 1,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-arrows",
+        pic: pic_exactly::<12544>("seven4/folder-arrows", Look::Win7),
+        w: 28,
+        h: 28,
+        states: 4,
         margins: (0, 0, 0, 0),
     },
 ];
@@ -265,6 +273,17 @@ pub(super) const REFRESH: Row = Row {
     tile: false,
     premultiplied: true,
     hd: BASE + 13,
+};
+
+pub(super) const ARROWS: Row = Row {
+    name: "folder arrows",
+    bytes: pic_exactly::<784>("seven/folder-arrows", Look::Win7),
+    width: 7,
+    states: 4,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 14,
 };
 
 pub(super) fn draw(fb: &mut Framebuffer, row: &Row, state: i32, r: Rect) {

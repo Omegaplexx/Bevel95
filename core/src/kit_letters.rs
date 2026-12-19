@@ -355,6 +355,20 @@ fn lay_picture(big: &mut Framebuffer, pic: &crate::fb::Icon, r: Rect, scale: Sca
 /// `fb` (a list box's row).
 #[allow(clippy::too_many_arguments)] // a line of letters as `Font` draws it, and where it may show
 pub(crate) fn note(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, color: u32, clip_left: i32, composited: bool) -> bool {
+    note_line(fb, font, x, y, text, color, clip_left, composited, None)
+}
+
+/// A label in a fixed column has the whole cell available. A larger hinted
+/// font may be slightly wider than its 1x advances without needing to shrink.
+pub(crate) fn cell(fb: &mut Framebuffer, font: &Font, room: Rect, text: &str, color: u32) {
+    let text = font.elide(text, room.w);
+    if !notes(font) || !note_line(fb, font, room.x, room.y, &text, color, 0, false, Some(room.w)) {
+        font.draw(fb, room.x, room.y, &text, color);
+    }
+}
+
+#[allow(clippy::too_many_arguments)] // Font's line arguments and its optional column width.
+fn note_line(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, color: u32, clip_left: i32, composited: bool, room: Option<i32>) -> bool {
     if !noting() {
         return false;
     }
@@ -371,7 +385,7 @@ pub(crate) fn note(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, co
         bold: name.contains("Bold"),
         italic: name.contains("Italic"),
         composited,
-        width: font.measure(text),
+        width: room.unwrap_or_else(|| font.measure(text)),
         ink_left: crate::seven::ink(font, text).0,
         caps_top: crate::seven::menu::capitals(font).0,
         on: fb.pixels.as_ptr() as usize,

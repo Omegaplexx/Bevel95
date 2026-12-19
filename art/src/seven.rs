@@ -460,6 +460,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     seven("seven/folder-search", include_bytes!("../assets/seven/folder-search.rgba")),
     seven("seven/folder-field", include_bytes!("../assets/seven/folder-field.rgba")),
     seven("seven/folder-refresh", include_bytes!("../assets/seven/folder-refresh.rgba")),
+    seven("seven/folder-arrows", include_bytes!("../assets/seven/folder-arrows.rgba")),
     seven("seven/dwm-close", include_bytes!("../assets/seven/dwm-close.rgba")),
     seven("seven/dwm-close-inactive", include_bytes!("../assets/seven/dwm-close-inactive.rgba")),
     seven("seven/dwm-close-glyph", include_bytes!("../assets/seven/dwm-close-glyph.rgba")),

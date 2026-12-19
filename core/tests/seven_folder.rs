@@ -25,7 +25,7 @@ fn read_png(path: &Path) -> Framebuffer {
     let step = if info.color_type == png::ColorType::Rgba { 4 } else { 3 };
     let pixels = buf[..info.line_size * info.height as usize]
         .chunks(step)
-        .map(|c| 0xFF00_0000 | (u32::from(c[0]) << 16) | (u32::from(c[1]) << 8) | u32::from(c[2]))
+        .map(|c| u32::from_be_bytes([c.get(3).copied().unwrap_or(255), c[0], c[1], c[2]]))
         .collect();
     Framebuffer { width: info.width as i32, height: info.height as i32, pixels }
 }
@@ -33,10 +33,10 @@ fn read_png(path: &Path) -> Framebuffer {
 fn write_png(path: &Path, fb: &Framebuffer) {
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, fb.width as u32, fb.height as u32);
-    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().unwrap();
-    let data: Vec<u8> = fb.pixels.iter().flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8]).collect();
+    let data: Vec<u8> = fb.pixels.iter().flat_map(|&p| p.rotate_left(8).to_be_bytes()).collect();
     writer.write_image_data(&data).unwrap();
     writer.finish().unwrap();
     std::fs::write(path, bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -91,9 +91,27 @@ fn sample() -> Vec<Item> {
 
 fn paint(f: &FolderWindow, q: i32) -> Framebuffer {
     let scale = Scale::from_quarters(q);
-    let (out, share) =
+    let (mut out, mut share) =
         kit_corners::sharp(f.size(), scale, true, f.frame_glass().unwrap(), |fb| f.paint(fb, &WIN7_DIALOGS, &fonts()));
-    kit_corners::over(&out, &share, 0xff438ec0)
+    // Use the window's own region at 1x and the layered frame's alpha above
+    // it. A solid test backdrop would otherwise be baked into the four tips.
+    if q == 4 {
+        for (y, left, right) in f.cut_rows() {
+            for x in (0..left).chain(right..out.width) {
+                share[(y * out.width + x) as usize] = 0;
+            }
+        }
+    }
+    for (p, a) in out.pixels.iter_mut().zip(share) {
+        let a = u32::from(a);
+        let straight = |c: u32| ((c * 255 + a / 2) / a.max(1)).min(255);
+        *p = match a {
+            0 => 0,
+            255 => *p | 0xff00_0000,
+            _ => a << 24 | straight((*p >> 16) & 255) << 16 | straight((*p >> 8) & 255) << 8 | straight(*p & 255),
+        };
+    }
+    out
 }
 fn scenes(write: bool) {
     for basic in [true, false] {
@@ -149,6 +167,22 @@ fn window_geometry_tracks_maximize_restore_and_inactive() {
         assert_eq!(f.hit(20, 47), Some(Part::Tool(Tool::Back)));
     }
 }
+#[test]
+fn details_columns_use_the_native_font_when_the_cell_has_room() {
+    use bevel_core::kit_letters;
+    let f = folder(false);
+    let mut fb = Framebuffer::new(800, 320, 0);
+    let (_, lines) = kit_letters::record(true, || f.paint(&mut fb, &WIN7_DIALOGS, &fonts()));
+    for name in ["Date modified", "Type", "1/13/2023 8:00 AM", "File folder", "Notes.txt"] {
+        let line = lines.iter().find(|op| op.text == name).unwrap_or_else(|| panic!("missing {name}"));
+        for q in [6, 8] {
+            let (sheet, factor, _) = kit_letters::laid(line, Scale::from_quarters(q));
+            assert_eq!(sheet.em_pixels(), 3 * q);
+            assert_eq!(factor, 1.0, "{name}");
+        }
+    }
+}
+
 #[test]
 fn narrow_windows_clip_the_navigation_row_at_the_frame() {
     for basic in [true, false] {

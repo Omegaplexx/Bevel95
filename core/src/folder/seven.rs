@@ -619,17 +619,11 @@ fn field_border(fb: &mut Framebuffer, r: Rect, writing: bool) {
     }
 }
 
-fn triangle(fb: &mut Framebuffer, x: i32, y: i32, down: bool, c: u32) {
-    for i in 0..4 {
-        fb.fill(
-            if down {
-                Rect::new(x + i - 3, y + i - 1, 7 - i * 2, 1)
-            } else {
-                Rect::new(x + i - 1, y + i - 3, 1, 7 - i * 2)
-            },
-            c,
-        );
-    }
+// The small masks keep their 1x positions. Each sloping edge has a separate
+// high resolution drawing for the smooth setting.
+fn triangle(fb: &mut Framebuffer, x: i32, y: i32, state: i32) {
+    let top = if state == 1 { y - 1 } else { y - 3 };
+    art7::draw(fb, &art7::ARROWS, state, Rect::new(x - 3, top, 7, 7));
 }
 
 fn selected(fb: &mut Framebuffer, r: Rect, active: bool) {
@@ -799,14 +793,14 @@ impl FolderWindow {
         if writing {
             paint_edit(fb, l.field(), &self.field, self.active);
         } else {
-            triangle(fb, l.address.x + 29, y + 8, false, 0xff000000);
+            triangle(fb, l.address.x + 29, y + 8, 0);
             for (i, t, a, text) in self.crumbs(s) {
                 if matches!(s.hot, Some(Part::Seven(Hit::Crumb(j) | Hit::Children(j))) if j == i) {
                     selected(fb, Rect::new(t.x, t.y, t.w + a.w, t.h), true);
                     fb.vline(a.x, a.y, a.h, 0xff95b3c9);
                 }
                 ft.draw(fb, t.x + 5, y, &text, 0xff000000);
-                triangle(fb, a.x + 6, y + 8, false, 0xff000000);
+                triangle(fb, a.x + 6, y + 8, 0);
             }
         }
         for (hit, r) in [(Hit::Typed, l.typed), (Hit::Refresh, l.refresh)] {
@@ -814,12 +808,12 @@ impl FolderWindow {
                 selected(fb, r, true);
             }
         }
-        triangle(fb, l.typed.x + 9, y + 8, true, 0xff00015b);
+        triangle(fb, l.typed.x + 9, y + 8, 1);
         fb.vline(l.refresh.x, l.refresh.y, l.refresh.h, 0xff646669);
         let (x, y0) = (l.refresh.x + 12, y + 8);
         if writing {
             fb.hline(x - 6, y0, 10, 0xff218249);
-            triangle(fb, x + 4, y0, false, 0xff218249);
+            triangle(fb, x + 4, y0, 2);
         } else {
             draw(fb, &REFRESH, 0, Rect::new(x - 8, y, 16, 16));
         }
@@ -850,7 +844,8 @@ impl FolderWindow {
         for (k, width) in self.view.columns.iter().copied().enumerate().take(4) {
             if x >= list.x && x < list.right() - 16 {
                 let width = width.min(list.right() - x);
-                font.draw(fb, x + 8, list.y + 5, &font.elide(columns[k], (width - 14).max(0)), 0xff4c607a);
+                let room = Rect::new(x + 8, list.y + 5, (width - 14).max(0), 16);
+                crate::kit_letters::cell(fb, font, room, columns[k], 0xff4c607a);
                 if x + width < list.right() {
                     fb.vline(x + width, list.y + 1, 20, 0xffe5eaf5);
                 }
@@ -904,8 +899,9 @@ impl FolderWindow {
                 let start = x + if k == 0 { 22 } else { 8 };
                 let available = (x + w).min(list.right()) - start - 4;
                 if start >= list.x && available > 0 {
-                    let text = font.elide(&self.view.cell_text(i, col), available);
-                    font.draw(fb, start, y, &text, if k == 0 { 0xff000000 } else { 0xff666666 });
+                    let color = if k == 0 { 0xff000000 } else { 0xff666666 };
+                    let room = Rect::new(start, y, available, 16);
+                    crate::kit_letters::cell(fb, font, room, &self.view.cell_text(i, col), color);
                 }
                 x += w;
             }
@@ -926,7 +922,7 @@ impl FolderWindow {
         if let (Some(r), Some(t)) = (h, self.h_thumb()) {
             fb.fill(r, 0xfff0f0f0);
             selected(fb, t, false);
-            triangle(fb, r.right() - 8, r.y + 8, false, 0xff505050);
+            triangle(fb, r.right() - 8, r.y + 8, 3);
             for i in 0..4 {
                 fb.vline(r.x + 10 - i, r.y + 5 + i, 7 - i * 2, 0xff505050);
             }
