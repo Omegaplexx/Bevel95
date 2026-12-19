@@ -64,11 +64,10 @@ use windows_sys::Win32::System::DataExchange::{
 use windows_sys::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetErrorMode};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::CreateMutexW;
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowExW, SetWindowTextW, GetWindowPlacement, GetWindowRect, HWND_MESSAGE,
     IsIconic, IsZoomed, KillTimer, PostMessageW, RegisterClassExW, SW_MAXIMIZE, SW_MINIMIZE,
-    SW_RESTORE, SW_SHOWNORMAL, SendMessageTimeoutW, SetForegroundWindow, SetTimer, ShowWindow,
+    SW_RESTORE, SendMessageTimeoutW, SetForegroundWindow, SetTimer, ShowWindow,
     SMTO_ABORTIFHUNG, WINDOWPLACEMENT, WM_CLIPBOARDUPDATE, WM_COPYDATA, WM_TIMER, WNDCLASSEXW,
 };
 
@@ -1724,12 +1723,10 @@ fn apply_web(h: &mut FolderHost, era: Era) {
 /// its own.
 fn shell_open(target: String) {
     let spawned = bevel_winkit::worker::spawn("folder open", move || {
-        bevel_winkit::com::init();
-        let file = wide(&target);
-        // SAFETY: a null-terminated name; a null verb is its default command.
-        let r = unsafe { ShellExecuteW(null_mut(), null(), file.as_ptr(), null(), null(), SW_SHOWNORMAL) };
-        if r as usize <= 32 {
-            log(&format!("folders: could not open an item (ShellExecute error {})", r as usize));
+        // A null verb is its default command (the one way every start goes).
+        let start = bevel_winkit::open::Open { verb: None, wait: true, ..bevel_winkit::open::Open::new(&target) };
+        if let Err(e) = bevel_winkit::open::open(&start) {
+            log(&format!("folders: could not open an item (ShellExecuteEx error {e})"));
         }
     });
     if let Err(e) = spawned {
@@ -4574,19 +4571,20 @@ fn open_target_from(t: Target, here: Option<(usize, usize)>, asked: (bevel_core:
                 if bevel_winkit::elevate::try_start(&target, asked.0, asked.1 as HWND).is_some() {
                     return;
                 }
-                bevel_winkit::com::init();
-                let file = wide(&target);
-                // One of a portable copy's own programs is told where its data is (`log::flag_for`).
-                let flag = bevel_winkit::log::flag_for(Path::new(&target)).map(wide);
-                let params = flag.as_ref().map_or(null(), |f| f.as_ptr());
-                // In its own folder, as Explorer starts it (the audit of 2026-12-02, finding 3).
-                let dir = bevel_winkit::shell::own_folder_of(&target).map(|d| wide(&d.to_string_lossy()));
-                let dir = dir.as_ref().map_or(null(), |d| d.as_ptr());
-                // SAFETY: null-terminated strings that live through the call; a null verb is its
-                // default command.
-                let r = unsafe { ShellExecuteW(null_mut(), null(), file.as_ptr(), params, dir, SW_SHOWNORMAL) };
-                if r as usize <= 32 {
-                    log(&format!("folders: could not open an item (ShellExecute error {})", r as usize));
+                // In the folder shown, as Explorer's folder view starts it (the audit of 2026-12-02,
+                // finding 3; measured again 2026-12-19), through the one way every start goes. One of
+                // a portable copy's own programs is told where its data is (`log::flag_for`). A null
+                // verb is its default command.
+                let shown = Path::new(&target).parent();
+                let start = bevel_winkit::open::Open {
+                    args: bevel_winkit::log::flag_for(Path::new(&target)),
+                    verb: None,
+                    folder: shown.map_or(bevel_winkit::open::Folder::Keep, bevel_winkit::open::Folder::ShownIn),
+                    wait: true,
+                    ..bevel_winkit::open::Open::new(&target)
+                };
+                if let Err(e) = bevel_winkit::open::open(&start) {
+                    log(&format!("folders: could not open an item (ShellExecuteEx error {e})"));
                 }
             });
             if let Err(e) = spawned {
@@ -5750,15 +5748,18 @@ fn go_typed(hwnd: HWND) {
             let tab = kit::with::<FolderHost, _>(|h| h.tab).unwrap_or(0);
             let hub = HUB.with(Cell::get) as isize;
             let spawned = bevel_winkit::worker::spawn("folder address", move || {
-                bevel_winkit::com::init();
-                let (file, folder) = (wide(&target), wide(&start_in));
                 // One of a portable copy's own programs is told where its data is (`log::flag_for`).
-                let flag = bevel_winkit::log::flag_for(Path::new(&target)).map(wide);
-                let params = flag.as_ref().map_or(null(), |f| f.as_ptr());
-                // SAFETY: null-terminated strings; a null verb is the default command.
-                let r = unsafe { ShellExecuteW(null_mut(), null(), file.as_ptr(), params, folder.as_ptr(), SW_SHOWNORMAL) };
-                if r as usize <= 32 {
-                    log(&format!("folders: what was typed into the address bar could not be opened (ShellExecute error {})", r as usize));
+                // A null verb is the default command; it starts in the folder shown (else the person's).
+                let start = bevel_winkit::open::Open {
+                    args: bevel_winkit::log::flag_for(Path::new(&target)),
+                    verb: None,
+                    folder: bevel_winkit::open::Folder::Given(Path::new(&start_in)),
+                    wait: true,
+                    ..bevel_winkit::open::Open::new(&target)
+                };
+                let r = bevel_winkit::open::open(&start);
+                if let Err(e) = r {
+                    log(&format!("folders: what was typed into the address bar could not be opened (ShellExecuteEx error {e})"));
                     ADDRESS_FAILED.lock().map(|mut f| f.push((owner, tab, target))).ok();
                     // SAFETY: posting to the program's own hidden window.
                     unsafe { PostMessageW(hub as HWND, WM_ITEMS.id(), 0, 4) };

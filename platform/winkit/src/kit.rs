@@ -2267,6 +2267,11 @@ pub unsafe extern "system" fn kit_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpa
     if msg == windows_sys::Win32::UI::WindowsAndMessaging::WM_NCDESTROY {
         forget_layered(hwnd);
     }
+    // The person's environment changed: taken in for what this program starts from now on, as
+    // Explorer takes it in (GitHub issue 82). Handled on as before.
+    if msg == WM_SETTINGCHANGE && crate::environment::is_notice(wparam, lparam) {
+        crate::environment::heard_change();
+    }
     let kind = WINDOWS.with(|w| w.borrow().iter().find(|s| s.hwnd == hwnd).map(|s| s.kind));
     // A window of this thread hears of an activation (`activation_seen`).
     if kind.is_some() && matches!(msg, WM_ACTIVATE | WM_NCACTIVATE | windows_sys::Win32::UI::WindowsAndMessaging::WM_ACTIVATEAPP) {

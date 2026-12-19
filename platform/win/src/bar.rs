@@ -368,8 +368,10 @@ fn register_messages() {
     WM_BAR_WELCOME.id();
     WM_APPWIZ.id();
     bevel_winkit::on_top::WM_RAISE_LINES.id();
-    // Posted by the keyboard hook's thread at Win+E (2026-12-09): registered before the hook runs.
+    // Posted by the keyboard hook's thread at Win+E (2026-12-09) and Win+number (2026-12-19):
+    // registered before the hook runs.
     keys::WM_EXPLORE.id();
+    keys::WM_WIN_NUMBER.id();
 }
 
 /// `WM_TEST_OPEN`: one of the bar's surfaces opened as its click would open it (live tests).
@@ -3317,6 +3319,138 @@ pub fn explore_is_ours(win_e: WinE, style: bevel_core::theme::BarStyle, xp_own: 
     win_e == WinE::Classic && bevel_core::folder::shortcut::own_folder_windows(style, xp_own)
 }
 
+/// Windows key + a number, taken by the keyboard hook (`keys::WM_WIN_NUMBER`): Windows 7's rule on
+/// the bar's slot `slot`, Vista's on Quick Launch's icon `slot`, and in the other looks the task
+/// button's (3.1: the Task List's window's) (`bevel_core::win_number`). A number with nothing behind
+/// it does nothing (the key was taken all the same).
+fn win_number(bar: HWND, slot: usize, mods: bevel_core::win_number::Mods) {
+    use bevel_core::win_number::{Act, Mods, buttons};
+    match with_app(|app| app.bar_style) {
+        Some(theme::BarStyle::Seven) => seven_number(bar, slot, mods),
+        // (The hook takes only the plain keys in these looks: anything else was Windows'.)
+        Some(style @ (theme::BarStyle::Classic | theme::BarStyle::Xp | theme::BarStyle::Win31)) if mods == Mods::Plain => {
+            // The buttons in the bar's order, the whole list (every row, every scrolled-away part);
+            // 3.1: the windows the Task List lists, each its own, in the bar's steady order (the Task
+            // List puts the window in front first, which would move the numbers at every switch).
+            let button = with_app(|app| {
+                if style == theme::BarStyle::Win31 {
+                    app.windows.get(slot).map(|w| vec![w.id])
+                } else {
+                    app.groups.get(slot).map(|g| g.windows.clone())
+                }
+            })
+            .flatten();
+            let front = window_list::foreground() as u64;
+            let front = (front != 0 && !window_list::is_minimized(front as HWND)).then_some(front);
+            match buttons(button.as_deref(), front) {
+                Act::Activate(w) => {
+                    popup::close(false);
+                    window_list::activate(w as HWND);
+                }
+                Act::Minimize(w) => window_list::minimize(w as HWND),
+                _ => log(&format!("Win+number: no button {}; nothing done", slot + 1)),
+            }
+        }
+        Some(theme::BarStyle::Vista) => {
+            let target = with_app(|app| {
+                let icons = if app.quick_launch_on() { app.ql.items.len() } else { 0 };
+                bevel_core::win_number::vista(mods, slot, icons).and_then(|i| app.ql.target(i))
+            })
+            .flatten();
+            match target {
+                Some(target) => {
+                    popup::close(false);
+                    click_quick(&target);
+                }
+                None => log(&format!("Win+number: Quick Launch has no icon {} for these keys; nothing done", slot + 1)),
+            }
+        }
+        _ => log("Win+number: taken, but the look has no such keys any more; nothing done"),
+    }
+}
+
+/// Windows 7's Win+number on the bar's slot `slot` (the whole bar's order, every page).
+fn seven_number(bar: HWND, slot: usize, mods: bevel_core::win_number::Mods) {
+    use bevel_core::win_number::{Act, Slot, seven};
+    // The slot as the bar showed it at its last paint: its id is its shortcut when pinned, else its
+    // program's file (`App::seven_ids`); its windows those of the running program it stands for.
+    let seen = with_app(|app| {
+        let id = app.seven_ids.get(slot)?.clone();
+        let link = app.ql.shortcuts.iter().any(|s| s.path.display().to_string() == id).then(|| id.clone());
+        let program = match &link {
+            Some(l) => crate::seven_store::program_of(l),
+            None => Some(id.clone()),
+        };
+        let windows = program.and_then(|p| app.groups.iter().find(|g| g.key.eq_ignore_ascii_case(&p))).map(|g| g.windows.clone()).unwrap_or_default();
+        // A running program's slot whose last window closed since the last paint is no slot any more
+        // (it must not start the program just closed; the review of 2026-12-19).
+        if link.is_none() && windows.is_empty() {
+            return None;
+        }
+        // What starts it: its shortcut, else its program's file (a Store app's slot has none).
+        let start = link.clone().or_else(|| std::path::Path::new(&id).is_absolute().then(|| id.clone()));
+        Some((id, link, windows, start))
+    })
+    .flatten();
+    let state = seen.as_ref().map(|(_, _, windows, start)| {
+        let front = window_list::foreground() as u64;
+        Slot {
+            windows: windows.clone(),
+            recent: window_list::most_recent_first(windows),
+            front: (windows.contains(&front) && !window_list::is_minimized(front as HWND)).then_some(front),
+            startable: start.is_some(),
+        }
+    });
+    let act = seven(mods, state.as_ref());
+    let Some((id, link, _, start)) = seen else {
+        log(&format!("Win+number: the bar has no slot {}; nothing done", slot + 1));
+        return;
+    };
+    match act {
+        Act::Nothing => log(&format!("Win+number: nothing to do on slot {} with these keys", slot + 1)),
+        Act::Activate(w) => window_list::activate(w as HWND),
+        Act::Minimize(w) => window_list::minimize(w as HWND),
+        Act::Start => {
+            let Some(start) = start else { return };
+            popup::close(false);
+            // A pinned program not running starts as its slot's click starts it (once for two quick
+            // presses, as for a double click); Shift's new copy each time.
+            let plain = mods != bevel_core::win_number::Mods::Shift;
+            if link.is_some() && plain && !pinned_start_due(&start, std::time::Instant::now()) {
+                return;
+            }
+            window_list::launch(&start);
+            if link.is_some() && plain && aero_now() {
+                with_app(|app| app.seven_launch = Some((start, Instant::now())));
+                crate::frame::start(bar, LAUNCH);
+            }
+        }
+        Act::StartAsAdmin => {
+            if let Some(start) = start {
+                popup::close(false);
+                crate::desktop::start_asked(start, bevel_core::elevate::Verb::Admin);
+            }
+        }
+        Act::JumpList => {
+            // Its Jump List over its slot, as a right-click there opens it (a slot on another page
+            // of the bar: not shown, so no list).
+            let at = with_app(|app| {
+                let r = app.seven_drawn.iter().find(|(_, d)| *d == id).map(|(r, _)| *r)?;
+                let s = app.bar_scale();
+                Some((s.len(r.x + r.w / 2), s.len(r.y + r.h / 2)))
+            })
+            .flatten();
+            match at.and_then(|(x, y)| jump_program(x, y)) {
+                Some(program) => {
+                    popup::close(false);
+                    crate::jump_list::open(bar, program);
+                }
+                None => log(&format!("Win+Alt+number: slot {} is not shown on this page of the bar; no Jump List", slot + 1)),
+            }
+        }
+    }
+}
+
 /// Windows key + E was taken by the keyboard hook (`keys::WM_EXPLORE`): Bevel95's own Windows
 /// Explorer on My Computer (`folders.exe --explore ::my-computer`, with the copy's flag), started as
 /// the bar starts its other folder windows. If the folder program cannot start, Windows' own File
@@ -4799,6 +4933,10 @@ fn tick(bar: HWND) {
     // setting can change at any moment).
     if let Some(ours) = with_app(|app| explore_is_ours(app.win_e, app.bar_style, start_menu::xp_own_folders())) {
         keys::set_explore(ours);
+    }
+    // Windows key + a number in every look (GitHub issue 78): which presses the look takes.
+    if let Some(style) = with_app(|app| app.bar_style) {
+        keys::set_numbers(bevel_core::win_number::numbers_for(style));
     }
     // Under the XP style: an icon went inactive, or the opened notification area closes (GitHub
     // issue 13). The paint works out what holds now.
@@ -6818,6 +6956,12 @@ fn on_destroy(bar: HWND) {
 
 unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let ours = || with_app(|app| app.ours).unwrap_or(false);
+    // The person's environment changed (an installer set a variable or added to PATH): taken in for
+    // the programs the bar starts from now on, as Explorer takes it in (GitHub issue 82). The message
+    // is handled on below as any other WM_SETTINGCHANGE.
+    if msg == WM_SETTINGCHANGE && bevel_winkit::environment::is_notice(wparam, lparam) {
+        bevel_winkit::environment::heard_change();
+    }
     match msg {
         // Clicking the bar must not take the focus from the app you are using.
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
@@ -7683,6 +7827,15 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             }
             return 0;
         }
+        // Windows key + a number, taken by the keyboard hook (GitHub issue 78): the look asked again
+        // here (it may have changed since the press). Under another look the key did nothing.
+        m if m == keys::WM_WIN_NUMBER.id() => {
+            let (slot, mods) = bevel_core::win_number::unpack(wparam);
+            if ours() {
+                win_number(bar, slot, mods);
+            }
+            return 0;
+        }
         // The Windows key or Ctrl+Esc (see keys.rs): open or close the Start menu.
         m if m == keys::WM_START_KEY.id() => {
             if popup::start_open() {
@@ -7811,10 +7964,11 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             on_destroy(bar);
             return 0;
         }
-        // Under Aero only, the stand-in tray names the bar as the taskband (`tray::set_taskband`):
-        // a program's progress on its button (ITaskbarList3) comes here, drawn; every other
-        // taskbar-list message is passed on to Explorer's own taskband (`progress::forward`). In
-        // every other case these messages are not the bar's, as before Aero came.
+        // Under Aero the stand-in tray names the bar as the taskband (`tray::set_taskband`): a
+        // program's progress on its button (ITaskbarList3) comes here, drawn; every other
+        // taskbar-list message is passed on to Explorer's own taskband (`progress::forward`). In the
+        // other looks it names Explorer's own taskband (the bar only while Explorer has none); what
+        // still reaches the bar is passed on, nothing drawn (GitHub issue 82; `tray::taskband_named`).
         _ if crate::progress::is_taskband_message(msg) && crate::tray::taskband_named() => {
             if crate::progress::message(msg, wparam, lparam) {
                 if crate::aero_only::progress_drawn(aero_now()) {
