@@ -433,12 +433,6 @@ fn lay(fb: &mut Framebuffer, row: &Row, state: i32, r: Rect) {
     lay_fading(fb, row, state, r, None);
 }
 
-/// `lay` shown only within `clip` (the caption X's pieces), noted so.
-fn lay_within(fb: &mut Framebuffer, row: &Row, state: i32, r: Rect, clip: Rect) {
-    note(fb, row, state, r, Some(clip));
-    crate::xp::paint_part(fb, &row.picture(), row.states, state, row.margins, r, row.tile);
-}
-
 /// `lay`, cross-fading from what the part showed when its state changed (`aero_motion`); `pulse`:
 /// the state the default button pulses towards. Above size 1 the part is noted for its master, the
 /// fade's two states and share with it.
@@ -805,7 +799,32 @@ fn frame_with(fb: &mut Framebuffer, glass: &Glass, title: &str, title_x: i32, cl
     let state = if held && is_hot(r) { 2 } else { i32::from(is_hot(r)) };
     let row = if glass.active { &CLOSE } else { &CLOSE_INACTIVE };
     // DWM fades the X, its glow and all (`aero_motion`).
-    crate::aero_motion::fade(fb, "caption close", state, Rect::new(r.x - 9, r.y - 8, r.w + 18, r.h + 15), None, |fb, s| close_x(fb, row, r, s));
+    close_x(fb, row, r, state);
+}
+
+/// Keep the recorded master and its 1x coverage identical throughout a fade. If just
+/// the final 1x composite is faded, coverage restoration alternates between the master
+/// and enlarged pixels, especially over the X's white strokes.
+fn caption_part(fb: &mut Framebuffer, row: &Row, r: Rect, clip: Option<Rect>, state: i32, fade: Option<(i32, u32)>) {
+    let picture = row.picture();
+    note(fb, row, state, r, clip);
+    let draw = |fb: &mut Framebuffer, s| crate::xp::paint_part(fb, &picture, row.states, s, row.margins, r, row.tile);
+    if let Some((hot, t)) = fade {
+        let (a, b) = if row.hd == H_CLOSE_GLOW { (-1, 0) } else { (0, hot) };
+        crate::luna_masters::blend_last_seven(row.hd, (a, b, t));
+        let mut rest = crate::luna_masters::snapshot(fb, r);
+        if a >= 0 {
+            crate::xp::paint_part(&mut rest, &picture, row.states, a, row.margins, Rect::new(0, 0, r.w, r.h), row.tile);
+        }
+        draw(fb, b);
+        for y in r.y.max(0)..r.bottom().min(fb.height) {
+            for x in r.x.max(0)..r.right().min(fb.width) {
+                fb.set(x, y, crate::aero_motion::mix(rest.get(x - r.x, y - r.y), fb.get(x, y), t));
+            }
+        }
+    } else {
+        draw(fb, state);
+    }
 }
 
 /// The caption's X over `r` in `state` (normal, hot, pressed) with its glow while hot.
@@ -815,8 +834,13 @@ fn close_x(fb: &mut Framebuffer, row: &Row, r: Rect, state: i32) {
     // DPI, 2026-12-10: row 0 is the frame's dark line, rows 1 on the picture's).
     // The glow under the button, hot and held (the contributor's VM's X matched within 7 levels on average
     // both ways, its top line the glow over the frame's).
-    if state != 0 {
-        lay(fb, &CLOSE_GLOW, 0, Rect::new(r.x - 9, r.y - 8, r.w + 18, r.h + 15));
+    let (state, fade) = match crate::aero_motion::caption(state) {
+        Some((_, 0)) => (0, None),
+        Some((face, 256)) => (face, None),
+        fade => (state, fade),
+    };
+    if state != 0 || fade.is_some() {
+        caption_part(fb, &CLOSE_GLOW, Rect::new(r.x - 9, r.y - 8, r.w + 18, r.h + 15), None, 0, fade);
     }
     let outside: Vec<(i32, i32, u32)> = (r.y..=r.bottom())
         .flat_map(|y| (r.x - 1..=r.right()).map(move |x| (x, y)))
@@ -825,8 +849,7 @@ fn close_x(fb: &mut Framebuffer, row: &Row, r: Rect, state: i32) {
         .collect();
     // (above size 1 noted as what shows: the button below the frame's top line, within its bounds)
     let button = Rect::new(r.x - 1, r.y, r.w + 2, r.h + 1);
-    note(fb, row, state, button, Some(Rect::new(r.x, r.y + 1, r.w, r.h - 1)));
-    crate::xp::paint_part(fb, &row.picture(), row.states, state, row.margins, button, row.tile);
+    caption_part(fb, row, button, Some(Rect::new(r.x, r.y + 1, r.w, r.h - 1)), state, fade);
     for (x, y, c) in outside {
         fb.set(x, y, c);
     }
@@ -834,7 +857,7 @@ fn close_x(fb: &mut Framebuffer, row: &Row, r: Rect, state: i32) {
     // DPI, 2026-12-10: the X's ink from column 20 to 30 of the button).
     let g = Rect::new(r.x + 19, r.y + 3, CLOSE_GLYPH.width, CLOSE_GLYPH.picture().height / CLOSE_GLYPH.states);
     let edges: Vec<(i32, i32, u32)> = (g.y..g.bottom()).flat_map(|y| [(g.x, y), (g.right() - 1, y)]).map(|(x, y)| (x, y, fb.get(x, y))).collect();
-    lay_within(fb, &CLOSE_GLYPH, state, g, Rect::new(g.x + 1, g.y, g.w - 2, g.h));
+    caption_part(fb, &CLOSE_GLYPH, g, Some(Rect::new(g.x + 1, g.y, g.w - 2, g.h)), state, fade);
     for (x, y, c) in edges {
         fb.set(x, y, c);
     }
@@ -1312,6 +1335,40 @@ fn erf(x: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reversing_a_caption_fade_keeps_the_same_pixels_at_all_sizes() {
+        use crate::{aero_motion, luna_masters, scale::Scale};
+        for row in [&CLOSE, &CLOSE_INACTIVE] {
+            for q in [4, 6, 8] {
+                let mut motion = aero_motion::Motion::started();
+                let mut draw = |time, state| {
+                    let mut fb = Framebuffer::new(88, 40, 0xFF60_91B0);
+                    let (_, ops) = luna_masters::parts(true, || {
+                        aero_motion::with_motion(&mut motion, time, 1, false, || {
+                            close_x(&mut fb, row, Rect::new(20, 0, 49, 21), state);
+                        });
+                    });
+                    if time == 60 || time == 61 {
+                        assert_eq!(ops.len(), 3);
+                        assert_eq!(ops[0].blend, Some((-1, 0, 128)));
+                        assert_eq!(ops[1].blend, Some((0, 1, 128)));
+                        assert_eq!(ops[2].blend, ops[1].blend);
+                    }
+                    let scale = Scale::from_quarters(q);
+                    let mut big = scale.enlarge(&fb);
+                    luna_masters::lay_masters(&mut big, &fb, &ops, scale);
+                    big.pixels
+                };
+                let rest = draw(0, 0);
+                assert!(draw(10, 1) == rest);
+                let half = draw(60, 1);
+                assert!(half != rest);
+                assert!(draw(61, 0) == half, "reversal at {q} quarters");
+                assert!(draw(236, 0) == rest);
+            }
+        }
+    }
 
     /// A list past the canvas's edge casts its shadow only on the canvas (reading under it
     /// past the bottom panicked).

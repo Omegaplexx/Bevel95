@@ -43,6 +43,7 @@ mod file_ops;
 mod find_window;
 mod fullscreen;
 mod frame;
+mod frame_glass;
 mod glass;
 mod install;
 mod installed;

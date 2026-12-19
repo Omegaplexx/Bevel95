@@ -133,6 +133,8 @@ pub trait Hosted: Sized + 'static {
     /// A move/resize finished or the available desktop changed. The host is released
     /// before this callback, so a window can fit its contents to its new work area.
     fn placement_changed(_hwnd: HWND) {}
+    /// A live move. Only queue cheap, coalesced work here. The final placement is separate.
+    fn moving(_hwnd: HWND) {}
     /// Smallest size Windows lets the user drag a resizable program to, in logical pixels.
     fn minimum_size(&self) -> (i32, i32) {
         (120, 60)
@@ -2165,6 +2167,9 @@ fn message<H: Hosted>(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> O
     rest_timers::<H>(hwnd);
     caret_follow::<H>(hwnd);
     tell_after_message();
+    if msg == WM_MOVE {
+        H::moving(hwnd);
+    }
     if matches!(msg, WM_EXITSIZEMOVE | WM_DISPLAYCHANGE)
         || (msg == WM_SETTINGCHANGE && wparam as u32 == SPI_SETWORKAREA)
         || (msg == WM_SIZE && wparam as u32 == SIZE_RESTORED)

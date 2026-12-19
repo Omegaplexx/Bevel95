@@ -26,6 +26,7 @@ use bevel_core::quick::Action;
 use bevel_core::theme::Depth;
 
 use crate::bar::{BAR_HWND, WM_BAR_COLORS, WM_BAR_COMMAND, WM_BAR_SIZE, WM_BAR_THEME, with_app};
+use crate::frame_glass::{GLASS_TIMER, Slot};
 use crate::kit::{self, Hosted};
 use crate::log::{data_dir, log};
 use bevel_winkit::state_file;
@@ -64,10 +65,27 @@ impl Hosted for FindHost {
     fn activate(part: Part) {
         activate(part);
     }
+    fn created(hwnd: HWND) {
+        Self::placement_changed(hwnd);
+    }
+    fn placement_changed(hwnd: HWND) {
+        if let Some(look) = kit::look_of::<Self>() {
+            kit::update::<Self>(|h| Slot::Search.refresh(hwnd, &mut h.form.seven, look.scale));
+        }
+    }
+    fn moving(hwnd: HWND) {
+        Slot::Search.moving(hwnd);
+    }
+    fn closing(&mut self, hwnd: HWND) {
+        Slot::Search.close(hwnd);
+    }
     fn timers() -> &'static [(usize, u32)] {
         &[(TIMER, TICK_MS)]
     }
     fn timer(&mut self, id: usize) -> bool {
+        if id == GLASS_TIMER {
+            return kit::hwnd::<Self>().is_some_and(|hwnd| Slot::Search.take(hwnd, &mut self.form.seven));
+        }
         if id != TIMER {
             return false;
         }

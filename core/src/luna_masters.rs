@@ -858,6 +858,9 @@ fn lay_seven(big: &mut Framebuffer, op: &Op, i: u8, area: Rect, scale: Scale, co
     // The part at 1x over what was under it, as its painter laid it.
     let at_one = |state: i32| {
         let mut one = op.under.clone();
+        if state < 0 {
+            return one; // the transparent endpoint of the caption glow
+        }
         if op.icon {
             one.draw_icon(&one_state(&op.pic, op.states, state), 0, 0);
         } else {
@@ -909,7 +912,6 @@ fn lay_seven(big: &mut Framebuffer, op: &Op, i: u8, area: Rect, scale: Scale, co
     let xs = crate::seven4::snapped_edges(scale, op.rect.x, op.rect.w, ml, mr);
     let ys = crate::seven4::snapped_edges(scale, op.rect.y, op.rect.h, mt, mb);
     let laid = |state: i32| -> Framebuffer {
-        let pm = seven_master(i, state, xs, ys);
         // (what the picture shows there: a part may reach past the window, the caption X's glow)
         let mut patch = Framebuffer::new(r.w, r.h, 0xFF00_0000);
         for y in r.y.max(0)..r.bottom().min(big.height) {
@@ -917,7 +919,10 @@ fn lay_seven(big: &mut Framebuffer, op: &Op, i: u8, area: Rect, scale: Scale, co
                 patch.set(x - r.x, y - r.y, big.get(x, y));
             }
         }
-        crate::seven4::lay(&mut patch, &pm, xs[0] - r.x, ys[0] - r.y, 255, Rect::new(0, 0, r.w, r.h));
+        if state >= 0 {
+            let pm = seven_master(i, state, xs, ys);
+            crate::seven4::lay(&mut patch, &pm, xs[0] - r.x, ys[0] - r.y, 255, Rect::new(0, 0, r.w, r.h));
+        }
         patch
     };
     let mut patch = match op.blend {
