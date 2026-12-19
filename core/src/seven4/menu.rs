@@ -1181,8 +1181,13 @@ mod tests {
                 let geo = crate::seven::popup::Geo::of(Dpi::P100);
                 for power in [start::seven_power_menu(true), start::vista_power_menu(true)] {
                     let popup = crate::seven::popup::layout(&power, Dpi::P100);
+                    let mut keys = std::collections::BTreeSet::new();
+                    let mut commands = std::collections::BTreeSet::new();
                     for entry in power.entries.iter().filter(|e| !e.label.is_empty()) {
                         let plain = crate::text::split_access_key(&entry.label).0;
+                        let key = crate::text::access_letter(&entry.label).unwrap();
+                        assert!(commands.insert(plain.clone()), "duplicate power command {plain}");
+                        assert!(keys.insert(key), "{plain} repeats the access key {key}");
                         fits(&plain, geo.text_x, popup.width - geo.border - 2, 12, regular);
                     }
                 }

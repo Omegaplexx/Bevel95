@@ -1812,6 +1812,7 @@ fn tooltip_date(day: &SYSTEMTIME, language: bevel_core::language::Language) -> S
         Language::Pl => Some(wide("pl-PL")),
         Language::Ja => Some(wide("ja-JP")),
         Language::Es => Some(wide("es-ES")),
+        Language::Sv => Some(wide("sv-SE")),
         Language::ZhCn | Language::ZhTw | Language::PtBr | Language::PtPt => Some(wide(language.code())),
         Language::Auto | Language::En => None,
     };

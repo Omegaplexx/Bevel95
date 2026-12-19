@@ -23,14 +23,16 @@ pub enum Language {
     Es,
     PtBr,
     PtPt,
+    Sv,
 }
 
 impl Language {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Auto, Self::En, Self::Ru, Self::Pl, Self::ZhCn, Self::ZhTw, Self::Ja, Self::Es, Self::PtBr, Self::PtPt,
+        Self::Sv,
     ];
-    pub const TRANSLATED: [Self; 8] =
-        [Self::Ru, Self::Pl, Self::ZhCn, Self::ZhTw, Self::Ja, Self::Es, Self::PtBr, Self::PtPt];
+    pub const TRANSLATED: [Self; 9] =
+        [Self::Ru, Self::Pl, Self::ZhCn, Self::ZhTw, Self::Ja, Self::Es, Self::PtBr, Self::PtPt, Self::Sv];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -44,6 +46,7 @@ impl Language {
             Self::Es => "es",
             Self::PtBr => "pt-BR",
             Self::PtPt => "pt-PT",
+            Self::Sv => "sv",
         }
     }
 
@@ -59,6 +62,7 @@ impl Language {
             Self::Es => "Español",
             Self::PtBr => "Português (Brasil)",
             Self::PtPt => "Português (Portugal)",
+            Self::Sv => "Svenska",
         }
     }
 
@@ -75,6 +79,7 @@ impl Language {
             0x0a => Self::Es,
             0x16 if lang_id == 0x0416 => Self::PtBr,
             0x16 => Self::PtPt,
+            0x1d => Self::Sv,
             0x04 => match lang_id {
                 0x0404 | 0x0c04 | 0x1404 | 0x7c04 => Self::ZhTw,
                 0x0004 | 0x0804 | 0x1004 => Self::ZhCn,
@@ -94,6 +99,7 @@ impl Language {
             Self::Es => include_bytes!("../../languages/es.txt"),
             Self::PtBr => include_bytes!("../../languages/pt-BR.txt"),
             Self::PtPt => include_bytes!("../../languages/pt-PT.txt"),
+            Self::Sv => include_bytes!("../../languages/sv.txt"),
             Self::En | Self::Auto => &[],
         }
     }

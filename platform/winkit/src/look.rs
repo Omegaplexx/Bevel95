@@ -63,6 +63,7 @@ fn first_display_language(names: &[u16]) -> Language {
     let tag = String::from_utf16_lossy(first);
     match tag.split('-').next() {
         Some(code) if code.eq_ignore_ascii_case("es") => Language::Es,
+        Some(code) if code.eq_ignore_ascii_case("sv") => Language::Sv,
         _ if tag.eq_ignore_ascii_case("pt-BR") => Language::PtBr,
         Some(code) if code.eq_ignore_ascii_case("pt") => Language::PtPt,
         _ => Language::En,
@@ -231,6 +232,7 @@ mod tests {
         for (tag, expected) in [
             ("es-419", Language::Es),
             ("es-MX", Language::Es),
+            ("sv-FI", Language::Sv),
             ("pt-br", Language::PtBr),
             ("pt-PT", Language::PtPt),
             ("pt-AO", Language::PtPt),

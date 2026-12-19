@@ -1404,7 +1404,7 @@ mod tests {
         let choices = w.welcome.language_choices();
         assert_eq!(choices[0], "Automatic (Windows' language)");
         assert_eq!(&choices[1..], Language::ALL[1..].iter().map(|l| l.name()).collect::<Vec<_>>());
-        assert_eq!(choices.len(), 10);
+        assert_eq!(choices.len(), Language::ALL.len());
         assert_eq!(w.welcome.language_label(), "&Language:");
         // OK with Automatic: the file says what it said (`auto`), no second line.
         let held = starting_text(&installed_file());
@@ -1448,6 +1448,21 @@ mod tests {
         let ru = config::with_setting(&held, "language", "ru");
         assert_eq!(settings_text(&Answers { language: Language::Ru, ..Answers::default() }, &ru).matches("language = ru").count(), 1);
         assert!(ITS_KEYS.contains(&"language"), "the trial's X puts its line back");
+    }
+
+    #[test]
+    fn the_language_key_leaves_the_welcome_controls_reachable() {
+        for lang in Language::TRANSLATED {
+            let mut w = window();
+            w.welcome.answers.language = lang;
+            let key = crate::text::access_letter(w.welcome.language_label()).unwrap();
+            let labels = LOOKS.iter().map(|&(_, _, label)| label)
+                .chain(KEYS.map(|(_, label)| label))
+                .chain([START_LABEL, DESKTOP_LABEL, POINTERS_LABEL, UPDATE_LABEL]);
+            for label in labels {
+                assert!(!has_key(label, key), "{lang:?} shares {key} with {label}");
+            }
+        }
     }
 
     /// An open list owns the input (the rules of 2026-12-16): no button is carried out while it is

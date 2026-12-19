@@ -213,7 +213,7 @@ fn speed(bps: u64) -> String {
         b => (b.to_string(), tr("bps")),
     };
     let number = match current() {
-        Language::Ru | Language::Pl | Language::Es | Language::PtBr | Language::PtPt => number.replace('.', ","),
+        Language::Ru | Language::Pl | Language::Es | Language::PtBr | Language::PtPt | Language::Sv => number.replace('.', ","),
         _ => number,
     };
     format!("{number} {unit}")
@@ -223,7 +223,7 @@ fn speed(bps: u64) -> String {
 fn grouped(n: u64) -> String {
     let digits = n.to_string();
     let separator = match current() {
-        Language::Ru | Language::Pl | Language::PtPt => ' ',
+        Language::Ru | Language::Pl | Language::PtPt | Language::Sv => ' ',
         Language::Es | Language::PtBr => '.',
         _ => ',',
     };
@@ -359,6 +359,14 @@ mod tests {
                 assert_eq!(grouped(1_234_567), count);
             });
         }
+    }
+
+    #[test]
+    fn swedish_network_counts_use_a_decimal_comma_and_spaces() {
+        crate::language::with_language(Language::Sv, || {
+            assert_eq!(speed(866_700_000), "866,7 Mbit/s");
+            assert_eq!(grouped(1_234_567), "1 234 567");
+        });
     }
 
     #[test]

@@ -4905,6 +4905,8 @@ mod tests {
             assert_eq!(added[i], pascal(language.name()), "{language:?}");
             assert!(iss.contains(&format!("    {i}: Result := '{}';", language.code())), "{language:?}'s code");
         }
+        let swedish = bevel_core::language::with_language(Language::Sv, || bevel_core::language::tr("&Language:"));
+        assert!(iss.contains(&format!("    $1D: Result := {};", pascal(swedish))));
         assert!(iss.contains("LanguageBox.ItemIndex := 0;") && iss.contains("' --language ' + LanguageCode(LanguageBox.ItemIndex)"));
         // --finish-install's reading of the answer and the file it writes.
         let args = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();

@@ -26,6 +26,8 @@ fn display_languages_are_resolved_independently_of_the_keyboard() {
         (0x0416, PtBr),
         (0x0816, PtPt),
         (0x0016, PtPt),
+        (0x041d, Sv),
+        (0x081d, Sv),
         (0x040c, En),
         (0, En),
     ] {

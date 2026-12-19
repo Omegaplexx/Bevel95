@@ -11,8 +11,7 @@ use crate::xp::START_W;
 
 static BOLD: LazyLock<Font> = LazyLock::new(|| stored("Tahoma", 17, true).expect("the stored bold Tahoma letters"));
 
-/// Polish uses the same word as English. In both, and for an absent translation, use the
-/// original picture in full.
+/// Keep the original picture in full whenever the word is unchanged, as in Polish and Swedish.
 pub(crate) fn translation() -> Option<&'static str> {
     let text = tr("start");
     (text != "start").then_some(text)
