@@ -89,6 +89,17 @@ from [Windows System Colours Reference](https://www.quppa.net/syscol/), plus Win
 Classic using the 98 base colors. These are color presets only. Size and font variants
 are omitted. The alternative palettes have yet to be checked against the reference PCs.
 
+The Appearance page is measured at 96 dpi from GUIdebook's
+[Windows 95](https://guidebookgallery.org/pics/gui/settings/appearance/win95-1-2.png),
+[Windows 98](https://guidebookgallery.org/pics/gui/settings/appearance/win98-1-2.png) and
+[Windows 2000 Pro](https://guidebookgallery.org/pics/gui/settings/appearance/win2000pro-1-2.png)
+screenshots. The preview starts at (25, 60) and measures 355 by 193 pixels. The 9x
+sample uses larger bold text for Window Text and OK. Only 98 and 2000 have Color 2.
+The [Windows 2000 color dropdown](https://www.informit.com/articles/article.aspx?p=411736&seqNum=159)
+shows the four-by-five grid and Other button. The grid colors and placement are provisional.
+Only working tabs appear. The font and size fields are disabled, and Delete is available
+only for user schemes.
+
 Hotdog Stand is an extra scheme from Windows 3.1. The
 [CONTROL.INI values](https://betawiki.net/wiki/Template:Color_scheme_preview/doc#Windows_3.1_scheme)
 and [Color sample](https://blog.codinghorror.com/a-tribute-to-the-windows-31-hot-dog-stand-color-scheme/)

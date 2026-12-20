@@ -1214,10 +1214,9 @@ fn display_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebu
     p.set_colors(theme.depth);
     match which {
         "display-appearance" => {
+            p.set_icons(Vec::new());
             p.show_page(1);
             p.focus = bevel_core::display::form::Part::Field(bevel_core::display::appearance::Field::Scheme);
-            let name = match era { Era::Win95 => "Brick", Era::Win98 => "Rainy Day", Era::Win2000 => "Marine" };
-            p.appearance.shown = bevel_core::appearance::schemes(era).into_iter().find(|s| s.0 == name).unwrap().1;
         }
         // The Settings tab as it comes up: the colours' list with the keyboard, everything else
         // grayed; "-list": the list open, the pointer on 16 Colors.
@@ -2532,7 +2531,7 @@ fn scenes() -> Vec<Scene> {
         }
         for (state, caption) in [
             ("display-background", "Display Properties (the desktop's Properties), its Background page as it opens: nothing chosen, Apply grayed (only this tab for now)"),
-            ("display-appearance", "Display Properties with a classic colour scheme previewed before Apply"),
+            ("display-appearance", "Display Properties, Appearance with Windows Standard and Desktop selected"),
             ("display-wallpaper", "Display Properties with a wallpaper chosen: the little monitor shows it as each Windows scaled it, Apply usable"),
             ("display-pattern", "Display Properties with a pattern chosen: the monitor shows it 1:1 on the desktop color"),
             ("display-pattern-window", "The Pattern window (98, 2000: Pattern...) with a pattern chosen, its Preview, Edit Pattern... grayed for now"),
