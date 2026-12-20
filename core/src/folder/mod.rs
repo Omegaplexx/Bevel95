@@ -1369,6 +1369,7 @@ impl FolderWindow {
         let items = self.seven_filter(items);
         let first = self.view.items.is_empty() && !items.is_empty();
         self.set_items_inner(items, first);
+        self.seven_edit_created();
     }
 
     /// Late pictures do not change the place, size or label of any item.

@@ -5875,7 +5875,14 @@ fn go_typed(hwnd: HWND) {
 /// selected once it shows.
 fn new_item(dir: &Path, folder: bool) {
     if let Some(id) = make_item(dir, folder) {
-        kit::with::<FolderHost, _>(|h| h.select = Some(id));
+        kit::with::<FolderHost, _>(|h| {
+            if folder && h.form.is_seven() {
+                h.select = None;
+                h.form.seven_created(id);
+            } else {
+                h.select = Some(id);
+            }
+        });
     }
 }
 

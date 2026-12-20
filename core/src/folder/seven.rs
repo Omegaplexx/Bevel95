@@ -81,6 +81,7 @@ pub(super) struct Seven {
     hot: Option<Part>,
     pub(super) search: address::Field,
     pub(super) unfiltered: Option<Vec<Item>>,
+    created: Option<String>,
     typed: Vec<Place>,
     menu: Option<Drop>,
     bar: commands::Bar,
@@ -176,6 +177,7 @@ impl FolderWindow {
                 hot: None,
                 search: empty_search(),
                 unfiltered: None,
+                created: None,
                 typed: Vec::new(),
                 menu: None,
                 bar: commands::Bar::default(),
@@ -208,6 +210,7 @@ impl FolderWindow {
             self.field.blur();
             s.menu = None;
             s.unfiltered = None;
+            s.created = None;
         }
     }
     pub fn seven_typed(&mut self, p: Place) {
@@ -474,6 +477,28 @@ impl FolderWindow {
         true
     }
 
+    /// Called only after New Folder has succeeded in the current directory.
+    /// A snapshot already in flight may arrive before the new row does.
+    pub fn seven_created(&mut self, id: String) {
+        let Some(s) = &mut self.seven else { return };
+        s.created = Some(id);
+        s.search.show("");
+        s.search.blur();
+        s.nav.focus = false;
+        if s.unfiltered.is_some() { self.refilter(); }
+    }
+
+    pub(super) fn seven_edit_created(&mut self) {
+        let Some(s) = &mut self.seven else { return };
+        let Some(id) = s.created.as_ref() else { return };
+        let Some(i) = self.view.index_of(id) else { return };
+        s.created = None;
+        if !self.view.rename_open() && self.view.items[i].folder && self.files && !self.bin {
+            self.view.select_only(Some(i));
+            self.begin_rename(i);
+        }
+    }
+
     pub(super) fn seven_drag(&mut self, part: Part, x: i32) -> Option<bool> {
         if self.is_seven() && let Part::Divider(k) = part {
             return Some(self.seven_resize_column(k, x));
@@ -488,6 +513,7 @@ impl FolderWindow {
     }
 
     pub(super) fn seven_press(&mut self, p: Option<Part>, x: i32, y: i32) -> Option<Press<Part>> {
+        self.seven.as_mut()?.created = None;
         self.seven.as_mut()?.context = None;
         if self.seven.as_ref()?.bar.focus.is_some()
             && !matches!(p, Some(Part::Seven(Hit::Button(commands::Button::Title(_)))))
@@ -1062,8 +1088,15 @@ impl FolderWindow {
                 x += w;
             }
         }
-        if self.view.renaming().is_some() {
-            self.view.paint_rename(fb, theme, font, region);
+        if let Some((edit, _)) = self.view.rename_box(font) {
+            // The shared editor draws relative to the supplied region.
+            // Clip long names to the list, even when horizontally scrolled.
+            let visible = meet(edit, region);
+            if visible.w > 0 && visible.h > 0 {
+                let mut field = Framebuffer::new(visible.w, visible.h, 0xffffffff);
+                self.view.paint_rename(&mut field, theme, font, visible);
+                fb.blit(&field, visible.x, visible.y);
+            }
         }
         let (v, h) = self.bar_rects();
         if let (Some(r), Some(t)) = (v, self.v_thumb()) {

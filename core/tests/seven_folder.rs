@@ -187,6 +187,34 @@ fn seven_header_clicks_keep_ids_and_dividers_resize_live() {
 }
 
 #[test]
+fn new_folder_waits_for_its_id_and_opens_the_shared_editor_only_once() {
+    let mut f = folder(false);
+    let mut items = sample();
+    let mut new = items[0].clone();
+    new.name = "New folder (2)".into();
+    new.id = format!(r"{DIRECTORY}\{}", new.name);
+    f.seven_created(new.id.clone());
+    f.set_items(items.clone());
+    assert!(!f.view.rename_open());
+    items.insert(0, new.clone());
+    f.set_items(items.clone());
+    assert_eq!(f.selected_ids(), [new.id.clone()]);
+    assert_eq!(f.view.rename_text(), Some(new.name.clone()));
+    let (edit, _) = f.view.rename_box(fonts().regular).unwrap();
+    let frame = paint(&f, 4);
+    assert_eq!(frame.get(edit.x,edit.y), 0xff000000);
+    f.view.rename_paste("Plans");
+    assert_eq!(f.view.rename_text().as_deref(), Some("Plans"));
+    f.key(Key::Escape, Mods::default());
+    f.set_items(items.clone());
+    assert!(!f.view.rename_open());
+    f.seven_created(new.id);
+    f.seven_place(Place::Desktop);
+    f.set_items(items);
+    assert!(!f.view.rename_open());
+}
+
+#[test]
 fn window_geometry_tracks_maximize_restore_and_inactive() {
     for basic in [true, false] {
         let mut f = folder(basic);
