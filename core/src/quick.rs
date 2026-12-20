@@ -315,12 +315,28 @@ pub fn set_xp_own_folders(own: bool) {
     XP_OWN_FOLDERS.store(own, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Whether Windows Explorer is Windows' own File Explorer under the bar's style now (7, Vista, XP
-/// with `xp_folders = windows`: `folder::shortcut::own_folder_windows`): Quick Search then lists
-/// only Windows' own row for it (`find::with_commands`; the person, 2026-12-20: "File Explorer" and
-/// two "Windows Explorer" rows all opened Windows' own).
+/// `seven_folders = own` as the bar has it (the bar sets it before Quick Search opens; own until then).
+static SEVEN_OWN_FOLDERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Sets whether the 7 look's folders open Bevel95's own Windows 7 Explorer (`seven_folders`).
+pub fn set_seven_own_folders(own: bool) {
+    SEVEN_OWN_FOLDERS.store(own, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether Windows Explorer is Windows' own File Explorer under the bar's style now (Vista, 7 with
+/// `seven_folders = windows`, XP with `xp_folders = windows`: `folder::shortcut::own_folder_windows`):
+/// Quick Search then lists only Windows' own row for it (`find::with_commands`; the person,
+/// 2026-12-20: "File Explorer" and two "Windows Explorer" rows all opened Windows' own). Under 7 with
+/// Bevel95's Explorer the Programs menu's "Windows Explorer" is Bevel95's (folders.exe) and is the one
+/// "Windows Explorer" row; Windows' "File Explorer" stays beside it.
 pub fn explorer_is_windows() -> bool {
-    !crate::folder::shortcut::own_folder_windows(style(), XP_OWN_FOLDERS.load(std::sync::atomic::Ordering::Relaxed))
+    use std::sync::atomic::Ordering::Relaxed;
+    explorer_is_windows_under(style(), XP_OWN_FOLDERS.load(Relaxed), SEVEN_OWN_FOLDERS.load(Relaxed))
+}
+
+/// `explorer_is_windows` for the style `style` and the two settings.
+pub fn explorer_is_windows_under(style: BarStyle, xp_own: bool, seven_own: bool) -> bool {
+    !crate::folder::shortcut::own_folder_windows(style, xp_own, seven_own)
 }
 
 static XP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

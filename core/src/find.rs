@@ -1602,6 +1602,54 @@ mod tests {
         assert!(listed.iter().any(|p| p.name == "Windows Explorer" && p.command.is_some()));
     }
 
+    /// Under the 7 look Explorer is Bevel95's with `seven_folders = own` (the default) and Windows'
+    /// with `seven_folders = windows`; Vista always Windows'; XP by its own setting. With Bevel95's,
+    /// its Accessories row (folders.exe) is the one "Windows Explorer" row beside Windows' File
+    /// Explorer; with Windows' own only File Explorer is listed.
+    #[test]
+    fn explorer_under_seven_follows_its_setting() {
+        use crate::theme::BarStyle;
+        for (s, xp_own, seven_own, windows) in [
+            (BarStyle::Seven, true, true, false),
+            (BarStyle::Seven, true, false, true),
+            (BarStyle::Seven, false, true, false),
+            (BarStyle::Vista, true, true, true),
+            (BarStyle::Xp, false, true, true),
+            (BarStyle::Xp, true, false, false),
+            (BarStyle::Classic, false, false, false),
+        ] {
+            assert_eq!(quick::explorer_is_windows_under(s, xp_own, seven_own), windows, "{s:?} xp {xp_own} seven {seven_own}");
+        }
+        let row = |name: &str, folder: &str, target: &str, own: bool| Program {
+            name: name.into(),
+            folder: folder.into(),
+            target: target.into(),
+            own,
+            command: None,
+            words: &[],
+            kind: Target::Program,
+        };
+        let names = |list: &[Program]| -> Vec<(String, bool)> {
+            let mut v: Vec<_> = list.iter().filter(|p| p.name.ends_with("Explorer") && p.name != "Internet Explorer").map(|p| (p.name.clone(), p.own)).collect();
+            v.sort();
+            v
+        };
+        // Bevel95's Explorer: the Programs menu's row is Bevel95's folders.exe (own).
+        let own = vec![
+            row("File Explorer", "Programs", r"shell:AppsFolder\Microsoft.Windows.Explorer", false),
+            row("Windows Explorer", r"Programs\Accessories", r"D:\Home\Bevel95\programs\folders.exe", true),
+        ];
+        let seven_own = quick::explorer_is_windows_under(BarStyle::Seven, true, true);
+        assert_eq!(names(&with_commands_where(own, seven_own)), [("File Explorer".into(), false), ("Windows Explorer".into(), true)]);
+        // Windows' own: the menu's row starts Windows' explorer.exe and is left out with the command.
+        let seven_windows = quick::explorer_is_windows_under(BarStyle::Seven, true, false);
+        let windows = vec![
+            row("File Explorer", "Programs", r"shell:AppsFolder\Microsoft.Windows.Explorer", false),
+            row("Windows Explorer", r"Programs\Accessories", r"D:\Home\Windows\explorer.exe", false),
+        ];
+        assert_eq!(names(&with_commands_where(windows, seven_windows)), [("File Explorer".into(), false)]);
+    }
+
     #[test]
     fn programs_and_commands_rank_together() {
         // "ex": both Explorers' names have a word beginning with it, and Exit Bevel95's name
