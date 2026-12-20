@@ -146,7 +146,7 @@ fn picture(app: &crate::bar::App, text: &str, bar_tip: bool) -> (Framebuffer, Ve
     let font = app.fonts().regular;
     let (w, h) = tooltip::size(font, text);
     let mut fb = Framebuffer::new(w, h, 0);
-    tooltip::paint(&mut fb, app.theme, font, text);
+    tooltip::paint(&mut fb, &app.theme, font, text);
     (app.scale.enlarge(&fb), Vec::new())
 }
 

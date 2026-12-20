@@ -428,11 +428,11 @@ impl Desktop {
     }
 
     /// XP's Details: the sorted column's ground (F7F7F7, the survey's section 6), else the window's.
-    fn column_ground(&self, k: usize) -> u32 {
+    fn column_ground(&self, k: usize, window: u32) -> u32 {
         if self.xp_window && self.mode == ViewMode::Details && self.details.column_of(self.arrange) == k {
             0xFFF7_F7F7
         } else {
-            crate::desktop_icons::WINDOW
+            window
         }
     }
 
@@ -444,7 +444,7 @@ impl Desktop {
         let k = self.details.column_of(self.arrange);
         let x: i32 = self.area.x + self.columns[..k.min(self.columns.len())].iter().sum::<i32>();
         let w = self.columns.get(k).copied().unwrap_or(0);
-        tmp.fill(Rect::new(x - region.x, 0, w, region.h), self.column_ground(k));
+        tmp.fill(Rect::new(x - region.x, 0, w, region.h), self.column_ground(k, crate::desktop_icons::WINDOW));
     }
 
     /// The small picture's place in a cell.
@@ -827,15 +827,15 @@ impl Desktop {
             let r = self.small_icon_rect(cell);
             let sixteen = theme.depth.reduced();
             if let Some(icon) = self.small_picture(theme, i, selected && lit && !sixteen) {
-                let icon = if self.is_faded(i) { crate::desktop_icons::cut_picture(self.era, &icon, crate::desktop_icons::WINDOW) } else { icon };
+                let icon = if self.is_faded(i) { crate::desktop_icons::cut_picture(self.era, &icon, c.window) } else { icon };
                 let icon = if sixteen { crate::desktop_icons::sixteen_picture(theme, &icon, selected && lit, (0, 0)) } else { icon };
                 let faded = self.is_faded(i);
                 crate::luna::draw_xp_icon(tmp, (region.x, region.y), &icon, r.x - region.x, r.y - region.y, |n| {
-                    self.xp_big(theme, i, n, selected && lit && !sixteen, faded, crate::desktop_icons::WINDOW)
+                    self.xp_big(theme, i, n, selected && lit && !sixteen, faded, c.window)
                 });
             }
             if self.mode == ViewMode::Details {
-                self.paint_cells(tmp, font, i, cell, region);
+                self.paint_cells(tmp, c, font, i, cell, region);
             }
             if renaming == Some(i) {
                 continue;
@@ -849,8 +849,8 @@ impl Desktop {
                 tmp.fill(at, c.face);
                 c.text
             } else {
-                tmp.fill(at, if self.mode == ViewMode::Details { self.column_ground(0) } else { crate::desktop_icons::WINDOW });
-                crate::desktop_icons::WINDOW_TEXT
+                tmp.fill(at, if self.mode == ViewMode::Details { self.column_ground(0, c.window) } else { c.window });
+                c.window_text
             };
             // Small Icons' text sits 2 pixels higher in its row than List's and Details' (the Reference PCs).
             let ty = self.text_y();
@@ -862,7 +862,7 @@ impl Desktop {
     }
 
     /// Details: an item's other columns (size, type, date; a drive's type, size and free space).
-    fn paint_cells(&self, tmp: &mut Framebuffer, font: &Font, i: usize, cell: Rect, region: Rect) {
+    fn paint_cells(&self, tmp: &mut Framebuffer, c: &crate::theme::Colors, font: &Font, i: usize, cell: Rect, region: Rect) {
         let mut x = cell.x + self.columns.first().copied().unwrap_or(0);
         for k in 1..self.columns.len().min(self.details.count()) {
             let w = self.columns[k];
@@ -873,8 +873,8 @@ impl Desktop {
                 let tw = font.measure(&shown);
                 let tx = if self.details.right_aligned(k) { x + w - CELL_INSET - tw } else { x + CELL_INSET };
                 // Clipped to its column.
-                let mut part = Framebuffer::new(w, ROW_H, self.column_ground(k));
-                font.draw(&mut part, tx - x, self.text_y(), &shown, crate::desktop_icons::WINDOW_TEXT);
+                let mut part = Framebuffer::new(w, ROW_H, self.column_ground(k, c.window));
+                font.draw(&mut part, tx - x, self.text_y(), &shown, c.window_text);
                 tmp.blit(&part, x - region.x, cell.y - region.y);
             }
             x += w;

@@ -171,7 +171,7 @@ pub fn is_ours(hwnd: HWND) -> bool {
 #[derive(Clone)]
 pub struct Look {
     pub era: Era,
-    pub theme: &'static Theme,
+    pub theme: Theme,
     pub font: Font,
     pub scale: bevel_core::scale::Scale,
     /// The XP desktop (the Windows XP style): XP's icons over Bliss, painted at the screen's own
@@ -1329,13 +1329,13 @@ fn repaint(hwnd: HWND, st: &mut State, r: Rect) {
         use bevel_core::xp_desktop;
         crate::seven_store::want_sized(crate::seven_store::Asker::Desktop, &xp_desktop::live_wants(&st.view, st.look.scale, st.look.xp_upscaled));
         let live = |file: &str, n: i32| crate::seven_store::picture_at(file, n);
-        xp_desktop::paint_with(&mut xp.out, &xp.ground, &st.view, st.look.theme, &st.look.font, st.look.scale, st.look.xp_upscaled, r, &live)
+        xp_desktop::paint_with(&mut xp.out, &xp.ground, &st.view, &st.look.theme, &st.look.font, st.look.scale, st.look.xp_upscaled, r, &live)
     } else if st.look.win31 {
         win31_paint(st, r);
         st.look.scale.dirty(r)
     } else {
         let fonts = Fonts { regular: &st.look.font, bold: &st.look.font };
-        st.view.paint(&mut st.fb, st.look.theme, &fonts, r);
+        st.view.paint(&mut st.fb, &st.look.theme, &fonts, r);
         st.look.scale.dirty(r)
     };
     let rc = RECT { left: d.x, top: d.y, right: d.right(), bottom: d.bottom() };
@@ -1474,7 +1474,8 @@ fn rebuild(hwnd: HWND, force: bool) {
                 && st.screens == screens
                 && st.look.background == look.background
                 && same_picture(&st.look.picture, &look.picture)
-                && std::ptr::eq(st.look.theme, look.theme);
+                && st.look.theme.era == look.theme.era && st.look.theme.depth == look.theme.depth
+                && st.look.theme.colors == look.theme.colors;
             if same_picture && st.view.area() == area && !force {
                 // The bar may have handed the same large picture over again: not kept.
                 let mut look = look;
@@ -1564,7 +1565,7 @@ fn rebuild(hwnd: HWND, force: bool) {
                 crate::pictures::needed_again(got.reading);
             }
             let read = look.picture.as_ref().and_then(|g| g.picture.as_deref());
-            let background = bevel_core::display::background_on(look.theme, &look.background, read, &screens, size.0, size.1);
+            let background = bevel_core::display::background_on(&look.theme, &look.background, read, &screens, size.0, size.1);
             if background.is_some() {
                 log(&format!(
                     "desktop: its wallpaper and pattern drawn over {}x{} ({} screens) in {} ms",
@@ -2074,8 +2075,6 @@ type OwnIcons = (Vec<String>, (i32, i32));
 thread_local! {
     /// A drag of the desktop's icons going on: the icons and where the press was.
     static OUT: RefCell<Option<OwnIcons>> = const { RefCell::new(None) };
-    /// The look's menu fonts for the right-button drag's menu (made once per look and size).
-    static MENU_LOOK: RefCell<Option<(bevel_core::theme::Era, bevel_core::theme::Depth, bevel_core::scale::Scale, bevel_winkit::kit::Look)>> = const { RefCell::new(None) };
 }
 
 /// A drag of icons has begun: Windows' drag and drop carries it, so the icons can go into a
@@ -2096,7 +2095,7 @@ fn drag_out(hwnd: HWND) {
         }
         let picture = st
             .view
-            .drag_picture(st.look.theme, font, &items, st.look.theme.colors.desktop)
+            .drag_picture(&st.look.theme, font, &items, st.look.theme.colors.desktop)
             .map(|(p, x, y)| (p, x - from.0, y - from.1));
         (Some((st.view.ids_of(&items), from, right, paths, others, picture, st.view.era, st.look.scale)), dirty)
     })
@@ -2252,19 +2251,6 @@ thread_local! {
     static RENAME_PRESS: std::cell::Cell<Option<(u32, i32, i32)>> = const { std::cell::Cell::new(None) };
 }
 
-/// What the desktop's own menus (`winkit::menu`) paint with, in the look and size given (kept
-/// while they stay the same).
-fn menu_look(era: bevel_core::theme::Era, scale: bevel_core::scale::Scale) -> Option<bevel_winkit::kit::Look> {
-    MENU_LOOK.with(|m| {
-        let mut m = m.borrow_mut();
-        let depth = bevel_winkit::look::colors();
-        if !m.as_ref().is_some_and(|(e, d, s, _)| *e == era && *d == depth && *s == scale) {
-            *m = Some((era, depth, scale, bevel_winkit::look::for_look(era, depth, scale)));
-        }
-        m.as_ref().map(|(_, _, _, l)| l.clone())
-    })
-}
-
 /// The rename box's right-click menu (brief 95): Windows' edit-box menu, by the look's own popup
 /// menu (`winkit::menu`, as the desktop's drop menu), at the pointer or (`keyboard`, Shift+F10)
 /// below the box; the chosen entry is carried out on the box, Cut and Copy putting their text on
@@ -2278,7 +2264,7 @@ fn rename_menu(hwnd: HWND, keyboard: bool) {
     .flatten() else {
         return;
     };
-    let Some(look) = menu_look(era, scale) else { return };
+    let look = bevel_winkit::look::for_era(era, scale);
     // Opened by the mouse, Windows 2000 underlined no access keys (the Reference PCs).
     if !keyboard {
         menu.show_keys = era.always_shows_keys();
@@ -2364,7 +2350,7 @@ fn right_drop_menu(
     default: bevel_core::drag::Effect,
     offered: &[bevel_core::drag::Effect],
 ) -> Option<bevel_core::drag::Effect> {
-    let look = menu_look(era, scale)?;
+    let look = bevel_winkit::look::for_era(era, scale);
     let (menu, does) = bevel_core::drag::drop_menu(era, default, offered);
     let mut p = POINT::default();
     // SAFETY: a valid out-pointer.

@@ -319,7 +319,7 @@ fn paint(hwnd: HWND) {
     if let Some(v) = with_open(|o| o.v) {
         with_app(|app| {
             let mut fb = Framebuffer::new(volume::SIZE.0, volume::SIZE.1, 0);
-            volume::paint(&mut fb, app.theme, &app.shell_font, &v);
+            volume::paint(&mut fb, &app.theme, &app.shell_font, &v);
             let big = app.scale.enlarge(&fb);
             blit(hdc, &big, big.width);
         });

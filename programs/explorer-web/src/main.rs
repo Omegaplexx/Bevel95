@@ -73,7 +73,7 @@ struct Browser {
     page: Shared,
     scale: Scale,
     /// The look's colors (the inner scroll bars' style is made from them).
-    theme: &'static Theme,
+    theme: Theme,
     hwnd: HWND,
     /// The page's request for this window (it opened from a link the person chose to open in a
     /// new window): handed to the engine once the view is there (`None`: the start page).
@@ -215,7 +215,7 @@ impl Browser {
     /// Scroll Bars says; the page shown follows at once.
     fn classic_script(&self) {
         if self.form.classic {
-            let script = scroll::page_script(self.theme);
+            let script = scroll::page_script(&self.theme);
             webview::add_script(&self.page, &script);
             webview::execute_script(&self.page, scroll::OFF_SCRIPT);
             webview::execute_script(&self.page, &script);
@@ -292,7 +292,7 @@ impl Browser {
                 webview::execute_script(&self.page, &error::page_script(&error::page(failure), &tried));
                 // The written page is a new document: the classic scroll bars again.
                 if self.form.classic {
-                    webview::execute_script(&self.page, &scroll::page_script(self.theme));
+                    webview::execute_script(&self.page, &scroll::page_script(&self.theme));
                 }
             }
             error::Shown::Box(_) => later(Later::CannotOpen(self.hwnd, error::message(failure, &tried))),
@@ -310,7 +310,7 @@ impl Browser {
                     self.form.set_note(None);
                     self.place_page();
                     if self.form.classic {
-                        webview::add_script(&self.page, &scroll::page_script(self.theme));
+                        webview::add_script(&self.page, &scroll::page_script(&self.theme));
                     }
                     match self.first.take() {
                         // The engine goes where the page's link led, by its own rules.

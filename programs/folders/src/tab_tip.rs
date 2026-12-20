@@ -229,7 +229,7 @@ fn paint(hwnd: HWND) {
         if let Some((text, look)) = s.borrow().as_ref() {
             let (w, h) = tooltip::size(&look.regular, text);
             let mut fb = Framebuffer::new(w, h, 0);
-            tooltip::paint(&mut fb, look.theme, &look.regular, text);
+            tooltip::paint(&mut fb, &look.theme, &look.regular, text);
             let big = look.scale.enlarge(&fb);
             blit(hdc, &big, big.width);
         }

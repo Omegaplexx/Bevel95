@@ -149,9 +149,9 @@ impl<H: Hosted> Host<H> {
             return false;
         }
         // A failed part falls back to a cleared full picture before any part is shown.
-        let vista = bevel_core::theme::is_vista_dress(self.look.theme);
+        let vista = bevel_core::theme::is_vista_dress(&self.look.theme);
         for &r in parts.iter() {
-            if !bevel_core::aero_controls::dressed(vista, || form.paint_part(fb, self.look.theme, &self.look.fonts(), r)) {
+            if !bevel_core::aero_controls::dressed(vista, || form.paint_part(fb, &self.look.theme, &self.look.fonts(), r)) {
                 return false;
             }
         }
@@ -180,7 +180,7 @@ impl<H: Hosted> Host<H> {
         // XP's frame and parts in XP's upscaled way; the 7 skin's (Windows 7's dialog look,
         // `aero_controls`) in the 7 style's upscaled way (stage 8 of the 7 style from its masters).
         // (Vista's dress, `VISTA_DIALOGS`, by the Vista style's own choice, `vista_drawn`.)
-        let vista = bevel_core::theme::is_vista_dress(self.look.theme);
+        let vista = bevel_core::theme::is_vista_dress(&self.look.theme);
         let upscaled = if vista { bevel_core::aero_controls::vista_upscaled() } else { bevel_core::aero_controls::upscaled() };
         let seven = self.look.theme.colors.aero && q > 4 && upscaled;
         let masters = (self.luna && q > 4 && luna::upscaled()) || seven;
@@ -210,7 +210,7 @@ impl<H: Hosted> Host<H> {
                     luna::with_icons(factor, || {
                         luna::record(|| {
                             bevel_core::luna_controls::with_hot(self.hot_at, || {
-                                bevel_core::aero_controls::dressed(vista, || form.paint(fb, self.look.theme, &self.look.fonts()))
+                                bevel_core::aero_controls::dressed(vista, || form.paint(fb, &self.look.theme, &self.look.fonts()))
                             })
                         })
                     })
@@ -269,7 +269,7 @@ impl<H: Hosted> Host<H> {
             let list = &mut buffers.list;
             let ((), list_letters) = bevel_core::kit_letters::record(letters_on, || {
                 luna::within((d.x, d.y), None, || {
-                    bevel_core::aero_controls::dressed(vista, || form.paint_drop(list, self.look.theme, &self.look.fonts()))
+                    bevel_core::aero_controls::dressed(vista, || form.paint_drop(list, &self.look.theme, &self.look.fonts()))
                 })
             });
             // (the list is copied over the window after everything its painting noted: a cover)

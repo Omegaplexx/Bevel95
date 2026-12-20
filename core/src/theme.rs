@@ -298,7 +298,7 @@ pub fn look_chosen(running: (Era, BarStyle), saved: BarStyle, chosen: (Era, BarS
 
 /// The theme Bevel95's own windows draw with when the bar draws with `bar`: under the XP style XP's
 /// dialog colours and Luna controls (`WINXP_DIALOGS`), else the bar's own.
-pub fn windows_theme(bar: &'static Theme) -> &'static Theme {
+pub fn windows_theme(bar: &Theme) -> &Theme {
     if bar.bar_style == BarStyle::Xp { &WINXP_DIALOGS } else { bar }
 }
 

@@ -158,7 +158,7 @@ pub struct Ended {
 /// windows, 2026-11-30); the bar's own right-click menus are not drawn here.
 fn menus_look(look: &Look) -> Look {
     if look.theme.bar_style == bevel_core::theme::BarStyle::Xp && !look.theme.popup.flat {
-        Look { theme: &bevel_core::theme::WINXP_MENUS, ..look.clone() }
+        Look { theme: bevel_core::theme::WINXP_MENUS, ..look.clone() }
     } else {
         look.clone()
     }
@@ -213,7 +213,7 @@ fn track_in(look: &Look, request: Request, mut selected: impl FnMut(Option<usize
     ensure_class();
     let scale = look.scale;
     let screen = screen_of(request.owner);
-    let layout = paint::layout_menu(look.theme, &look.fonts(), &request.menu, request.style, scale.old_fit(rect_h(&screen)));
+    let layout = paint::layout_menu(&look.theme, &look.fonts(), &request.menu, request.style, scale.old_fit(rect_h(&screen)));
     let (w, h) = (scale.len(layout.width), scale.len(layout.height));
     // A window taken up again: the still picture it shows now.
     let mut shown_still = None;
@@ -408,7 +408,7 @@ fn tracking<R>(hwnd: HWND, f: impl FnOnce(&mut Tracking) -> R) -> Option<R> {
 /// The open menu's picture at the screen's size.
 fn picture(t: &Tracking) -> Framebuffer {
     let mut fb = Framebuffer::new(t.layout.width, t.layout.height, 0);
-    paint::paint_menu(&mut fb, t.look.theme, &t.look.fonts(), &t.menu, t.style, &t.layout);
+    paint::paint_menu(&mut fb, &t.look.theme, &t.look.fonts(), &t.menu, t.style, &t.layout);
     t.look.scale.enlarge(&fb)
 }
 
@@ -871,9 +871,9 @@ fn make_still(look: &Look, hwnd: HWND, menu: &Menu, style: MenuStyle, rect: RECT
 /// A still menu's picture at the screen's size.
 fn still_picture(look: &Look, menu: &Menu, style: MenuStyle, rect: RECT) -> Framebuffer {
     let look = &menus_look(look);
-    let layout = paint::layout_menu(look.theme, &look.fonts(), menu, style, look.scale.old_fit(rect_h(&rect)) + 1);
+    let layout = paint::layout_menu(&look.theme, &look.fonts(), menu, style, look.scale.old_fit(rect_h(&rect)) + 1);
     let mut fb = Framebuffer::new(layout.width, layout.height, 0);
-    paint::paint_menu(&mut fb, look.theme, &look.fonts(), menu, style, &layout);
+    paint::paint_menu(&mut fb, &look.theme, &look.fonts(), menu, style, &layout);
     look.scale.enlarge(&fb)
 }
 
@@ -1017,7 +1017,7 @@ pub fn track_cascade(
         let rule = bevel_core::theme::SubmenuPlacement { overlap: scale.len(rule.overlap), margin_bottom: scale.len(rule.margin_bottom), ..rule };
         let screen = screen_of(request.owner);
         let screen = Rect::new(screen.left, screen.top, rect_w(&screen), rect_h(&screen));
-        let child_layout = paint::layout_menu(look.theme, &look.fonts(), &child, request.style, scale.old_fit(screen.h));
+        let child_layout = paint::layout_menu(&look.theme, &look.fonts(), &child, request.style, scale.old_fit(screen.h));
         let (cx, cy) = bevel_core::layout::place_submenu(
             parent,
             entry,
@@ -1096,7 +1096,7 @@ mod tests {
                     let menu = menus::menu(&desk, title);
                     let style = MenuStyle::Win31;
                     let look = crate::look::for_look(Era::Win95, bevel_core::theme::Depth::Sixteen, Scale::ONE);
-                    let layout = paint::layout_menu(look.theme, &look.fonts(), &menu, style, 600);
+                    let layout = paint::layout_menu(&look.theme, &look.fonts(), &menu, style, 600);
                     let mut t = Tracking {
                         hwnd: null_mut(),
                         owner: null_mut(),

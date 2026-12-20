@@ -828,9 +828,9 @@ fn open_root_from(bar: HWND, kind: Kind, menu: Menu, style: MenuStyle, at: At, i
         };
         let layout = match at {
             At::StartButton(button) => {
-                start::place_start(app.theme, &app.fonts(), app.era, &menu, style, long, offset, scale, screen, button).0
+                start::place_start(&app.theme, &app.fonts(), app.era, &menu, style, long, offset, scale, screen, button).0
             }
-            _ => start::layout_root(app.theme, &app.fonts(), app.era, &menu, style, long, offset, scale, room),
+            _ => start::layout_root(&app.theme, &app.fonts(), app.era, &menu, style, long, offset, scale, room),
         };
         let scale = if style == MenuStyle::SevenStart {
             bevel_core::seven_start::fitted_scale(scale, layout.width, room.w)
@@ -995,13 +995,13 @@ pub fn open_test_long_menu(bar: HWND, n: usize) {
         let s = app.scale;
         // Where the Start menu would stand, and its Programs entry where it shows.
         let (start_layout, x, y) =
-            start::place_start(app.theme, &app.fonts(), era, &start_menu, style, start_long, start_offset, s, screen, button);
+            start::place_start(&app.theme, &app.fonts(), era, &start_menu, style, start_long, start_offset, s, screen, button);
         let (w, h) = (s.len(start_layout.width), s.len(start_layout.height));
         let parent = Rect::new(x, y, w, h);
         let programs = start::entries(era, opts).iter().position(|e| *e == Some(StartEntry::Programs))?;
         let r = s.rect(start_layout.shown_rect(programs)?);
         let entry = Rect::new(x + r.x, y + r.y, r.w, r.h);
-        let (layout, left, top) = start::place_cascade(app.theme, &app.fonts(), era, &menu, MenuStyle::Cascade, long, 0, s, screen, parent, entry, false);
+        let (layout, left, top) = start::place_cascade(&app.theme, &app.fonts(), era, &menu, MenuStyle::Cascade, long, 0, s, screen, parent, entry, false);
         let rect = Rect::new(left, top, s.len(layout.width), s.len(layout.height));
         Some((layout, rect, s))
     })
@@ -1524,13 +1524,13 @@ fn open_child(level: usize, index: usize, highlight_first: bool) {
         let screen = Rect::new(m.left, m.top, rect_w(&m), rect_h(&m));
         let scale = popup_scale(app, style);
         if let (MenuStyle::XpCascade, Some((from, up))) = (style, xp_from) {
-            let layout = paint::layout_menu(app.theme, &app.fonts(), &menu, style, scale.old_fit(screen.h));
+            let layout = paint::layout_menu(&app.theme, &app.fonts(), &menu, style, scale.old_fit(screen.h));
             let (w, h) = bevel_core::xp_cascade::menu_size(&layout);
             let (x, y) = bevel_core::xp_cascade::place(scale.len(w), scale.len(h), from, up, screen, scale.len(1));
             return (layout, x, y, scale);
         }
         let (layout, x, y) =
-            start::place_cascade(app.theme, &app.fonts(), app.era, &menu, style, long, offset, scale, screen, parent_rect, entry_rect, in_columns);
+            start::place_cascade(&app.theme, &app.fonts(), app.era, &menu, style, long, offset, scale, screen, parent_rect, entry_rect, in_columns);
         // The Start menu's power menus (7's Shut down options, Vista's) open upward from the arrow:
         // their foot one row below the arrow's (the Reference PCs: 7's menu 573..708 over its arrow
         // 688..707, Vista's 394..563 over 541..562).
@@ -3198,7 +3198,7 @@ fn render(app: &crate::bar::App, popup: &Popup, back: u32) -> Framebuffer {
     let scale = popup_scale(app, popup.style);
     // XP's Start menu above size 1 upscaled (brief 121): its parts with masters drawn again.
     let upscaled = popup.style == MenuStyle::XpStart && app.xp_upscaled && scale.quarters() > 4;
-    let ((), ops) = bevel_core::xp4::record(|| paint::paint_menu(&mut fb, app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
+    let ((), ops) = bevel_core::xp4::record(|| paint::paint_menu(&mut fb, &app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
     // Windows 7's menus: the pictures at the measured size, enlarged with the menu (2026-12-08;
     // up to 2 the factor is 1, so nothing changes there).
     let finals_scale = finals_scale(app, popup.style);
@@ -3240,7 +3240,7 @@ fn popup_from_masters(app: &crate::bar::App, popup: &Popup) -> Option<Framebuffe
     use bevel_core::seven4::{bar::Letters, popup as hd};
     let scale = popup_scale(app, popup.style);
     let mut fb = Framebuffer::new(popup.layout.width, popup.layout.height, 0);
-    let ((), rec) = hd::record(|| paint::paint_menu(&mut fb, app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
+    let ((), rec) = hd::record(|| paint::paint_menu(&mut fb, &app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
     let rec = rec?;
     let bigs: Vec<Option<bevel_core::fb::Icon>> = match (&popup.kind, &rec) {
         (Kind::Windows(ids), hd::Recorded::List { dpi, .. }) => {
@@ -3432,7 +3432,7 @@ fn drawn_from_masters(app: &mut crate::bar::App, i: usize, scale: Scale) -> Opti
     let letters = if app.seven_smooth_letters { Letters::Smooth } else { Letters::Original };
     let popup = &app.menus[i];
     let mut fb = Framebuffer::new(popup.layout.width, popup.layout.height, 0);
-    let ((), rec) = menu::record(|| paint::paint_menu(&mut fb, app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
+    let ((), rec) = menu::record(|| paint::paint_menu(&mut fb, &app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
     let rec = rec?;
     let glass = popup.aero.as_ref().map(|(g, m)| menu::OnGlass { glass: g, at: (popup.rect.x - m.x, popup.rect.y - m.y), screen: (m.w, m.h) });
     let (picture, shares) = menu::upscale(&rec, scale, letters, (popup.layout.width, popup.layout.height), &popup.finals, glass);
@@ -3476,7 +3476,7 @@ fn vista_drawn_from_masters(app: &mut crate::bar::App, i: usize, scale: Scale) -
         return None;
     }
     let mut fb = Framebuffer::new(popup.layout.width, popup.layout.height, 0);
-    let ((), rec) = menu::record(|| paint::paint_menu(&mut fb, app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
+    let ((), rec) = menu::record(|| paint::paint_menu(&mut fb, &app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
     let rec = rec?;
     let (picture, shares) = menu::upscale(&rec, scale, app.vista_letters(), (popup.layout.width, popup.layout.height), &popup.finals);
     let rect = popup.rect;
@@ -3503,7 +3503,7 @@ fn enlarged_on_glass(app: &mut crate::bar::App, i: usize, scale: Scale) -> Optio
     let small = |app: &crate::bar::App, back: u32| {
         let popup = &app.menus[i];
         let mut fb = Framebuffer::new(popup.layout.width, popup.layout.height, back);
-        paint::paint_menu(&mut fb, app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout);
+        paint::paint_menu(&mut fb, &app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout);
         for (r, icon) in &popup.finals {
             paint::draw_final_icon(&mut fb, Scale::ONE, *r, icon);
         }

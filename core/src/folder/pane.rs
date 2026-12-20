@@ -891,7 +891,7 @@ pub fn paint_rows_in(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era,
         return paint_rows_xp(fb, theme, font, era, t, area, focused);
     }
     let content_w = content_width(t, font, false).max(area.w + t.scroll_x);
-    let mut rows = Framebuffer::new(content_w, area.h, rgb(0xFFFFFF));
+    let mut rows = Framebuffer::new(content_w, area.h, c.window);
     let style = TreeStyle::of(era);
     let vis = t.visible();
     let shown = (area.h + tree::ROW_H - 1) / tree::ROW_H;
@@ -905,7 +905,7 @@ pub fn paint_rows_in(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era,
         let lit = if t.drop_row.is_some() { selected } else { selected && focused };
         let icon = picture_in(era, xp, n.kind, selected && n.kind == NodeKind::Folder);
         // A hidden folder's picture faded as a cut one's, on the tree's white (PROVISIONAL).
-        let icon = if n.hidden { crate::desktop_icons::cut_picture(era, &icon, rgb(0xFFFFFF)) } else { icon };
+        let icon = if n.hidden { crate::desktop_icons::cut_picture(era, &icon, c.window) } else { icon };
         let row = TreeRow {
             depth: n.depth,
             open: n.has_rows.then_some(n.open),

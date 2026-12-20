@@ -149,7 +149,7 @@ pub trait Hosted: Sized + 'static {
 /// What a window paints with.
 #[derive(Clone)]
 pub struct Look {
-    pub theme: &'static Theme,
+    pub theme: Theme,
     pub regular: Font,
     pub bold: Font,
     /// The size (1 = original pixels; a quarter step between whole numbers is drawn as its way
@@ -247,7 +247,7 @@ fn luna_of<F: Form>(form: &F, look: &Look, secret: bool) -> Option<bevel_core::l
     }
     let (w, h) = form.size();
     let mut fb = Framebuffer::new(w.max(1), h.max(1), 0);
-    let ((), recs) = bevel_core::luna::record(|| form.paint(&mut fb, look.theme, &look.fonts()));
+    let ((), recs) = bevel_core::luna::record(|| form.paint(&mut fb, &look.theme, &look.fonts()));
     if secret {
         scrub(&mut fb);
     }
@@ -1048,7 +1048,7 @@ fn invalidate(hwnd: HWND, r: Option<&RECT>) {
 /// frame (`Form::frame_glass`), above size 1, drawn from the masters (`seven_drawn` / `vista_drawn`
 /// upscaled), not under XP's frame.
 fn wants_layered<H: Hosted>(host: &Host<H>) -> bool {
-    let vista = bevel_core::theme::is_vista_dress(host.look.theme);
+    let vista = bevel_core::theme::is_vista_dress(&host.look.theme);
     let upscaled = if vista { bevel_core::aero_controls::vista_upscaled() } else { bevel_core::aero_controls::upscaled() };
     host.look.theme.colors.aero && host.look.scale.quarters() > 4 && upscaled && !host.luna && host.hosted.form().frame_glass().is_some()
 }
@@ -1307,7 +1307,7 @@ pub fn picture<H: Hosted>() -> Option<bevel_core::fb::Framebuffer> {
         let form = host.hosted.form();
         let (w, h) = form.size();
         let mut fb = bevel_core::fb::Framebuffer::new(w, h, 0xFF00_0000);
-        bevel_core::luna_controls::with_hot(None, || form.paint(&mut fb, host.look.theme, &host.look.fonts()));
+        bevel_core::luna_controls::with_hot(None, || form.paint(&mut fb, &host.look.theme, &host.look.fonts()));
         // Its shape (`Form::cut_rows`): what is cut off is see-through.
         for (v, x0, x1) in form.cut_rows() {
             for x in (0..x0).chain(x1..w) {
@@ -1415,13 +1415,13 @@ pub fn run_while(alive: impl Fn() -> bool) {
 /// the same kind is closed first.
 pub fn open_with<H: Hosted>(
     hosted: H,
-    theme: &'static Theme,
+    theme: &Theme,
     regular: Font,
     bold: Font,
     scale: Scale,
     place: impl FnOnce(i32, i32) -> (i32, i32),
 ) -> Option<HWND> {
-    open_as(Kind::Tool, hosted, Look { theme, regular, bold, scale }, place)
+    open_as(Kind::Tool, hosted, Look { theme: *theme, regular, bold, scale }, place)
 }
 
 /// Opens a window of kind `H` as `kind` says, painting with `look`; `place` gets its size in

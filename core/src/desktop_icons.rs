@@ -2886,7 +2886,7 @@ impl Desktop {
     fn colors(&self, theme: &Theme) -> (u32, u32) {
         match self.host {
             Host::Desktop => (theme.colors.desktop, LABEL_TEXT),
-            Host::Window => (WINDOW, WINDOW_TEXT),
+            Host::Window => (theme.colors.window, theme.colors.window_text),
         }
     }
 

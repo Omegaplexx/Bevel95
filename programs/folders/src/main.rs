@@ -3214,7 +3214,7 @@ fn drag_out(hwnd: HWND) {
                 _ => others.push(item.id.clone()),
             }
         }
-        let picture = h.form.view.drag_picture(look.theme, &look.regular, &items, bevel_core::desktop_icons::WINDOW).map(|(p, x, y)| (p, x - from.0, y - from.1));
+        let picture = h.form.view.drag_picture(&look.theme, &look.regular, &items, bevel_core::desktop_icons::WINDOW).map(|(p, x, y)| (p, x - from.0, y - from.1));
         Some((h.form.view.ids_of(&items), from, right, paths, others, picture))
     })
     .flatten();

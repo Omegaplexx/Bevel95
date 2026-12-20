@@ -1406,7 +1406,7 @@ impl NotepadWindow {
         if clip.w <= 0 || clip.h <= 0 {
             return;
         }
-        fb.fill(clip, 0xFFFF_FFFF);
+        fb.fill(clip, c.window);
         // The letters stop a pixel before the bar (`long-line`: the 72nd cell's last column white).
         // ... and only whole rows of the page show (`size-49152`: 22 rows, the 23rd place blank).
         if let Widths::Letters(letters) = self.text.unit() {
@@ -1444,7 +1444,7 @@ impl NotepadWindow {
                         }
                         let p = Pos::new(line, rs + i);
                         let selected = p >= sa && p < sb;
-                        let (bg, fg) = if selected { (c.menu_highlight, c.menu_highlight_text) } else { (0xFFFF_FFFF, c.text) };
+                        let (bg, fg) = if selected { (c.menu_highlight, c.menu_highlight_text) } else { (c.window, c.window_text) };
                         let span = (next - cell) as i32 * CELL_W;
                         if selected {
                             fb.fill(Rect::new(x, y, span, cell_h).intersect(ink), bg);
@@ -1506,7 +1506,7 @@ impl NotepadWindow {
                         }
                         let p = Pos::new(line, rs + i);
                         let selected = p >= sa && p < sb;
-                        let fg = if selected { c.menu_highlight_text } else { c.text };
+                        let fg = if selected { c.menu_highlight_text } else { c.window_text };
                         if selected {
                             fb.fill(Rect::new(x, y, (next - w) as i32, rh).intersect(ink), c.menu_highlight);
                         }
@@ -2222,7 +2222,7 @@ impl NotepadWindow {
         if c.luna {
             // XP's themed edit box: a line of 7F9DB9, then white (`status-bar`).
             fb.frame(e, 0xFF7F_9DB9, 0xFF7F_9DB9);
-            fb.frame(e.inset(1, 1, 1, 1), 0xFFFF_FFFF, 0xFFFF_FFFF);
+            fb.frame(e.inset(1, 1, 1, 1), c.window, c.window);
             self.paint_text(fb, theme, self.layout.area);
             self.paint_bars(fb, theme);
             return;
