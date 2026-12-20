@@ -90,7 +90,11 @@ impl FolderWindow {
             if edit != Some(i) {
                 let text = font.elide(&item.name, r.w - 4);
                 let width = font.measure(&text);
-                let bounds = Rect::new(r.x + (r.w - width) / 2, icon.bottom(), width + 2, 16);
+                // The cell reaches to the selection's inner edge: at the final size Segoe UI's sheet is
+                // a few per cent wider than the 1x letters times the size, and a room only as wide
+                // as the 1x line would cut a name that fits the selection with "..." there.
+                let x = r.x + (r.w - width) / 2;
+                let bounds = Rect::new(x, icon.bottom(), (r.right() - 2 - x).max(width + 2), 16);
                 crate::kit_letters::cell(&mut tmp, font, bounds, &text, 0xff000000);
             }
         }
