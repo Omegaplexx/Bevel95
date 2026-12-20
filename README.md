@@ -26,10 +26,11 @@ Bevel95 is an art project for nostalgia / educational purposes only. It is not a
 
 <p align="center">
     <picture>
-      <source media="(min-resolution: 1.9dppx)" srcset="docs/img/bevel95-2x.gif" width="600">
-      <source media="(min-resolution: 1.4dppx)" srcset="docs/img/bevel95-2x.gif" width="800">
-      <source media="(min-resolution: 1.2dppx)" srcset="docs/img/bevel95.gif" width="480">
-      <img src="docs/img/bevel95.gif" width="600" alt="Windows 11 with its own taskbar, then the same desktop turned into the Windows 98 look by Bevel95: the Start menu opened out to Minesweeper, Minesweeper and the Calculator, then the same desktop in the Windows 2000 and Windows 95 looks">
+      <source media="(min-resolution: 1.9dppx)" srcset="docs/img/loop-2x.webp" width="609">
+      <source media="(min-resolution: 1.7dppx)" srcset="docs/img/loop-2x.webp" width="696">
+      <source media="(min-resolution: 1.4dppx)" srcset="docs/img/loop-2x.webp" width="812">
+      <source media="(min-resolution: 1.2dppx)" srcset="docs/img/loop-1x.webp" width="480">
+      <img src="docs/img/loop-1x.webp" width="600" alt="Bevel95 on a Windows 11 desktop. The Windows 95 and 98 Start menus open, a house drawn in Paint reappears on a classic Internet Explorer home page, Windows 2000 opens Explorer, and the XP, Vista and 7 Start menus follow. Program Manager returns to Windows 11.">
     </picture>
 </p>
 
