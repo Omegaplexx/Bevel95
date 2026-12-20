@@ -316,8 +316,14 @@ pub fn bar_theme(era: Era, depth: Depth, style: BarStyle) -> &'static Theme {
 }
 
 /// Colors. The names in backticks are RetroBar's resource keys.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Colors {
+    pub window: u32,
+    pub window_text: u32,
+    pub menu: u32,
+    pub menu_text: u32,
+    /// Active and inactive title bars, each with start, end and text.
+    pub captions: Option<[[u32; 3]; 2]>,
     /// `ButtonFace`: the bar and button surface.
     pub face: u32,
     /// `ButtonLight`: inner top/left line of a raised button; top row of the bar.
@@ -625,6 +631,11 @@ pub const WIN95: Theme = Theme {
     font_px: 11,
     colors: Colors {
         face: rgb(0xC0C0C0),
+        window: rgb(0xFFFFFF),
+        window_text: rgb(0),
+        menu: rgb(0xC0C0C0),
+        menu_text: rgb(0),
+        captions: None,
         light: rgb(0xDFDFDF),
         highlight: rgb(0xFFFFFF),
         inner_highlight: rgb(0xFFFFFF),
@@ -816,6 +827,11 @@ pub const WIN2000: Theme = Theme {
     font_px: 11,
     colors: Colors {
         face: rgb(0xD4D0C8),
+        window: rgb(0xFFFFFF),
+        window_text: rgb(0),
+        menu: rgb(0xD4D0C8),
+        menu_text: rgb(0),
+        captions: None,
         light: rgb(0xD4D0C8),
         highlight: rgb(0xFFFFFF),
         inner_highlight: rgb(0xFFFFFF),
@@ -1055,6 +1071,7 @@ pub const WIN2000_16: Theme = Theme {
     depth: Depth::Sixteen,
     colors: Colors {
         face: rgb(0xC0C0C0),
+        menu: rgb(0xC0C0C0),
         light: rgb(0xC0C0C0),
         dark_shadow: rgb(0x000000),
         flash_face: rgb(0x000080),

@@ -13,6 +13,8 @@ pub struct Config {
     /// True Color or 16 Colors (Bevel95 Settings, General page; the bar menu's Bevel95 >
     /// Colors). A file without the line: True Color, as everything was drawn before.
     pub colors: Depth,
+    /// Display Properties, one independent palette for each classic look.
+    pub appearance: [Option<crate::appearance::Palette>; 3],
     /// The size: a whole number or a quarter step between (1.25, 1.5, 1.75, ...; `scale::Scale`),
     /// or `None` for automatic: the nearest whole number to the Windows display scale (150% -> 2).
     /// A quarter size is only ever the person's own choice. Use `scale_at` for the size in force.
@@ -325,6 +327,7 @@ impl Default for Config {
             era: Era::Win95,
             language: Language::Auto,
             colors: Depth::TrueColor,
+            appearance: [None; 3],
             scale: Some(DEFAULT_SCALE),
             scaling: Way::Even,
             options: TaskbarOptions::default(),
@@ -549,6 +552,14 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 "yes" | "true" | "on" | "1" => *field(&mut config) = true,
                 "no" | "false" | "off" | "0" => *field(&mut config) = false,
                 _ => warn(&format!("{key} must be yes or no")),
+            }
+            continue;
+        }
+        if let Some(era) = Era::ALL.into_iter().find(|&era| crate::appearance::key(era) == key) {
+            if let Some(colors) = crate::appearance::Palette::parse(&value) {
+                config.appearance[era as usize] = Some(colors);
+            } else {
+                warn("invalid classic appearance colours");
             }
             continue;
         }
