@@ -3020,6 +3020,9 @@ impl Form for FolderWindow {
             self.field.focus();
             return Some(Vec::new());
         }
+        if let Some(effects) = self.seven_alt_key(key) {
+            return Some(effects);
+        }
         match key {
             // Alt+Enter: the Properties of the selected icons (with none: the folder's).
             Key::Enter if self.view.selection().is_empty() => Some(vec![Effect::Activate(Part::Command(Command::FolderProperties))]),

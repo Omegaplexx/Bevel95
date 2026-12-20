@@ -6,6 +6,7 @@ use super::*;
 use crate::aero_controls::{self as aero, Glass};
 
 pub const TOP: i32 = 65;
+const VK_F3: u16 = 0x72;
 // Restored frame after dragging the bottom right as far as it goes at 96 dpi.
 pub const MIN: (i32, i32) = (161, 243);
 
@@ -487,7 +488,11 @@ impl FolderWindow {
             }
             return Some(Vec::new());
         }
-        if (mods.ctrl && matches!(key, Key::Other(0x46 | 0x45))) || (key == Key::Tab && self.field.focused) {
+        // Ctrl+E, Ctrl+F and F3 put the keyboard in the search box (Windows 7's Explorer).
+        if (mods.ctrl && matches!(key, Key::Other(0x46 | 0x45)))
+            || (key == Key::Other(VK_F3) && !mods.ctrl && !mods.shift)
+            || (key == Key::Tab && self.field.focused)
+        {
             self.field.blur();
             s.search.focus();
             return Some(Vec::new());
@@ -529,8 +534,17 @@ impl FolderWindow {
                 Key::Up | Key::Down => return Some(vec![Effect::Activate(Part::Seven(Hit::Typed))]),
                 _ => {}
             }
+        } else if key == Key::Other(VK_BACK) && !mods.ctrl {
+            // Windows 7's Backspace goes Back (XP's and the classic looks' went up a level).
+            return Some(vec![Effect::Activate(Part::Command(Command::Back))]);
         }
         None
+    }
+
+    /// Alt+Up: up one level, as Windows 7's Explorer (Alt+Down still opens the typed places
+    /// while the address has the keyboard).
+    pub(super) fn seven_alt_key(&self, key: Key) -> Option<Vec<Effect<Part>>> {
+        (self.is_seven() && key == Key::Up && !self.field.focused).then(|| vec![Effect::Activate(Part::Command(Command::Up))])
     }
     pub(super) fn seven_input(&mut self, text: &str, paste: bool) -> bool {
         let Some(s) = self.seven.as_mut().filter(|s| s.search.focused) else { return false };
@@ -586,10 +600,31 @@ fn empty_search() -> address::Field {
     f
 }
 
-fn paint_edit(fb: &mut Framebuffer, r: Rect, f: &address::Field, active: bool) {
+/// A field's typed line in `r`, its letters free to reach into `room` (the field's inside). Above
+/// size 1 under the 7 dress the whole line is noted as a field's line (`kit_letters::note_field`, the
+/// rule of 2026-12-19: Segoe UI at the final size, never made smaller, never cut at the pen, the
+/// selection and the caret where those letters put them) and nothing of it is drawn at 1x.
+fn paint_edit(fb: &mut Framebuffer, r: Rect, room: Rect, f: &address::Field, active: bool) {
     let font = font();
-    let mut tmp = Framebuffer::new(r.w.max(1), 16, 0xffffffff);
     let offset = f.fit(font, r.w.max(1));
+    if crate::kit_letters::notes(font) {
+        fb.fill(r, 0xffffffff);
+        let on = active && f.focused;
+        let (a, b) = f.selection();
+        let before: String = f.text.chars().take(f.caret).collect();
+        let line = crate::kit_letters::FieldLine {
+            width: r.w.max(1),
+            height: 16,
+            scroll: offset,
+            caret: (on && f.caret_on).then_some(f.caret),
+            caret_x: font.measure(&before),
+            selection: (on && b > a).then_some((a, b)),
+            selection_colors: (0xff3399ff, 0xffffffff),
+        };
+        crate::kit_letters::note_field(fb, font, r.x, r.y, &f.text, 0xff000000, room, line);
+        return;
+    }
+    let mut tmp = Framebuffer::new(r.w.max(1), 16, 0xffffffff);
     let at = |n: usize| font.measure(&f.text.chars().take(n).collect::<String>()) - offset;
     font.draw(&mut tmp, -offset, 0, &f.text, 0xff000000);
     if active && f.focused {
@@ -804,7 +839,9 @@ impl FolderWindow {
         let y = l.field().y;
         icon(fb, kind(&s.place), l.address.x + 5, y);
         if writing {
-            paint_edit(fb, l.field(), &self.field, self.active);
+            let r = l.field();
+            let room = Rect::new(r.x - 3, l.address.y + 2, r.w + 3, l.address.h - 4);
+            paint_edit(fb, r, room, &self.field, self.active);
         } else {
             triangle(fb, l.address.x + 29, y + 8, 0);
             for (i, t, a, text) in self.crumbs(s) {
@@ -838,7 +875,9 @@ impl FolderWindow {
             let italic = crate::seven::Dpi::P100.letters(true);
             italic.draw(fb, l.input().x, y, &italic.elide(&prompt, l.input().w), 0xff737373);
         } else {
-            paint_edit(fb, l.input(), &s.search, self.active);
+            let r = l.input();
+            let room = Rect::new(r.x - 6, l.search.y + 2, r.w + 6, l.search.h - 4);
+            paint_edit(fb, r, room, &s.search, self.active);
         }
         if s.search.text.is_empty() {
             draw(fb, &SEARCH, 0, Rect::new(l.erase.x + 1, y + 1, 16, 16));
