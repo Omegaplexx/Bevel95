@@ -157,6 +157,14 @@ pub fn key(era: Era) -> &'static str {
     }
 }
 
+pub fn schemes_key(era: Era) -> &'static str {
+    match era {
+        Era::Win95 => "schemes_win95",
+        Era::Win98 => "schemes_win98",
+        Era::Win2000 => "schemes_win2000",
+    }
+}
+
 pub fn schemes(era: Era) -> Vec<(&'static str, Palette)> {
     let mut list = vec![("Windows Standard", Palette::standard(era))];
     if era == Era::Win2000 {

@@ -139,7 +139,11 @@ pub enum Part {
     AppearanceRow(usize),
     Swatch(usize),
     Sample(crate::appearance::Role),
-    ResetScheme,
+    SaveScheme,
+    DeleteScheme,
+    SchemeScroll(Bar),
+    Chip(usize),
+    OtherColor(usize),
     Ok,
     Cancel,
     Apply,
@@ -155,7 +159,8 @@ impl Part {
                 | Part::ToggleIcon
                 | Part::ShowAll
                 | Part::ColorButton
-                | Part::ResetScheme
+                | Part::SaveScheme
+                | Part::DeleteScheme
                 | Part::Swatch(_)
                 | Part::CustomizeDesktop
                 | Part::Ok
@@ -779,7 +784,7 @@ impl DisplayProperties {
 
     /// Apply is usable once a page shows something else than what is in effect.
     pub fn changed(&self) -> bool {
-        self.appearance.shown != self.appearance.applied || self.background_changed() || self.effects.as_ref().is_some_and(Effects::changed) || self.colors != self.colors_applied
+        self.appearance.changed() || self.background_changed() || self.effects.as_ref().is_some_and(Effects::changed) || self.colors != self.colors_applied
     }
 
     /// OK or Apply: what the Background page shows is now in effect; returned for the host to save
@@ -848,6 +853,7 @@ impl DisplayProperties {
             // A later step: the Pattern Editor.
             Part::EditPattern => false,
             Part::Apply => self.changed(),
+            Part::DeleteScheme => self.appearance.deletable().is_some(),
             Part::Swatch(i) => self.appearance.role(i).is_some(),
             // 98 and 2000 gray Pattern... whenever a wallpaper is tiled or stretched.
             Part::PatternButton => self.shown.wallpaper.is_none() || self.shown.show == Show::Center,
@@ -884,7 +890,7 @@ impl DisplayProperties {
             return stops;
         }
         if self.current_page() == Page::Appearance {
-            stops.extend([Part::Field(Field::Scheme), Part::ResetScheme, Part::Field(Field::Item),
+            stops.extend([Part::Field(Field::Scheme), Part::SaveScheme, Part::DeleteScheme, Part::Field(Field::Item),
                 Part::Swatch(0), Part::Swatch(1), Part::Swatch(2), Part::Ok, Part::Cancel, Part::Apply]);
             stops.retain(|&p| self.enabled(p));
             return stops;
@@ -927,8 +933,9 @@ impl DisplayProperties {
                 'i' => Part::Field(Field::Item),
                 'c' => Part::Swatch(0),
                 '2' => Part::Swatch(1),
-                't' => Part::Swatch(2),
-                'd' => Part::ResetScheme,
+                'o' => Part::Swatch(2),
+                'd' => Part::DeleteScheme,
+                'v' => Part::SaveScheme,
                 'a' => Part::Apply,
                 _ => return None,
             };
@@ -1597,6 +1604,7 @@ impl kit::Form for DisplayWindow {
     fn set_focus(&mut self, part: Part) {
         self.props.focus = part;
         self.props.appearance.close(false);
+        self.props.appearance.popup = None;
         self.props.drop = None;
         self.props.color_drop = None;
     }
@@ -1632,6 +1640,10 @@ impl kit::Form for DisplayWindow {
     }
 
     fn key(&mut self, key: Key, _mods: Mods) -> Option<Vec<Effect<Part>>> {
+        if self.props.appearance.popup.is_some() {
+            let part = self.props.appearance.popup_key(key);
+            return Some(part.into_iter().map(Effect::Activate).collect());
+        }
         if let Part::Field(field) = self.props.focus && self.props.appearance.key(field, key) {
             return Some(Vec::new());
         }
@@ -1724,6 +1736,11 @@ impl kit::Form for DisplayWindow {
     }
 
     fn typed(&mut self, ch: char) -> Vec<Effect<Part>> {
+        if self.props.appearance.popup.is_some() {
+            return if ch.eq_ignore_ascii_case(&'o') {
+                self.props.appearance.take_chip(appearance::OTHER).into_iter().map(Effect::Activate).collect()
+            } else { Vec::new() };
+        }
         if !ch.is_alphanumeric() {
             return Vec::new();
         }
@@ -1789,6 +1806,7 @@ impl kit::Form for DisplayWindow {
         p.drop = None;
         p.color_drop = None;
         p.appearance.close(false);
+        p.appearance.popup = None;
         match p.access_key(ch) {
             Some(part @ Part::Field(_)) => p.focus = part,
             Some(part @ (Part::Tile | Part::Center)) => {
@@ -1823,6 +1841,27 @@ impl kit::Form for DisplayWindow {
     }
 
     fn press(&mut self, part: Option<Part>, x: i32, _y: i32) -> Press<Part> {
+        let a = &mut self.props.appearance;
+        if a.popup.is_some() {
+            if let Some(Part::Chip(i)) = part {
+                return a.take_chip(i).map_or(Press::Done, Press::Act);
+            }
+            a.popup = None;
+            return Press::Done;
+        }
+        if let Some(button @ Part::SchemeScroll(which)) = part
+            && let Some((field, _)) = a.open && let Some(bar) = a.scroll(field)
+        {
+            let step = match which {
+                Bar::Up => -1,
+                Bar::Down => 1,
+                Bar::PageUp => -(bar.page as i32),
+                Bar::PageDown => bar.page as i32,
+                Bar::Thumb => return Press::Grab(button, a.top as i32),
+            };
+            a.top = (a.top as i32 + step).clamp(0, (bar.total - bar.page) as i32) as usize;
+            return Press::Done;
+        }
         if let Some((field, _)) = self.props.appearance.open.take() {
             if let Some(Part::AppearanceRow(i)) = part {
                 self.props.appearance.choose(field, i);
@@ -1958,6 +1997,12 @@ impl kit::Form for DisplayWindow {
     }
 
     fn drag(&mut self, part: Part, grab_y: i32, grab_top: i32, x: i32, y: i32) -> bool {
+        if part == Part::SchemeScroll(Bar::Thumb)
+            && let Some(bar) = self.props.appearance.scroll(Field::Scheme)
+        {
+            let top = bar.dragged(grab_top, y - grab_y);
+            return std::mem::replace(&mut self.props.appearance.top, top) != top;
+        }
         if part == Part::IconScroll(Bar::Thumb) {
             let list = self.props.icon_list();
             let Some(e) = self.props.effects.as_mut() else { return false };
@@ -2002,6 +2047,13 @@ impl kit::Form for DisplayWindow {
     }
 
     fn hover(&mut self, x: i32, y: i32) -> bool {
+        if let Some((index, hover)) = self.props.appearance.popup {
+            if let Some(Part::Chip(i)) = kit::Form::hit(self, x, y) && hover != i {
+                self.props.appearance.popup = Some((index, i));
+                return true;
+            }
+            return false;
+        }
         if let Some((field, hover)) = self.props.appearance.open {
             if let Some(Part::AppearanceRow(i)) = kit::Form::hit(self, x, y) && hover != i {
                 self.props.appearance.open = Some((field, i));
@@ -2031,6 +2083,7 @@ impl kit::Form for DisplayWindow {
     fn set_active(&mut self, active: bool) {
         if !active {
             self.props.appearance.close(false);
+            self.props.appearance.popup = None;
             self.props.drop = None;
             self.props.color_drop = None;
         }
@@ -2089,6 +2142,35 @@ mod tests {
     }
 
     #[test]
+    fn appearance_color_popup_takes_only_the_chosen_item_and_other_opens_rgb() {
+        use crate::appearance::Role;
+        let mut w = window(Era::Win98, Choice::plain());
+        w.props.set_appearance(None);
+        w.props.show_page(1);
+        w.props.focus = Part::Swatch(0);
+        let mut c = Controller::default();
+        let old = w.props.appearance.shown;
+        w.props.appearance.open_colors(0);
+        relayout(&mut w);
+        c.key(&mut w, Key::Home, Mods::default());
+        c.key(&mut w, Key::Escape, Mods::default());
+        assert!(!w.props.changed());
+        w.props.appearance.open_colors(0);
+        relayout(&mut w);
+        let (x, y) = centre(&w, Part::Chip(4));
+        c.mouse_down(&mut w, x, y);
+        c.mouse_up(&mut w, x, y);
+        assert!(w.props.changed());
+        assert_eq!(w.props.appearance.shown.get(Role::Desktop), 0xffff0000);
+        assert_eq!(w.props.appearance.shown.get(Role::Face), old.get(Role::Face));
+        w.props.appearance.open_colors(0);
+        c.key(&mut w, Key::End, Mods::default());
+        let effects = c.key(&mut w, Key::Enter, Mods::default());
+        assert!(matches!(&effects[..], [Effect::Activate(Part::OtherColor(0))]));
+        assert!(w.props.appearance.popup.is_none());
+    }
+
+    #[test]
     fn appearance_previews_without_applying_and_uses_the_normal_sheet_controls() {
         use crate::appearance::{Palette, Role};
         for era in Era::ALL {
@@ -2100,25 +2182,30 @@ mod tests {
             assert_eq!(w.props.pages.last(), Some(&Page::Settings));
             relayout(&mut w);
             let mut controller = Controller::default();
-            let mut click = |w: &mut DisplayWindow, part| {
+            let click = |controller: &mut Controller<Part>, w: &mut DisplayWindow, part| {
                 let (x, y) = centre(w, part);
                 controller.mouse_down(w, x, y);
                 controller.mouse_up(w, x, y);
                 relayout(w);
             };
-            click(&mut w, Part::Tab(1));
+            click(&mut controller, &mut w, Part::Tab(1));
             assert_eq!(w.props.focus, Part::Field(Field::Scheme));
             assert!(!w.props.changed());
-            click(&mut w, Part::Field(Field::Scheme));
+            click(&mut controller, &mut w, Part::Field(Field::Scheme));
             let choices = crate::appearance::schemes(era);
             for i in 0..choices.len() {
+                let key = if i == 0 { Key::Home } else { Key::Down };
+                controller.key(&mut w, key, Mods::default());
+                relayout(&mut w);
                 let row = Part::AppearanceRow(i);
                 let (x, y) = centre(&w, row);
                 assert!(y > 25 && y < SIZE.1);
                 assert_eq!(w.hit(x, y), Some(row));
             }
+            controller.key(&mut w, Key::Home, Mods::default());
+            relayout(&mut w);
             let brick = choices.iter().position(|s| s.0 == "Brick").unwrap();
-            click(&mut w, Part::AppearanceRow(brick));
+            click(&mut controller, &mut w, Part::AppearanceRow(brick));
             assert_eq!(w.props.appearance.shown.get(Role::Desktop), 0xff42_0000);
             assert_eq!(w.props.appearance.applied, Palette::standard(era));
             assert!(w.props.enabled(Part::Apply));
@@ -2137,7 +2224,7 @@ mod tests {
                 assert!(controller.key(&mut w, key, Mods::default()).is_empty());
             }
             assert_eq!(w.props.appearance.shown, choices[brick].1);
-            for key in [Key::F4, Key::Home, Key::Enter] {
+            for key in [Key::F4, Key::End, Key::Enter] {
                 assert!(controller.key(&mut w, key, Mods::default()).is_empty());
             }
             assert!(!w.props.changed());

@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use bevel_core::display::form::{DisplayProperties, DisplayWindow, Part};
+use bevel_core::display::scheme::{self, SchemeDialog};
 use bevel_core::display::items::{self, DesktopItems};
 use bevel_core::display::pattern::{self, PatternWindow};
 use bevel_core::display::{self, Choice, PictureId};
@@ -472,7 +473,11 @@ pub fn open() {
     if crate::welcome_window::in_the_way() {
         return;
     }
-    if let Some(hwnd) = kit::hwnd::<PatternHost>().or_else(kit::hwnd::<ItemsHost>).or_else(kit::hwnd::<DisplayHost>) {
+    if let Some(hwnd) = kit::hwnd::<SchemeHost>()
+        .or_else(kit::hwnd::<PatternHost>)
+        .or_else(kit::hwnd::<ItemsHost>)
+        .or_else(kit::hwnd::<DisplayHost>)
+    {
         take_focus(hwnd);
         return;
     }
@@ -497,6 +502,9 @@ pub fn open() {
         with_app(|app| (app.bar_style == bevel_core::theme::BarStyle::Classic).then_some((app.colors, (app.monitor.right - app.monitor.left, app.monitor.bottom - app.monitor.top)))).flatten()
     {
         props.set_appearance(with_app(|app| app.appearance[era as usize]).flatten());
+        if let Some(text) = state_file::read(&data_dir().join("settings.txt")).text() {
+            props.appearance.load_schemes(&text);
+        }
         props.set_colors(colors);
         props.screen_size = size;
     }
@@ -533,6 +541,7 @@ pub fn close() {
     if let Ok(mut p) = PREVIOUS.lock() {
         *p = None;
     }
+    kit::close::<SchemeHost>();
     kit::close::<PatternHost>();
     kit::close::<ItemsHost>();
     kit::close::<DisplayHost>();
@@ -559,6 +568,7 @@ pub fn look_changed() {
 /// Settings tab showing the mode in effect (a choice made on the tab and not applied stays only if
 /// it is the same). Its Pattern window and Desktop Items close applying nothing, as at a new look.
 pub fn colors_changed() {
+    kit::close::<SchemeHost>();
     kit::close::<PatternHost>();
     kit::close::<ItemsHost>();
     if let Some(hwnd) = kit::hwnd::<DisplayHost>()
@@ -593,9 +603,9 @@ fn drop_test() -> bool {
 fn apply() -> bool {
     let palette = kit::with::<DisplayHost, _>(|h| {
         let p = &h.form.props;
-        (p.appearance.shown != p.appearance.applied).then_some((p.era, p.appearance.shown))
+        p.appearance.changed().then(|| (p.era, p.appearance.shown, p.appearance.edited_schemes()))
     }).flatten();
-    if let Some((era, chosen)) = palette && !bar::save_appearance(era, chosen) {
+    if let Some((era, chosen, ref schemes)) = palette && !bar::save_appearance(era, chosen, schemes.as_deref()) {
         crate::confirm_window::message("Display Properties", "The colors could not be saved. Check settings.txt and try again.");
         return false;
     }
@@ -608,8 +618,8 @@ fn apply() -> bool {
         }
         icons = h.form.props.apply_icons();
         colors = h.form.props.apply_colors();
-        if let Some((_, chosen)) = palette {
-            h.form.props.appearance.applied = chosen;
+        if palette.is_some() {
+            h.form.props.appearance.mark_applied();
             colors = Some(h.form.props.colors);
         }
     });
@@ -677,10 +687,9 @@ fn activate(part: Part) {
             if apply() { close(); }
         }
         Part::Apply => { apply(); }
-        Part::Swatch(i) => pick_color(i),
-        Part::ResetScheme => kit::update::<DisplayHost>(|h| {
-            h.form.props.appearance.shown = bevel_core::appearance::Palette::standard(h.form.props.era);
-        }),
+        Part::SaveScheme | Part::DeleteScheme => open_scheme(part == Part::DeleteScheme),
+        Part::Swatch(i) => kit::update::<DisplayHost>(|h| h.form.props.appearance.open_colors(i)),
+        Part::OtherColor(i) => pick_color(i),
         Part::Cancel | Part::TitleClose => close(),
         Part::TitleHelp => crate::window_list::launch("https://support.microsoft.com/windows"),
         Part::PatternButton => open_pattern(),
@@ -688,6 +697,44 @@ fn activate(part: Part) {
         Part::Browse => browse(),
         _ => {}
     }
+}
+
+pub(crate) struct SchemeHost(SchemeDialog);
+
+impl Hosted for SchemeHost {
+    type F = SchemeDialog;
+    fn form(&self) -> &SchemeDialog { &self.0 }
+    fn form_mut(&mut self) -> &mut SchemeDialog { &mut self.0 }
+    fn activate(part: scheme::Part) {
+        if part == scheme::Part::Ok {
+            let mut accepted = false;
+            kit::update::<DisplayHost>(|h| {
+                accepted = kit::with::<SchemeHost, _>(|s| s.0.commit(&mut h.form.props.appearance)).unwrap_or(false);
+                if accepted {
+                    h.form.props.focus = Part::Field(bevel_core::display::appearance::Field::Scheme);
+                }
+            });
+            if !accepted {
+                crate::confirm_window::message("Save Scheme", "Choose a new name without #, : or |.");
+                return;
+            }
+        }
+        kit::close::<SchemeHost>();
+    }
+}
+
+fn open_scheme(delete: bool) {
+    let Some(owner) = kit::hwnd::<DisplayHost>() else { return };
+    let Some(form) = kit::with::<DisplayHost, _>(|h| {
+        let name = if delete { Some(h.form.props.appearance.deletable()?) } else { None };
+        Some(SchemeDialog::new(name))
+    }).flatten() else { return };
+    kit::open_dialog(owner, SchemeHost(form), |w, h| {
+        let mut r = windows_sys::Win32::Foundation::RECT::default();
+        // SAFETY: this dialog's owner and a local rectangle.
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(owner, &mut r) };
+        (r.left + (r.right - r.left - w) / 2, r.top + (r.bottom - r.top - h) / 2)
+    });
 }
 
 /// Opens the Pattern window over Display Properties, on the page's pattern; Display Properties

@@ -6666,13 +6666,21 @@ fn palette_theme(era: Era, depth: Depth, style: theme::BarStyle, palettes: &[Opt
 
 /// Commit the sheet's colours before notifying other processes. If saving failed, leave
 /// the pending choice in the sheet so the person can retry or cancel.
-pub fn save_appearance(era: Era, palette: bevel_core::appearance::Palette) -> bool {
+pub fn save_appearance(era: Era, palette: bevel_core::appearance::Palette, schemes: Option<&str>) -> bool {
     let key = bevel_core::appearance::key(era);
     let custom = (palette != bevel_core::appearance::Palette::standard(era)).then_some(palette);
     let path = data_dir().join("settings.txt");
-    if let Err(e) = change_settings(&path, |text| match custom {
-        Some(p) => config::with_setting(text, key, &p.setting()),
-        None => config::without_setting(text, key),
+    if let Err(e) = change_settings(&path, |text| {
+        let text = match custom {
+            Some(p) => config::with_setting(text, key, &p.setting()),
+            None => config::without_setting(text, key),
+        };
+        let names = bevel_core::appearance::schemes_key(era);
+        match schemes {
+            None => text,
+            Some("") => config::without_setting(&text, names),
+            Some(list) => config::with_setting(&text, names, list),
+        }
     }) {
         log(&format!("display: could not save {key}: {e}"));
         return false;

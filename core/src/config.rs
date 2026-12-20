@@ -555,6 +555,10 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
             }
             continue;
         }
+        // Only Display Properties needs the named schemes. It reads their original case.
+        if Era::ALL.into_iter().any(|era| crate::appearance::schemes_key(era) == key) {
+            continue;
+        }
         if let Some(era) = Era::ALL.into_iter().find(|&era| crate::appearance::key(era) == key) {
             if let Some(colors) = crate::appearance::Palette::parse(&value) {
                 config.appearance[era as usize] = Some(colors);

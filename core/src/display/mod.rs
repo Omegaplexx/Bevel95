@@ -15,6 +15,7 @@
 //! enlarges like everything else.
 
 pub mod appearance;
+pub mod scheme;
 pub mod effects;
 pub mod form;
 pub mod items;

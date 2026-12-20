@@ -207,12 +207,17 @@ pub(crate) fn paint_title_button(fb: &mut Framebuffer, c: &Colors, b: &ButtonLoo
 /// Paints a window's frame and title bar over the whole framebuffer (the rest is left in the
 /// face color for the caller's contents).
 pub fn paint_frame(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, f: &Frame) {
+    paint_frame_inset(fb, theme, fonts, f, FRAME);
+}
+
+/// The Appearance sample also has sizable windows without icons.
+pub(crate) fn paint_frame_inset(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, f: &Frame, inset: i32) {
     let c = &theme.colors;
     let outer = Rect::new(0, 0, fb.width, fb.height);
     fb.fill(outer, c.face);
     fb.frame(outer, c.light, c.dark_shadow);
     fb.frame(outer.inset(1, 1, 1, 1), c.highlight, c.shadow);
-    let caption = Rect::new(FRAME, FRAME, fb.width - 2 * FRAME, CAPTION_H);
+    let caption = Rect::new(inset, inset, fb.width - 2 * inset, CAPTION_H);
     // The icon's part (2 + 16) keeps the start color; the title starts 2 after it.
     let left = caption.x + if f.icon.is_some() { 18 } else { 0 };
     // The gradient ends at a dialog's "?", or 2px before Minimize or a lone "X".
