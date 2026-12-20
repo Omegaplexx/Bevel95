@@ -162,10 +162,36 @@ pub fn listed(programs: Vec<Program>, everything: bool) -> Vec<Program> {
 /// The programs and, after them, every command of `quick::commands()` but those
 /// that only repeat one of Bevel95's own programs of the same name (Windows Explorer: the
 /// program's row starts the very same window).
-pub fn with_commands(mut programs: Vec<Program>) -> Vec<Program> {
+///
+/// While Windows Explorer is Windows' own File Explorer (`quick::explorer_is_windows`: the 7 and
+/// Vista looks, XP with its folders sent to Windows'), the Windows Explorer command and every
+/// "Windows Explorer" row that starts Windows' explorer.exe (the Programs menu's Accessories entry)
+/// are left out: Windows' own row for it ("File Explorer", from Windows' list of apps) is the one row
+/// (the person, 2026-12-20: three rows, all opening Windows' own).
+pub fn with_commands(programs: Vec<Program>) -> Vec<Program> {
+    with_commands_where(programs, quick::explorer_is_windows())
+}
+
+/// `with_commands`, Windows Explorer being Windows' own (`windows_explorer`) or Bevel95's.
+pub fn with_commands_where(mut programs: Vec<Program>, windows_explorer: bool) -> Vec<Program> {
+    if windows_explorer {
+        programs.retain(|p| !(p.command.is_none() && starts_windows_explorer(p)));
+    }
     let own: Vec<String> = programs.iter().filter(|p| p.own && p.command.is_none()).map(|p| p.name.to_lowercase()).collect();
-    programs.extend(quick::commands_under(quick::style()).iter().filter(|c| !own.contains(&c.name.to_lowercase())).map(Program::of_command));
+    programs.extend(
+        quick::commands_under(quick::style())
+            .iter()
+            .filter(|c| !own.contains(&c.name.to_lowercase()))
+            .filter(|c| !(windows_explorer && c.action == quick::Action::Bar(crate::bar_menu::BarCommand::Explorer)))
+            .map(Program::of_command),
+    );
     programs
+}
+
+/// A "Windows Explorer" row that starts Windows' own explorer.exe (not one of Bevel95's).
+fn starts_windows_explorer(p: &Program) -> bool {
+    let file = p.target.rsplit(['\\', '/']).next().unwrap_or("");
+    !p.own && p.name.eq_ignore_ascii_case("Windows Explorer") && file.eq_ignore_ascii_case("explorer.exe")
 }
 
 /// The name of the Programs menu itself, the first part of every folder shown.
@@ -1523,6 +1549,57 @@ mod tests {
         // Enter does the selected row's action: the Recycle Bin's.
         let w = typed(Era::Win98, "recycle bin");
         assert_eq!(w.selected().unwrap().command, Some(Action::Windows(quick::Place::RecycleBin)));
+    }
+
+    /// 2026-12-20 (the person under 7: "File Explorer", "Windows Explorer" and "Windows Explorer",
+    /// all opening Windows' own): one row per thing. While Explorer is Windows' own, Windows' "File
+    /// Explorer" stays and neither the command nor the Accessories row that starts Windows' explorer.exe
+    /// is listed (another program merely named so, or a "Windows Explorer" of Bevel95's, stays); where
+    /// Explorer is Bevel95's, its one row (the Accessories entry, the command left out as a repeat) and
+    /// Windows' "File Explorer" are two things and both stay.
+    #[test]
+    fn explorer_is_listed_once_per_thing() {
+        let row = |name: &str, folder: &str, target: &str, own: bool| Program {
+            name: name.into(),
+            folder: folder.into(),
+            target: target.into(),
+            own,
+            command: None,
+            words: &[],
+            kind: Target::Program,
+        };
+        let explorer_rows = |list: &[Program]| -> Vec<(String, String, bool)> {
+            list.iter().filter(|p| p.name.to_lowercase().contains("explorer")).map(|p| (p.name.clone(), p.folder.clone(), p.command.is_some())).collect()
+        };
+        // Under 7 and Vista: Windows' File Explorer and the Accessories row to Windows' explorer.exe.
+        let seven = vec![
+            row("File Explorer", "Programs", r"shell:AppsFolder\Microsoft.Windows.Explorer", false),
+            row("Windows Explorer", r"Programs\Accessories", r"D:\Home\Windows\explorer.exe", false),
+            row("Internet Explorer", "Programs", r"D:\Home\Bevel95\programs\explorer-web.exe", true),
+            row("Notepad", r"Programs\Accessories", r"D:\Home\Windows\System32\notepad.exe", false),
+        ];
+        let listed = with_commands_where(seven.clone(), true);
+        assert_eq!(
+            explorer_rows(&listed),
+            [("File Explorer".into(), "Programs".into(), false), ("Internet Explorer".into(), "Programs".into(), false)],
+            "one row for Windows' own Explorer, none of Bevel95's"
+        );
+        assert_eq!(listed.iter().filter(|p| p.name == "Notepad").count(), 1, "other programs untouched");
+        // Where Explorer is Bevel95's (the classic looks, XP's own folders): its Accessories row (Bevel95's
+        // folders.exe) once, the command left out as its repeat, and Windows' File Explorer.
+        let classic = vec![
+            row("File Explorer", "Programs", r"shell:AppsFolder\Microsoft.Windows.Explorer", false),
+            row("Windows Explorer", r"Programs\Accessories", r"D:\Home\Bevel95\programs\folders.exe", true),
+        ];
+        let listed = with_commands_where(classic, false);
+        assert_eq!(
+            explorer_rows(&listed),
+            [("File Explorer".into(), "Programs".into(), false), ("Windows Explorer".into(), r"Programs\Accessories".into(), false)]
+        );
+        // Explorer Bevel95's but the program not listed (Bevel95's own programs hidden): the command is the one row.
+        let listed = with_commands_where(vec![row("File Explorer", "Programs", r"shell:AppsFolder\X", false)], false);
+        assert_eq!(listed.iter().filter(|p| p.name == "Windows Explorer").count(), 1);
+        assert!(listed.iter().any(|p| p.name == "Windows Explorer" && p.command.is_some()));
     }
 
     #[test]

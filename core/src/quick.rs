@@ -307,6 +307,22 @@ pub fn style() -> BarStyle {
     }
 }
 
+/// `xp_folders = own` as the bar has it (the bar sets it before Quick Search opens; own until then).
+static XP_OWN_FOLDERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Sets whether XP's folders open Bevel95's own folder windows (`xp_folders`).
+pub fn set_xp_own_folders(own: bool) {
+    XP_OWN_FOLDERS.store(own, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether Windows Explorer is Windows' own File Explorer under the bar's style now (7, Vista, XP
+/// with `xp_folders = windows`: `folder::shortcut::own_folder_windows`): Quick Search then lists
+/// only Windows' own row for it (`find::with_commands`; the person, 2026-12-20: "File Explorer" and
+/// two "Windows Explorer" rows all opened Windows' own).
+pub fn explorer_is_windows() -> bool {
+    !crate::folder::shortcut::own_folder_windows(style(), XP_OWN_FOLDERS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 static XP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Whether the bar shows XP's style (the bar sets it before Quick Search opens): the folder

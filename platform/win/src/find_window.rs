@@ -314,6 +314,8 @@ pub fn open() {
     bevel_core::quick::set_xp(start_menu::own_programs_hidden());
     // Rows that do nothing under the bar's style are not listed (the product audit of 2026-12-02).
     bevel_core::quick::set_style(crate::bar::with_app(|app| app.bar_style).unwrap_or_default());
+    // (one Windows Explorer row: only Windows' own where the look sends Explorer there, `with_commands`)
+    bevel_core::quick::set_xp_own_folders(start_menu::xp_own_folders());
     if let Some(hwnd) = kit::hwnd::<FindHost>() {
         take_focus(hwnd);
         return;
