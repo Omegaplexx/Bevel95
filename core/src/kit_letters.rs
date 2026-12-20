@@ -623,13 +623,12 @@ pub(crate) fn carried(from: &Framebuffer, to: &Framebuffer, part: Rect, x: i32, 
     });
 }
 
-/// The stored Segoe UI sheet for a line at `scale` and the factor it is enlarged by (the bar's rule,
-/// `seven4::bar::letters_for`), bold or italic as the line.
+/// Regular and italic Segoe UI have a native sheet for every quarter through 400%.
+/// Bold still tops out at 24 px. Only magnify the part the stored sheet cannot supply.
 fn sheet(scale: Scale, bold: bool, italic: bool) -> (&'static Font, f64) {
-    let (regular, f) = crate::seven4::bar::letters_for(scale, crate::seven4::bar::Letters::Smooth);
-    let px = regular.em_pixels();
+    let px = 3 * scale.quarters();
     let font = if bold { crate::text::segoe_bold(px) } else { crate::text::segoe(px, italic) };
-    (font, f)
+    (font, f64::from(px) / f64::from(font.em_pixels()))
 }
 
 /// Where `op` is drawn at `scale`: the stored sheet, its factor (made smaller where the line would be

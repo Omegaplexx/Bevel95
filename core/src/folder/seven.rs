@@ -923,7 +923,7 @@ impl FolderWindow {
                     selected(fb, Rect::new(t.x, t.y, t.w + a.w, t.h), true);
                     fb.vline(a.x, a.y, a.h, 0xff95b3c9);
                 }
-                ft.draw(fb, t.x + 5, y, &text, 0xff000000);
+                crate::kit_letters::cell(fb, ft, Rect::new(t.x + 5, y, t.w - 7, 16), &text, 0xff000000);
                 triangle(fb, a.x + 6, y + 8, 0);
             }
         }
@@ -947,7 +947,7 @@ impl FolderWindow {
         if s.search.text.is_empty() && !s.search.focused {
             let prompt = format!("Search {}", label(&s.place));
             let italic = crate::seven::Dpi::P100.letters(true);
-            italic.draw(fb, l.input().x, y, &italic.elide(&prompt, l.input().w), 0xff737373);
+            crate::kit_letters::cell(fb, italic, Rect::new(l.input().x, y, l.input().w, 16), &prompt, 0xff737373);
         } else {
             let r = l.input();
             let room = Rect::new(r.x - 6, l.search.y + 2, r.w + 6, l.search.h - 4);

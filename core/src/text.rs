@@ -80,27 +80,43 @@ pub(crate) fn composited_share(sum: f64) -> f64 {
     at(k) * (1.0 - t) + at(k + 1) * t
 }
 
-/// Windows 7's own letters (brief 120): Segoe UI 9 pt with ClearType at 100, 125, 150, 175 and
-/// 200% (12, 15, 18, 21, 24 px), drawn by the owner's Windows 7 Reference PC itself and stored with
+/// Windows 7's own letters (brief 120): Segoe UI 9 pt with ClearType at 100..400% in 25% steps
+/// (12..48 px), drawn by the owner's Windows 7 Reference PC itself and stored with
 /// their coverage levels (`Font::new_smooth`; made by `core/tests/seven_letters.rs`), and the
 /// italic of the search box's hint (printable ASCII only).
-const STORED_CLEARTYPE: [(i32, bool, crate::art::Pic); 10] = [
+const STORED_CLEARTYPE: [(i32, bool, crate::art::Pic); 26] = [
     (12, false, crate::art::pic("letters/segoe-ui-12px-cleartype", crate::art::ANY)),
     (15, false, crate::art::pic("letters/segoe-ui-15px-cleartype", crate::art::ANY)),
     (18, false, crate::art::pic("letters/segoe-ui-18px-cleartype", crate::art::ANY)),
     (21, false, crate::art::pic("letters/segoe-ui-21px-cleartype", crate::art::ANY)),
     (24, false, crate::art::pic("letters/segoe-ui-24px-cleartype", crate::art::ANY)),
+    (27, false, crate::art::pic("letters/segoe-ui-27px-cleartype", crate::art::ANY)),
+    (30, false, crate::art::pic("letters/segoe-ui-30px-cleartype", crate::art::ANY)),
+    (33, false, crate::art::pic("letters/segoe-ui-33px-cleartype", crate::art::ANY)),
+    (36, false, crate::art::pic("letters/segoe-ui-36px-cleartype", crate::art::ANY)),
+    (39, false, crate::art::pic("letters/segoe-ui-39px-cleartype", crate::art::ANY)),
+    (42, false, crate::art::pic("letters/segoe-ui-42px-cleartype", crate::art::ANY)),
+    (45, false, crate::art::pic("letters/segoe-ui-45px-cleartype", crate::art::ANY)),
+    (48, false, crate::art::pic("letters/segoe-ui-48px-cleartype", crate::art::ANY)),
     (12, true, crate::art::pic("letters/segoe-ui-italic-12px-cleartype", crate::art::ANY)),
     (15, true, crate::art::pic("letters/segoe-ui-italic-15px-cleartype", crate::art::ANY)),
     (18, true, crate::art::pic("letters/segoe-ui-italic-18px-cleartype", crate::art::ANY)),
     (21, true, crate::art::pic("letters/segoe-ui-italic-21px-cleartype", crate::art::ANY)),
     (24, true, crate::art::pic("letters/segoe-ui-italic-24px-cleartype", crate::art::ANY)),
+    (27, true, crate::art::pic("letters/segoe-ui-italic-27px-cleartype", crate::art::ANY)),
+    (30, true, crate::art::pic("letters/segoe-ui-italic-30px-cleartype", crate::art::ANY)),
+    (33, true, crate::art::pic("letters/segoe-ui-italic-33px-cleartype", crate::art::ANY)),
+    (36, true, crate::art::pic("letters/segoe-ui-italic-36px-cleartype", crate::art::ANY)),
+    (39, true, crate::art::pic("letters/segoe-ui-italic-39px-cleartype", crate::art::ANY)),
+    (42, true, crate::art::pic("letters/segoe-ui-italic-42px-cleartype", crate::art::ANY)),
+    (45, true, crate::art::pic("letters/segoe-ui-italic-45px-cleartype", crate::art::ANY)),
+    (48, true, crate::art::pic("letters/segoe-ui-italic-48px-cleartype", crate::art::ANY)),
 ];
 
-/// Windows 7's Segoe UI with ClearType at `px` (12, 15, 18, 21 or 24; a size between or beyond
-/// takes the nearest lower one, PROVISIONAL), regular or the italic, read once and kept.
+/// Windows 7's Segoe UI with ClearType at `px` (12 to 48 in steps of three, rounded down
+/// to the nearest stored size), regular or italic, read once and kept.
 pub fn segoe(px: i32, italic: bool) -> &'static Font {
-    static READ: [std::sync::OnceLock<Font>; 10] = [const { std::sync::OnceLock::new() }; 10];
+    static READ: [std::sync::OnceLock<Font>; STORED_CLEARTYPE.len()] = [const { std::sync::OnceLock::new() }; STORED_CLEARTYPE.len()];
     let k = STORED_CLEARTYPE.iter().rposition(|&(p, it, _)| it == italic && p <= px.max(12)).expect("12 px is stored");
     READ[k].get_or_init(|| {
         let (_, italic, bytes) = STORED_CLEARTYPE[k];
@@ -1310,15 +1326,18 @@ mod stored_tests {
     /// the five taking the nearest lower one.
     #[test]
     fn windows_7_letters_read() {
-        for px in [12, 15, 18, 21, 24] {
-            let font = segoe(px, false);
-            assert!(font.is_smooth());
-            assert_eq!(font.glyphs().len(), 468, "{px}");
-            assert_eq!(segoe(px, true).glyphs().len(), 95, "{px} italic");
-            assert_eq!(Font::from_stored_smooth(&font.to_stored_smooth().unwrap(), "Segoe UI").unwrap(), *font);
+        for px in (12..=48).step_by(3) {
+            for italic in [false, true] {
+                let font = segoe(px, italic);
+                assert!(font.is_smooth());
+                assert_eq!(font.em_pixels(), px);
+                assert_eq!(font.glyphs().len(), if italic { 95 } else { 468 }, "{px}");
+                assert_eq!(Font::from_stored_smooth(&font.to_stored_smooth().unwrap(), &font.name).unwrap(), *font);
+            }
         }
         assert_eq!(segoe(17, false).height, segoe(15, false).height);
-        assert_eq!(segoe(40, false).height, segoe(24, false).height);
+        assert_eq!(segoe(40, false).em_pixels(), 39);
+        assert_eq!(segoe(60, false).em_pixels(), 48);
         assert!(Font::from_stored_smooth(&[b'C', 3], "x").is_err());
     }
 

@@ -241,17 +241,22 @@ fn address_and_search_keep_the_three_bevel_bands_and_the_gap() {
 }
 
 #[test]
-fn details_columns_use_the_native_font_when_the_cell_has_room() {
+fn explorer_uses_native_letters_in_the_bar_fields_tree_and_columns() {
     use bevel_core::kit_letters;
-    let f = folder(false);
-    let mut fb = Framebuffer::new(800, 320, 0);
+    let mut f = folder(false);
+    f.resize((800, 516), false);
+    let mut fb = Framebuffer::new(800, 516, 0);
     let (_, lines) = kit_letters::record(true, || f.paint(&mut fb, &WIN7_DIALOGS, &fonts()));
-    for name in ["Date modified", "Type", "1/13/2023 8:00 AM", "File folder", "Notes.txt"] {
+    for name in [
+        "Organize", "Include in library", "Share with", "New folder", "Search Projects", "Projects",
+        "Favorites", "Libraries", "Network", "Date modified", "Type", "1/13/2023 8:00 AM", "File folder", "Notes.txt",
+    ] {
         let line = lines.iter().find(|op| op.text == name).unwrap_or_else(|| panic!("missing {name}"));
-        for q in [6, 8] {
+        for q in 4..=16 {
             let (sheet, factor, _) = kit_letters::laid(line, Scale::from_quarters(q));
+            assert_eq!(sheet.name.contains("Italic"), name == "Search Projects");
             assert_eq!(sheet.em_pixels(), 3 * q);
-            assert_eq!(factor, 1.0, "{name}");
+            assert_eq!(factor, 1.0, "{name} at {q}/4");
         }
     }
 }
