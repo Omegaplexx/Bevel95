@@ -499,6 +499,118 @@ fn menu_actions_use_the_folder_commands_and_require_the_original_items() {
     }
 }
 
+/// The review of 5d7b955 (2026-12-20): while a list of the navigation row is open (the history
+/// arrow's), a press on the command bar only closes the list (the 2026-12-16 rule: no button acts
+/// while a list is open); the next press acts.
+#[test]
+fn a_press_on_the_command_bar_while_a_list_is_open_only_closes_it() {
+    let mut f = folder(false);
+    let mut h = History::new(Place::Folder(r"D:\Home".into()));
+    h.go(Place::Folder(DIRECTORY.into()));
+    for button in [B::NewFolder, B::Organize] {
+        f.seven_destination(Hit::History, &h);
+        assert!(f.seven_destination(Hit::Row(1), &h).is_some(), "the list is open");
+        f.seven_destination(Hit::History, &h);
+        let r = f.command_rect(button).unwrap();
+        let (x, y) = (r.x + r.w / 2, r.y + r.h / 2);
+        assert_eq!(f.hit(x, y), Some(button.part()), "{button:?} not under the open list");
+        assert_eq!(f.press(Some(button.part()), x, y), Press::Done, "{button:?}: only the list closes");
+        assert!(f.release(button.part()).is_empty() || button.action().is_none(), "{button:?}: nothing armed");
+        assert!(f.seven_destination(Hit::Row(1), &h).is_none(), "the list closed");
+        let again = f.press(Some(button.part()), x, y);
+        assert!(matches!(again, Press::Hold(_) | Press::Act(_)), "{button:?}: the next press acts ({again:?})");
+    }
+}
+
+/// The review of 5d7b955: with the menu bar's title in focus (Alt released), only a letter's or a
+/// digit's key is an access key; F5 (0x74, "t"), F7 (0x76, "v") and the number pad's 5, 6 and 8
+/// (0x65 "e", 0x66 "f", 0x68 "h") open nothing.
+#[test]
+fn only_letters_and_digits_are_access_keys_of_the_menu_bar() {
+    let mut f = folder(false);
+    f.menu_key();
+    assert!(f.seven_bar_visible());
+    for vk in [0x74u16, 0x76, 0x65, 0x66, 0x68] {
+        assert_eq!(f.key(Key::Other(vk), Mods::default()), Some(Vec::new()), "{vk:#x} opened a menu");
+        assert!(f.seven_bar_visible());
+    }
+    assert_eq!(f.key(Key::Other(0x56), Mods::default()), Some(vec![Effect::Activate(B::Title(2).part())]), "V: View");
+}
+
+/// The review of 5d7b955: File's Properties with nothing selected is greyed, as on the Windows 7
+/// Reference PC (`private\refs\vm\win7\explorer\command-empty-menu.png`; Organize's Properties is
+/// the folder's then); with a selection, the items'.
+#[test]
+fn files_properties_is_greyed_with_nothing_selected() {
+    let mut f = folder(false);
+    let run = |c| Some(commands::Action::Run(c));
+    let file = menu_rows(&f, B::Title(0));
+    assert!(!file.iter().any(|r| r.action(None) == run(Command::FolderProperties) || r.action(None) == run(Command::Shared(D::ItemProperties))));
+    f.view.select_only(Some(3));
+    let file = menu_rows(&f, B::Title(0));
+    assert!(file.iter().any(|r| r.action(None) == run(Command::Shared(D::ItemProperties))));
+}
+
+/// The command bar's buttons hot and pressed, the window narrow (the overflow chevron), and the
+/// Organize, File and view menus, at sizes 1, 1.25, 1.5, 2 and 3: painted without a panic, every
+/// menu inside its picture. With `SEVEN_REVIEW_OUT` set each picture is written there to be looked at
+/// (the review of 5d7b955).
+#[test]
+fn the_command_bar_and_its_menus_paint_at_every_size() {
+    use bevel_core::seven::{Dpi, popup};
+    let out = std::env::var_os("SEVEN_REVIEW_OUT").map(PathBuf::from);
+    let sizes: &[i32] = if out.is_some() { &[4, 5, 6, 8, 12] } else { &[5, 8] };
+    for basic in [false, true] {
+        let dress = if basic { "basic" } else { "aero" };
+        for &q in sizes {
+            let s = Scale::from_quarters(q);
+            for (tag, width, hot, pressed) in [
+                ("bar", 800, Some(B::Organize), None),
+                ("pressed", 800, None, Some(B::NewFolder)),
+                ("view-hot", 800, Some(B::Arrow), None),
+                ("narrow", 300, Some(B::More), None),
+            ] {
+                let mut f = folder(basic);
+                f.resize((width, 320), false);
+                f.layout(&fonts());
+                if let Some(r) = hot.and_then(|b| f.command_rect(b)) {
+                    f.hover(r.x + r.w / 2, r.y + r.h / 2);
+                }
+                f.set_pressed(pressed.map(B::part));
+                let big = paint(&f, q);
+                assert!(big.width >= s.len(width) - 1, "{dress} {tag} {q}");
+                if let Some(dir) = &out {
+                    write_png(&dir.join(format!("cmd-{dress}-{q}-{tag}.png")), &big);
+                }
+            }
+            if basic {
+                continue;
+            }
+            let f = folder(false);
+            for (name, b) in [("organize", B::Organize), ("file", B::Title(0)), ("edit", B::Title(1)), ("viewmenu", B::Title(2))] {
+                let rows = menu_rows(&f, b);
+                let menu = commands::popup(&rows, q > 4);
+                let l = popup::layout(&menu, Dpi::P100);
+                let pic = if q > 4 {
+                    bevel_core::seven4::popup::upscale_popup(&menu, &l, Dpi::P100, s, Default::default())
+                } else {
+                    let mut fb = Framebuffer::new(l.width, l.height, 0);
+                    popup::paint(&mut fb, &menu, &l, Dpi::P100);
+                    fb
+                };
+                assert_eq!((pic.width, pic.height), (s.len(l.width), s.len(l.height)), "{name} {q}");
+                if let Some(dir) = &out {
+                    write_png(&dir.join(format!("menu-{name}-{q}.png")), &pic);
+                }
+            }
+            let pic = picker::picture(&picker::menu(), &picker::layout(), s);
+            if let Some(dir) = &out {
+                write_png(&dir.join(format!("menu-picker-{q}.png")), &pic);
+            }
+        }
+    }
+}
+
 #[test]
 fn the_view_picker_only_offers_layouts_that_have_a_seven_renderer() {
     let m = picker::menu();

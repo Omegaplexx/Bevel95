@@ -455,7 +455,11 @@ impl FolderWindow {
         if let Some(p @ Part::Seven(Hit::Row(_))) = p {
             return Some(Press::Act(p));
         }
-        s.menu = None;
+        // A press on the command bar while a list of the navigation row is open only closes the
+        // list (the 2026-12-16 rule: no button acts while a list is open; the review of 5d7b955).
+        if s.menu.take().is_some() && matches!(p, Some(Part::Seven(Hit::Button(_)))) {
+            return Some(Press::Done);
+        }
         if p != Some(Part::Address) && p != Some(Part::Go) && self.field.focused {
             self.field.show(&self.field.place_text.clone());
             self.field.blur();

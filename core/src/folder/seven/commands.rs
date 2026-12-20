@@ -254,7 +254,9 @@ impl FolderWindow {
             Key::Down | Key::Up | Key::Enter | Key::Space => {
                 return Some(vec![Effect::Activate(Button::Title(i).part())]);
             }
-            Key::Other(k) if k <= 127 => return Some(self.seven_letter(k as u8 as char)),
+            // Only a letter's or a digit's key is an access key: F5 (0x74, "t") or the number pad's
+            // 6 (0x66, "f") never open a menu (the review of 5d7b955).
+            Key::Other(k) if matches!(k, 0x30..=0x39 | 0x41..=0x5a) => return Some(self.seven_letter(k as u8 as char)),
             _ => {}
         }
         Some(Vec::new())
