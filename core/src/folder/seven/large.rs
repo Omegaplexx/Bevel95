@@ -62,7 +62,7 @@ pub(super) fn highlight(fb: &mut Framebuffer, r: Rect, active: bool, chosen: boo
 }
 
 impl FolderWindow {
-    pub(super) fn seven_large_files(&self, fb: &mut Framebuffer, list: Rect, s: &Seven) {
+    pub(super) fn seven_large_files(&self, fb: &mut Framebuffer, list: Rect, s: &Seven, ready: &pictures::Ready) {
         if list.w <= 0 || list.h <= 0 {
             return;
         }
@@ -79,21 +79,14 @@ impl FolderWindow {
             if chosen || s.hot_item == Some(i) {
                 highlight(&mut tmp, r, self.active, chosen);
             }
-            let k = if let Some(index) = computer::drive_art(item) {
-                index
-            } else if item.folder {
-                0
-            } else {
-                match item.name.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
-                    "txt" | "log" => 1,
-                    "jpg" | "jpeg" | "png" | "bmp" => 3,
-                    _ => 2,
-                }
-            };
             let mut icon = self.view.icon_rect(i);
             icon.x -= list.x;
             icon.y -= list.y;
-            crate::kit_letters::stock_picture(&mut tmp, icon, k, stock);
+            if let Some(pic) = ready.get(&i) {
+                pictures::draw(&mut tmp, icon, pic);
+            } else {
+                crate::kit_letters::stock_picture(&mut tmp, icon, pictures::large(item).unwrap_or(2), stock);
+            }
             if edit != Some(i) {
                 let text = font.elide(&item.name, r.w - 4);
                 let width = font.measure(&text);

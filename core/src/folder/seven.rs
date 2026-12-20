@@ -11,6 +11,7 @@ pub mod context;
 mod headers;
 mod large;
 pub mod navigation;
+pub mod pictures;
 
 pub const TOP: i32 = 65;
 const VK_F3: u16 = 0x72;
@@ -85,6 +86,7 @@ pub(super) struct Seven {
     pub(super) unfiltered: Option<Vec<Item>>,
     created: Option<String>,
     hot_item: Option<usize>,
+    reader: Option<pictures::Reader>,
     typed: Vec<Place>,
     menu: Option<Drop>,
     bar: commands::Bar,
@@ -183,6 +185,7 @@ impl FolderWindow {
                 unfiltered: None,
                 created: None,
                 hot_item: None,
+                reader: None,
                 typed: Vec::new(),
                 menu: None,
                 bar: commands::Bar::default(),
@@ -1042,8 +1045,9 @@ impl FolderWindow {
         let list = self.shown();
         let font = font();
         fb.fill(self.seven_inside(), 0xfffbfbfb);
+        let pictures = self.file_pictures(s, self.rows_area());
         match self.view.mode() {
-            ViewMode::Large => self.seven_large_files(fb, list, s),
+            ViewMode::Large => self.seven_large_files(fb, list, s, &pictures),
             ViewMode::Tiles => self.seven_drives(fb, list, s),
             _ => self.seven_headers(fb, list, s),
         }
@@ -1053,11 +1057,11 @@ impl FolderWindow {
             let text = font.elide(text, (list.w - 12).max(1));
             font.draw(fb, region.x + (region.w - font.measure(&text)) / 2, region.y + 14, &text, 0xff666666);
         }
-        if self.view.mode() == ViewMode::Details { self.seven_details(fb, list, region); }
+        if self.view.mode() == ViewMode::Details { self.seven_details(fb, list, region, &pictures); }
         self.seven_list_edges(fb, theme, region);
     }
 
-    fn seven_details(&self, fb: &mut Framebuffer, list: Rect, region: Rect) {
+    fn seven_details(&self, fb: &mut Framebuffer, list: Rect, region: Rect, ready: &pictures::Ready) {
         let font = font();
         for i in self.view.visible_items(region) {
             let cell = self.view.cell(i);
@@ -1071,27 +1075,18 @@ impl FolderWindow {
             }
             let x = cell.x + 3;
             if x >= list.x && x + 16 <= list.right() {
-                if let Picture::Shell(ref pic) = item.picture
+                if let Some(icon) = ready.get(&i) {
+                    pictures::draw(fb,Rect::new(x,y,16,16),icon);
+                } else if let Some(k) = pictures::small(item) {
+                    icon(fb,k,x,y);
+                } else if let Picture::Shell(ref pic) = item.picture
                     && let Some(shell) = &pic.small
                 {
                     fb.draw_icon(shell, x, y);
                 } else if let Picture::Own(Some(ref pic)) = item.picture {
                     fb.draw_icon(&pic.square(16), x, y);
                 } else {
-                    let k = if history::is_root(&item.id) {
-                        4
-                    } else if item.folder {
-                        1
-                    } else {
-                        match item.name.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
-                            "txt" | "log" => 5,
-                            "mp3" | "wav" => 6,
-                            "mp4" | "avi" => 7,
-                            "jpg" | "png" | "bmp" => 8,
-                            _ => 0,
-                        }
-                    };
-                    icon(fb, k, x, y);
+                    icon(fb, 0, x, y);
                 }
             }
             let mut x = cell.x;

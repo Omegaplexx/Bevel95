@@ -842,6 +842,43 @@ fn write_seven_view_scenes() {view_scenes(true);}
 fn seven_view_goldens() {view_scenes(false);}
 
 #[test]
+fn seven_requests_only_visible_personal_files_at_the_screen_size() {
+    use bevel_core::desktop_icons::ViewMode;
+    use bevel_core::folder::seven::pictures::Ready;
+    fn ask(owner:usize,side:i32,items:&[(usize,&Item)])->Ready {
+        assert_eq!(owner,7);
+        assert_eq!(items.len(),1);
+        assert_eq!(items[0].1.id,r"D:\Home\Tool.exe");
+        let icon=Icon{width:side,height:side,pixels:vec![0xffcc1188;(side*side) as usize]};
+        [(items[0].0,std::sync::Arc::new(icon))].into()
+    }
+    let mut f=folder(true);
+    let mut items=sample();
+    items[2].name="Tool.exe".into();
+    items[3].name="Notes".into();
+    items[4].name="Schedule".into();
+    items[2].id=r"D:\Home\Tool.exe".into();
+    f.set_items(items);
+    for q in [6,8,16] {
+        let scale=Scale::from_quarters(q);
+        f.seven_picture_reader(7,scale,ask);
+        for mode in [ViewMode::Details,ViewMode::Large] {
+            f.set_view_mode(mode);
+            let i=f.view.index_of(r"D:\Home\Tool.exe").unwrap();
+            let r=if mode==ViewMode::Large {f.view.icon_rect(i)} else {
+                let c=f.view.cell(i);
+                Rect::new(c.x+3,c.y+1,16,16)
+            };
+            let pic=paint(&f,q);
+            let box_at=scale.rect(r);
+            for x in [box_at.x,box_at.right()-1] {
+                assert_eq!(pic.get(x,box_at.y+1),0xffcc1188,"{mode:?} at {q}/4");
+            }
+        }
+    }
+}
+
+#[test]
 fn the_view_picker_only_offers_layouts_that_have_a_seven_renderer() {
     let m = picker::menu();
     let l = picker::layout();

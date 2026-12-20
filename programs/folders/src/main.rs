@@ -18,6 +18,7 @@ mod props;
 mod seven_commands;
 mod seven_context;
 mod seven_window;
+mod seven_pictures;
 mod tab_tip;
 mod xp_links;
 
@@ -1282,9 +1283,13 @@ fn items_ready(id: usize) {
     let Some(hwnd) = window_of(id) else { return };
     let cut = CUT.with(|c| c.borrow().0.clone());
     kit::scope::<FolderHost, _>(hwnd, || {
+        let scale = kit::look_of::<FolderHost>().map(|look| look.scale);
         kit::update::<FolderHost>(|h| {
             if h.id != id {
                 return;
+            }
+            if let Some(scale) = scale {
+                h.form.seven_picture_reader(hwnd as usize, scale, seven_pictures::request);
             }
             h.form.hidden = snapshot.hidden;
             h.form.total_size = snapshot.total_size;
@@ -4310,12 +4315,14 @@ impl Hosted for FolderHost {
     }
     fn timer(&mut self, id: usize) -> bool {
         match id {
+            seven_pictures::READY => self.form.is_seven() && seven_pictures::take(),
             seven_window::READY => seven_window::take(self),
             seven_window::ARROWS => self.form.seven_fade_arrows(),
             _ => false,
         }
     }
     fn closing(&mut self, hwnd: HWND) {
+        seven_pictures::forget(hwnd);
         seven_window::forget(hwnd);
         bevel_winkit::dragdrop::revoke(hwnd);
         tab_tip::owner_closing(hwnd);
@@ -4402,7 +4409,9 @@ impl Hosted for FolderHost {
                     let seven = look.theme.bar_style == bevel_core::theme::BarStyle::Seven;
                     let dress_changed = h.form.is_xp() != xp || h.form.is_seven() != seven;
                     seven_window::forget(hwnd);
+                    seven_pictures::forget(hwnd);
                     seven_window::dress(&mut h.form, h.shows.place());
+                    h.form.seven_picture_reader(hwnd as usize, look.scale, seven_pictures::request);
                     h.form.set_xp(xp);
                     if h.form.era == era && dress_changed {
                         // The same era (2000's look and XP's style): the caption, the task
