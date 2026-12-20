@@ -1836,7 +1836,7 @@ impl FolderWindow {
         if self.is_seven() {
             self.set_view_mode(ViewMode::Details);
             self.view.set_details(self.columns());
-            self.view.set_columns(&[272, 120, 120, 80]);
+            self.view.set_columns(&[272, seven::date_column(), 120, 80]);
             self.fit();
             return;
         }

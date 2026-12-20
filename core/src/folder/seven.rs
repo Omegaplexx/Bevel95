@@ -13,6 +13,25 @@ const VK_F3: u16 = 0x72;
 // Restored frame after dragging the bottom right as far as it goes at 96 dpi.
 pub const MIN: (i32, i32) = (161, 243);
 
+/// The Details list's Date modified column (1x), measured at the final sizes (2026-12-20: the
+/// person's dates crisp in some rows and soft in others, each made smaller or not to fit the 1x
+/// column; now no line is made smaller, so the column is as wide as the widest date needs at any size
+/// from 1 to 4, Windows 7's own sheets being a few per cent wider than the 1x letters times the size):
+/// the widest date line (every digit as wide: Segoe UI's figures are tabular) at each quarter's sheet,
+/// back in 1x pixels, rounded up, with the cell's margins (8 before, 4 after); never narrower than
+/// the 120 the builder measured.
+pub fn date_column() -> i32 {
+    let widest = (4..=16)
+        .map(|q| {
+            let sheet = crate::text::segoe(3 * q, false);
+            let w = ["12/31/2025 12:59 AM", "12/31/2025 12:59 PM"].iter().map(|t| sheet.measure(t)).max().unwrap_or(0);
+            (4 * w + q - 1) / q
+        })
+        .max()
+        .unwrap_or(0);
+    (widest + 12).max(120)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Pane(navigation::Zone),

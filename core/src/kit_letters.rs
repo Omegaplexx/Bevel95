@@ -11,8 +11,11 @@
 //! size from the stored sheets (9 pt = 12 px at 100%, 3 px per quarter through 400%),
 //! its ink's left and capitals' top on the 1x
 //! ones times the size, bold and italic as drawn, on glass as Windows 7 draws letters there. A line
-//! whose Segoe UI would be wider than its 1x line times the size is made smaller to that width (the
-//! fitting form: the window's layout was made for its 1x letters), never cut. With original letters
+//! drawn at 1x in Segoe UI (the Explorer's) or in a column is never made smaller (since 2026-12-20:
+//! a Details list's dates showed crisp and soft row by row, each resampled or not to its 1x width
+//! times the size); a column's line that does not fit its column is cut with "..." (`laid_text`).
+//! A line laid out in Tahoma whose Segoe UI would be wider than its 1x line times the size is still
+//! made smaller to that width (the fitting form: those windows' layout was made for Tahoma). With original letters
 //! nothing is noted and the 1x letters are enlarged as before. At size 1 nothing of this runs.
 
 use std::cell::RefCell;
@@ -62,6 +65,12 @@ pub struct LetterOp {
     /// Noted while Vista's controls were drawn (`aero_controls::vista`): laid with Vista's letters as
     /// before Windows 7's sheets above 24 px (`text::vista_letters`).
     vista: bool,
+    /// A column's line (`cell`: a Details list's cell, a header): `width` is the column's room, and
+    /// a line that does not fit it at the final size is cut there with "..." (`laid_text`).
+    column: bool,
+    /// Drawn at 1x in Windows 7's own Segoe UI (the Explorer's lines): its sheets at the final size
+    /// are only a few per cent wider, and the line is never made smaller (`laid_text`).
+    segoe: bool,
 }
 
 /// What an edit field's line shows besides its letters, as its 1x painting knew it.
@@ -328,6 +337,8 @@ pub fn note_picture(fb: &Framebuffer, x: i32, y: i32, w: i32, h: i32, big: &crat
         field: None,
         picture: Some((big.clone(), h)),
         vista: crate::aero_controls::vista(),
+        column: false,
+        segoe: false,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -366,13 +377,15 @@ pub(crate) fn note(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, co
     note_line(fb, font, x, y, text, color, clip_left, composited, None)
 }
 
-/// A label in a fixed column has the whole cell available. A larger hinted
-/// font may be slightly wider than its 1x advances without needing to shrink.
+/// A label in a fixed column has the whole cell available. Noted whole: drawn again at the final
+/// size from the sheet of that size and cut there with "..." where it does not fit the cell
+/// (`laid_text`; 2026-12-20, the person's Details list: some dates crisp, some soft, as each was
+/// made smaller or not to fit its 1x width); drawn at 1x cut to the cell otherwise.
 pub(crate) fn cell(fb: &mut Framebuffer, font: &Font, room: Rect, text: &str, color: u32) {
-    let text = font.elide(text, room.w);
-    if !notes(font) || !note_line(fb, font, room.x, room.y, &text, color, 0, false, Some(room.w)) {
-        font.draw(fb, room.x, room.y, &text, color);
+    if notes(font) && note_line(fb, font, room.x, room.y, text, color, 0, false, Some(room.w)) {
+        return;
     }
+    font.draw(fb, room.x, room.y, &font.elide(text, room.w), color);
 }
 
 #[allow(clippy::too_many_arguments)] // Font's line arguments and its optional column width.
@@ -403,6 +416,8 @@ fn note_line(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, color: u
         field: None,
         picture: None,
         vista: crate::aero_controls::vista(),
+        column: room.is_some(),
+        segoe: name.starts_with("Segoe UI"),
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -445,6 +460,8 @@ pub(crate) fn note_field(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &s
         field: Some(field),
         picture: None,
         vista: crate::aero_controls::vista(),
+        column: false,
+        segoe: false,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -547,6 +564,8 @@ fn note_focus_as(fb: &Framebuffer, r: Rect, xor: u32, dots: Option<(u32, bool)>)
         field: None,
         picture: None,
         vista: crate::aero_controls::vista(),
+        column: false,
+        segoe: false,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -640,21 +659,43 @@ fn op_sheet(op: &LetterOp, scale: Scale) -> (&'static Font, f64) {
     crate::text::vista_letters(op.vista, || sheet(scale, op.bold, op.italic))
 }
 
-/// Where `op` is drawn at `scale`: the stored sheet, its factor (made smaller where the line would be
-/// wider than its 1x line times the size), the pen's start and the cell's top on the screen.
+/// Where `op` is drawn at `scale`: the stored sheet and its factor, the pen's start and the cell's
+/// top on the screen (`laid_text`).
 pub fn laid(op: &LetterOp, scale: Scale) -> (&'static Font, f64, (i32, i32)) {
+    let (font, f, at, _) = laid_text(op, scale);
+    (font, f, at)
+}
+
+/// `laid`, and what of the line is drawn. A line drawn at 1x in Windows 7's own Segoe UI (the
+/// Explorer's) and a column's line (`cell`) are the sheet of the final size at its own size, never
+/// made smaller (2026-12-20, the person's Details list: dates crisp in some rows and soft in others,
+/// each made smaller or not as its digits were wider or not than its 1x width times the size; the
+/// bar's labels had the same fault on 2026-12-16), laid at whole screen pixels; a column's line that
+/// does not fit its column at that size is cut there with "..." measured at that size. A line laid
+/// out at 1x in Tahoma (the 7 dialogs' kit windows: Segoe UI at the final size is about a tenth wider)
+/// keeps the fitting form: made smaller to its 1x width times the size, else it would run into its
+/// button's or tab's edge (left: those windows' layout at Segoe UI's widths).
+pub fn laid_text(op: &LetterOp, scale: Scale) -> (&'static Font, f64, (i32, i32), std::borrow::Cow<'_, str>) {
     let s = f64::from(scale.quarters()) / 4.0;
     let (font, mut f) = op_sheet(op, scale);
-    let wide = f64::from(font.measure(&op.text)) * f;
-    let room = f64::from(op.width) * s;
-    if wide > room && wide > 0.0 {
-        f *= room / wide;
+    if !(op.column || op.segoe) {
+        let (wide, room) = (f64::from(font.measure(&op.text)) * f, f64::from(op.width) * s);
+        if wide > room && wide > 0.0 {
+            f *= room / wide;
+        }
     }
     let ink = f64::from(crate::seven::ink(font, &op.text).0);
     let top = f64::from(crate::seven::menu::capitals(font).0);
     let x = (s * f64::from(op.at.0 + op.ink_left) - ink * f).round() as i32;
     let y = (s * f64::from(op.at.1 + op.caps_top) - top * f).round() as i32;
-    (font, f, (x, y))
+    let right = (s * f64::from(op.at.0 + op.width)).floor() as i32;
+    let text = if op.column && f64::from(x) + f64::from(font.measure(&op.text)) * f > f64::from(right) {
+        let whole = op.text.strip_suffix("...").unwrap_or(&op.text);
+        std::borrow::Cow::Owned(font.elide(whole, ((f64::from(right - x)) / f).floor().max(0.0) as i32))
+    } else {
+        std::borrow::Cow::Borrowed(op.text.as_str())
+    };
+    (font, f, (x, y), text)
 }
 
 /// Draws every noted line over `big` (the window's picture at `scale`), each within its clip.
@@ -673,8 +714,8 @@ pub fn lay(big: &mut Framebuffer, ops: &[LetterOp], scale: Scale) {
             lay_picture(big, pic, Rect::new(op.at.0, op.at.1, op.width, *h), scale, clip);
             continue;
         }
-        let (font, f, at) = laid(op, scale);
-        crate::seven4::bar::draw_letters_as(big, font, f, false, &op.text, at, op.color, clip, op.composited);
+        let (font, f, at, text) = laid_text(op, scale);
+        crate::seven4::bar::draw_letters_as(big, font, f, false, &text, at, op.color, clip, op.composited);
     }
 }
 
@@ -826,25 +867,74 @@ mod tests {
         }
     }
 
-    /// At every quarter the stored sheet is drawn at its own size where the line fits (never
-    /// enlarged); bold lines take Segoe UI Bold; a line never ends past its 1x line times the size.
+    /// At every quarter a line drawn at 1x in Segoe UI is the stored sheet of the final size at its own
+    /// size (never enlarged, never made smaller: 2026-12-20, the person's Details list, dates crisp in
+    /// one row and soft in the next), never cut. A line laid out in Tahoma keeps the fitting form:
+    /// never past its 1x line times the size.
     #[test]
-    fn a_line_is_segoe_at_the_final_size_within_its_room() {
-        let font = crate::text::tahoma_cleartype(false);
-        for text in ["OK", "Cancel", "What do you want the computer to do?", "Closes all open programs, shuts down Windows"] {
-            let ((), noted) = record(true, || {
-                let mut fb = Framebuffer::new(400, 20, 0);
-                font.draw(&mut fb, 10, 3, text, 0xFF00_0000);
-            });
-            let op = &noted[0];
-            for q in 5..=16 {
+    fn a_segoe_line_is_never_resampled_and_a_tahoma_line_fits_its_room() {
+        for (font, segoe) in [(crate::text::segoe(12, false), true), (crate::text::tahoma_cleartype(false), false)] {
+            for text in ["OK", "Cancel", "What do you want the computer to do?", "Closes all open programs, shuts down Windows"] {
+                let ((), noted) = record(true, || {
+                    let mut fb = Framebuffer::new(400, 20, 0);
+                    font.draw(&mut fb, 10, 3, text, 0xFF00_0000);
+                });
+                let op = &noted[0];
+                for q in 5..=16 {
+                    let scale = Scale::from_quarters(q);
+                    let (sheet, f, (x, _), shown) = laid_text(op, scale);
+                    assert_eq!(sheet.em_pixels(), 3 * q, "the sheet of the final size");
+                    assert_eq!(shown, text, "a line that is not a column's is never cut");
+                    if segoe {
+                        assert_eq!(f, 1.0, "{text} at {q}");
+                    } else {
+                        assert!(f <= 1.0 + 1e-9, "{text} at {q}: {f}");
+                        let end = f64::from(x) + f64::from(sheet.measure(text)) * f;
+                        let room = f64::from(q) / 4.0 * f64::from(op.at.0 + op.width);
+                        assert!(end <= room + 2.0, "{text} at {q}: ends at {end}, room {room}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A Details list's cells (`cell`) with many dates, sizes and names at 1.25, 1.5, 2 and 3: each
+    /// line is the sheet of the final size, its glyphs the sheet's own byte for byte (drawn by the sheet
+    /// itself at the same pen they are the same pixels), laid at whole pixels, within its column; a
+    /// line too long for its column is cut with "..." at that size.
+    #[test]
+    fn every_cell_of_a_details_list_is_the_sheets_own_and_fits_its_column() {
+        let font = crate::text::segoe(12, false);
+        let mut texts: Vec<String> = Vec::new();
+        for (m, d, y, h, min, pm) in [(10, 8, 2024, 9, 52, false), (11, 15, 2024, 8, 36, true), (11, 26, 2026, 8, 47, false), (10, 4, 2026, 6, 9, true), (12, 31, 2025, 11, 59, true), (1, 1, 2023, 12, 0, false), (7, 17, 2025, 10, 40, false)] {
+            texts.push(format!("{m}/{d}/{y} {h}:{min:02} {}", if pm { "PM" } else { "AM" }));
+        }
+        texts.extend(["1 KB", "12 KB", "245 KB", "1,024 KB", "3,418 KB", "Text Document", "File folder", "JPEG image"].map(String::from));
+        texts.push("A rather long file name that will never fit its column.txt".into());
+        for text in &texts {
+            for (room_w, q) in [(108, 5), (108, 6), (108, 8), (108, 12), (40, 8)] {
+                let room = Rect::new(20, 4, room_w, 16);
+                let ((), noted) = record(true, || {
+                    let mut fb = Framebuffer::new(300, 24, 0xFFFB_FBFB);
+                    cell(&mut fb, font, room, text, 0xff666666);
+                });
+                assert_eq!(noted.len(), 1);
+                let op = &noted[0];
                 let scale = Scale::from_quarters(q);
-                let (sheet, f, (x, _)) = laid(op, scale);
-                assert!(f <= 1.0 + 1e-9, "{text} at {q}: {f}");
-                assert_eq!(sheet.em_pixels(), 3 * q, "the sheet of the final size");
-                let end = f64::from(x) + f64::from(sheet.measure(text)) * f;
-                let room = f64::from(scale.quarters()) / 4.0 * f64::from(op.at.0 + op.width);
-                assert!(end <= room + 2.0, "{text} at {q}: ends at {end}, room {room}");
+                let (sheet, f, (x, y), shown) = laid_text(op, scale);
+                assert_eq!((sheet.em_pixels(), f), (3 * q, 1.0), "{text} at {q}/4");
+                let end = x + sheet.measure(&shown);
+                let right = (f64::from(q) / 4.0 * f64::from(room.right())).floor() as i32;
+                assert!(end <= right, "{text} at {q}/4 in {room_w}: ends at {end}, the column at {right}");
+                if shown != text.as_str() {
+                    assert!(shown.ends_with("..."), "{text} at {q}/4: cut with \"...\"");
+                }
+                let mut laid_big = Framebuffer::new(scale.len(300), scale.len(24), 0xFFFB_FBFB);
+                lay(&mut laid_big, std::slice::from_ref(op), scale);
+                let mut own = Framebuffer::new(scale.len(300), scale.len(24), 0xFFFB_FBFB);
+                let whole = Rect::new(0, 0, own.width, own.height);
+                crate::seven4::bar::draw_letters_as(&mut own, sheet, 1.0, false, &shown, (x, y), 0xff666666, whole, false);
+                assert!(laid_big == own, "{text} at {q}/4: the line's pixels are the sheet's own");
             }
         }
     }

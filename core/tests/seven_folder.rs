@@ -261,6 +261,49 @@ fn explorer_uses_native_letters_in_the_bar_fields_tree_and_columns() {
     }
 }
 
+/// 2026-12-20 (the person: in the Details list some dates crisp, some soft): every line of letters the
+/// Explorer draws (the pane's entries, the command bar, the breadcrumb's parts, the headers, the
+/// search prompt, every cell of a list with many dates and sizes) is the sheet of the final size at
+/// its own size at 1.25, 1.5, 2 and 3: none made smaller or larger; a cut line ends in "...".
+#[test]
+fn no_line_of_the_explorer_is_resampled_at_any_size() {
+    use bevel_core::kit_letters;
+    let mut f = folder(false);
+    f.resize((800, 516), false);
+    let items: Vec<Item> = (0..30)
+        .map(|i| Item {
+            id: format!(r"{DIRECTORY}\Report {i:02}.txt"),
+            name: format!("Report {i:02}{}.txt", if i % 7 == 3 { " with a name much too long for its column" } else { "" }),
+            picture: Picture::Own(None),
+            folder: i % 5 == 0,
+            shortcut: false,
+            type_name: if i % 5 == 0 { "File folder".into() } else { "Text Document".into() },
+            size: [0, 17, 999, 1_500, 123_456, 3_456_789, 1_073_741_824][i % 7],
+            modified: 133_180_704_000_000_000 + i as u64 * 9_876_543_210_123,
+        })
+        .collect();
+    f.set_items(items);
+    f.layout(&fonts());
+    let mut fb = Framebuffer::new(800, 516, 0);
+    let (_, lines) = kit_letters::record(true, || f.paint(&mut fb, &WIN7_DIALOGS, &fonts()));
+    let words: Vec<_> = lines.iter().filter(|op| !op.text.is_empty() && op.field.is_none() && op.picture.is_none() && op.focus.is_none()).collect();
+    assert!(words.len() > 60, "{}", words.len());
+    let mut cut = 0;
+    for q in [5, 6, 8, 12] {
+        for op in &words {
+            let (sheet, factor, _, shown) = kit_letters::laid_text(op, Scale::from_quarters(q));
+            assert_eq!((sheet.em_pixels(), factor), (3 * q, 1.0), "{:?} at {q}/4", op.text);
+            if shown != op.text.as_str() {
+                assert!(shown.ends_with("..."), "{:?} at {q}/4: {shown:?}", op.text);
+                // (the columns are measured at the final sizes: a date or a size is never cut)
+                assert!(!(op.text.contains('/') || op.text.ends_with(" KB") || op.text == "Date modified"), "{:?} at {q}/4 cut to {shown:?}", op.text);
+                cut += 1;
+            }
+        }
+    }
+    assert!(cut > 0, "the long names are cut at the final size");
+}
+
 #[test]
 fn narrow_windows_clip_the_navigation_row_at_the_frame() {
     for basic in [true, false] {
