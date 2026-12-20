@@ -14,14 +14,23 @@ const LABELS: [&str; 8] =
 const Y: [i32; 8] = [18, 58, 85, 129, 158, 188, 218, 247];
 const EDGES: [i32; 9] = [3, 38, 72, 107, 144, 174, 204, 233, 262];
 pub const DETAILS: usize = 5;
+pub const LARGE: usize = 1;
 
 pub fn mode(index: usize) -> Option<ViewMode> {
     // Only the real layouts are enabled. Keep this table common to the
     // slider and View so neither menu can select a classic renderer.
-    (index == DETAILS).then_some(ViewMode::Details)
+    match index {
+        LARGE => Some(ViewMode::Large),
+        DETAILS => Some(ViewMode::Details),
+        _ => None,
+    }
 }
 
 pub fn menu() -> Menu {
+    for_mode(ViewMode::Details)
+}
+
+pub fn for_mode(current: ViewMode) -> Menu {
     Menu::new(
         LABELS
             .iter()
@@ -29,6 +38,9 @@ pub fn menu() -> Menu {
             .map(|(i, name)| {
                 let mut row = MenuEntry::item(name, None);
                 row.disabled = mode(i).is_none();
+                if mode(i) == Some(current) {
+                    row.mark = Some(crate::paint::Mark::Bullet);
+                }
                 row
             })
             .collect(),
@@ -51,6 +63,14 @@ pub fn thumb_y() -> i32 {
     Y[DETAILS] + 2
 }
 
+pub fn current(menu: &Menu) -> usize {
+    menu.entries.iter().position(|e| e.mark.is_some()).unwrap_or(DETAILS)
+}
+
+pub fn thumb(menu: &Menu) -> i32 {
+    if current(menu) == LARGE { Y[LARGE] } else { thumb_y() }
+}
+
 fn draw(menu: &Menu, l: &MenuLayout, fb: &mut Framebuffer) {
     use art7::{COMMANDS, SLIDER, draw};
     fb.frame(Rect::new(0, 0, l.width, l.height), 0xff646464, 0xff646464);
@@ -70,7 +90,7 @@ fn draw(menu: &Menu, l: &MenuLayout, fb: &mut Framebuffer) {
         let color = if e.disabled { crate::seven::popup::DISABLED } else { crate::seven::popup::TEXT };
         kit_letters::cell(fb, font(), Rect::new(66, y - 8, 103, 16), &e.label, color);
     }
-    draw(fb, &SLIDER, 0, Rect::new(9, thumb_y() - 6, 20, 12));
+    draw(fb, &SLIDER, 0, Rect::new(9, thumb(menu) - 6, 20, 12));
 }
 
 pub fn picture(menu: &Menu, layout: &MenuLayout, scale: Scale) -> Framebuffer {

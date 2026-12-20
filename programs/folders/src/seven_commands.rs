@@ -98,13 +98,15 @@ fn track(hwnd: HWND, b: B, keys: bool) -> Option<(B, bool)> {
     } else {
         menu::Drawing { layout: popup_layout, paint: popup_picture }
     };
-    let mut m = if views { picker::menu() } else { band::popup(&rows, false) };
+    let mut m = if views {
+        picker::for_mode(kit::with::<FolderHost, _>(|h| h.form.view_mode())?)
+    } else { band::popup(&rows, false) };
     if m.entries.is_empty() {
         return None;
     }
     if keys {
         m.show_keys = true;
-        m.hover = Some(if views { picker::DETAILS } else { 0 });
+        m.hover = Some(if views { picker::current(&m) } else { 0 });
     }
     // A menu may be taller than the monitor at 400%. Keep the bar at the
     // requested size. Only fit this popup and its submenus to that monitor.
@@ -122,7 +124,7 @@ fn track(hwnd: HWND, b: B, keys: bool) -> Option<(B, bool)> {
         (
             (
                 a.left + (a.right - a.left) / 2 - look.scale.at(17),
-                a.top + (a.bottom - a.top) / 2 - look.scale.at(picker::thumb_y()),
+                a.top + (a.bottom - a.top) / 2 - look.scale.at(picker::thumb(&m)),
             ),
             None,
         )

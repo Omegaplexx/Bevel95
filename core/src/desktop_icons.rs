@@ -559,6 +559,7 @@ pub struct Desktop {
     /// places, folders, drives and the kinds XP's survey proved (`xp_icons`), selected as XP
     /// tinted them (half the selection colour).
     pub xp_window: bool,
+    pub(crate) seven_window: bool,
     /// XP's Tiles in groups (My Computer): each group's title's pen row (from the area's top).
     tile_heads: Vec<(i32, tiles::Group)>,
     /// The lines of desktop.txt that belong to the other arrangement (the classic looks' while
@@ -778,6 +779,7 @@ impl Desktop {
             newcomer_shown: [false; NEWCOMERS.len()],
             xp: false,
             xp_window: false,
+            seven_window: false,
             tile_heads: Vec::new(),
             other_lines: Vec::new(),
         };
@@ -1322,8 +1324,11 @@ impl Desktop {
         let text_w = lines.iter().map(line_w).max().unwrap_or(0);
         let pad = self.edit_pad();
         let cell = self.cell(i);
-        let label_x = cell.x + (self.big_cell() - (text_w + 4)).div_euclid(2);
-        let label_y = cell.y + LABEL_Y;
+        let (label_x, label_y) = if self.seven_large() {
+            (cell.x + 67 - (text_w + 4) / 2, cell.y + 108)
+        } else {
+            (cell.x + (self.big_cell() - (text_w + 4)).div_euclid(2), cell.y + LABEL_Y)
+        };
         let n = lines.len() as i32;
         // One line: 1 pixel of white above and below. Several: Windows 95 and 98 gave the box 3.
         // A name that had several lines typed down to one: 95 and 98 kept the 3 pixels, the box
@@ -1627,6 +1632,7 @@ impl Desktop {
     /// A grid cell's size in view `mode`.
     fn cell_size_of(&self, mode: ViewMode) -> (i32, i32) {
         match mode {
+            ViewMode::Large if self.seven_window => (122, 122),
             ViewMode::Large => (self.big_cell(), self.big_cell()),
             _ => (self.small_w.max(1), ROW_H),
         }
@@ -1720,6 +1726,11 @@ impl Desktop {
     /// How far the icons reach to the right and down from the area's corner (a window's scroll
     /// bars cover this much): the furthest picture or label.
     pub fn extent(&self, font: &Font) -> (i32, i32) {
+        if self.seven_large() {
+            let cols = (self.area.w / 122).max(1);
+            let n = self.items.len() as i32;
+            return (cols.min(n)*122, ((n+cols-1)/cols)*122);
+        }
         if let Some(e) = self.list_extent() {
             return e;
         }
@@ -1739,6 +1750,10 @@ impl Desktop {
             let (cells, heads) = self.tile_layout();
             self.cells = cells;
             self.tile_heads = heads;
+            return;
+        }
+        if self.seven_large() {
+            self.cells = (0..n).map(|i| self.slot(i as i32)).collect();
             return;
         }
         if !self.mode.arranged_freely() {
@@ -2085,7 +2100,7 @@ impl Desktop {
     pub fn cell(&self, i: usize) -> Rect {
         let (x, y) = self.cells.get(i).copied().unwrap_or((0, 0));
         let (w, h) = match self.mode {
-            ViewMode::Large => (self.big_cell(), self.big_cell()),
+            ViewMode::Large => self.cell_size(),
             ViewMode::Small => (self.small_w, ROW_H),
             ViewMode::List => (self.list_w, ROW_H),
             ViewMode::Details => (self.columns.first().copied().unwrap_or(0), ROW_H),
@@ -2101,6 +2116,7 @@ impl Desktop {
     /// Where icon `i`'s picture goes.
     pub fn icon_rect(&self, i: usize) -> Rect {
         let c = self.cell(i);
+        if self.seven_large() { return Rect::new(c.x + 19, c.y + 8, 96, 96); }
         if self.mode == ViewMode::Tiles {
             return Self::tile_icon_rect(c);
         }
@@ -2164,6 +2180,7 @@ impl Desktop {
     }
 
     fn bounds_at(&self, font: &Font, i: usize, cell: Rect, expanded: bool) -> Rect {
+        if self.seven_large() { return Self::large_selection(cell); }
         let (ix, iy) = self.icon_xy();
         let icon = if self.mode == ViewMode::Tiles {
             Self::tile_icon_rect(cell)
@@ -2186,11 +2203,27 @@ impl Desktop {
 
     /// Whether icon `i`'s picture or label touches `r`.
     fn touches(&self, font: &Font, i: usize, r: Rect) -> bool {
+        if self.seven_large() { return intersects(Self::large_selection(self.cell(i)), r); }
         intersects(self.icon_rect(i), r) || intersects(self.label_box(font, i, self.cell(i), self.expanded(i)), r)
+    }
+
+    fn seven_large(&self) -> bool {
+        self.seven_window && self.mode == ViewMode::Large
+    }
+
+    pub(crate) fn large_selection(cell: Rect) -> Rect {
+        Rect::new(cell.x+14, cell.y+6, 105,116)
     }
 
     /// The icon under (x, y): its picture or its label.
     pub fn hit(&self, font: &Font, x: i32, y: i32) -> Option<usize> {
+        if self.seven_large() {
+            let (dx,dy) = (x-self.area.x, y-self.area.y);
+            let cols = self.grid().0;
+            if dx < 0 || dy < 0 || dx/122 >= cols { return None; }
+            let i = (dy/122 * cols + dx/122) as usize;
+            return (i < self.items.len() && Self::large_selection(self.cell(i)).contains(x,y)).then_some(i);
+        }
         if self.mode == ViewMode::Tiles {
             return self.tile_hit(font, x, y);
         }

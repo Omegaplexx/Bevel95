@@ -733,6 +733,31 @@ fn the_command_bar_and_its_menus_paint_at_every_size() {
 }
 
 #[test]
+fn seven_large_icons_use_the_grid_for_paint_hit_and_rename() {
+    use bevel_core::desktop_icons::ViewMode;
+    let mut f = folder(true);
+    f.view.select_only(Some(1));
+    let ids = f.selected_ids();
+    f.set_view_mode(ViewMode::Large);
+    let first = f.view.icon_rect(0);
+    assert_eq!((first.w,first.h),(96,96));
+    assert_eq!(f.view.icon_rect(4).x-first.x,4*122);
+    assert_eq!(f.view.hit(segoe(12,false),first.x+10,first.y+22),Some(0));
+    assert_eq!(f.view.hit(segoe(12,false),first.x+112,first.y+22),None);
+    assert_eq!(f.selected_ids(),ids);
+    for q in [4,6,8,16] {
+        let pic=paint(&f,q);
+        let scale=Scale::from_quarters(q);
+        assert_ne!(pic.get(scale.at(first.x+48),scale.at(first.y+48)),0xfffbfbfb);
+        if let Some(out)=std::env::var_os("SEVEN_VIEWS_OUT") {
+            write_png(&Path::new(&out).join(format!("large-{q}.png")),&pic);
+        }
+    }
+    f.set_view_mode(ViewMode::Details);
+    assert_eq!(f.selected_ids(),ids);
+}
+
+#[test]
 fn the_view_picker_only_offers_layouts_that_have_a_seven_renderer() {
     let m = picker::menu();
     let l = picker::layout();
@@ -740,7 +765,7 @@ fn the_view_picker_only_offers_layouts_that_have_a_seven_renderer() {
     let f = folder(false);
     let view = menu_rows(&f, B::Title(2));
     for (i, e) in m.entries.iter().enumerate() {
-        assert_eq!(!e.disabled, i == picker::DETAILS);
+        assert_eq!(!e.disabled, matches!(i, picker::LARGE | picker::DETAILS));
         assert_eq!(view[i + 2].action(None), picker::mode(i).map(|m| commands::Action::Run(Command::View(m))));
     }
     assert!(l.rects[picker::DETAILS].contains(17, picker::thumb_y()));

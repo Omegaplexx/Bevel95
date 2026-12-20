@@ -904,6 +904,7 @@ impl FolderWindow {
         self.tasks.pressed_for = None;
         let active = self.view.active;
         self.view = Desktop::in_window(self.era, Rect::new(0, 0, 0, 0));
+        self.view.seven_window = self.is_seven();
         self.tiles.set(None);
         self.view.active = active;
         // XP's own pictures stay with the window's new view (before 2026-11-30 they were lost at
@@ -1781,7 +1782,7 @@ impl FolderWindow {
     /// Changes the view (View menu, the Views button, the empty area's View): the items go into the
     /// new view's order from the top left, the list scrolled to its start.
     pub fn set_view_mode(&mut self, mode: ViewMode) {
-        let mode = if self.is_seven() { ViewMode::Details } else { mode };
+        let mode = if self.is_seven() && mode != ViewMode::Large { ViewMode::Details } else { mode };
         if mode == self.view.mode() {
             return;
         }
@@ -3741,7 +3742,7 @@ impl Form for FolderWindow {
             return false;
         }
         let part = self.hit(x, y);
-        if self.is_seven() { return self.seven_hover(part); }
+        if self.is_seven() { return self.seven_hover(part, x, y); }
         let close = u8::from(part == Some(Part::TreeClose));
         let link = match part {
             Some(Part::WebLink(l)) => Some(l),
@@ -3779,7 +3780,7 @@ impl Form for FolderWindow {
     }
 
     fn pointer_left(&mut self) -> bool {
-        if self.is_seven() { return self.seven_hover(None); }
+        if self.is_seven() { return self.seven_hover(None, 0, 0); }
         let changed = (std::mem::replace(&mut self.close_look, 0) != 0) | self.link_hot.take().is_some() | self.tasks.hot.take().is_some() | self.xp_hot.take().is_some();
         (self.explorer() && self.set_hot(None)) || changed
     }

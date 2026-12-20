@@ -52,7 +52,7 @@ fn any_column_preserves_the_selection_and_empty_space_clears_it() {
     assert_eq!(rows[1].action(Some(5)), Some(Action::Context(Choice::Sort(Arrange::Date, false))));
     let views = rows[0].submenu().unwrap();
     assert_eq!(views.entries.len(), 8);
-    assert_eq!(views.entries.iter().filter(|e| e.choosable()).count(), 1);
+    assert_eq!(views.entries.iter().filter(|e| e.choosable()).count(), 2);
     let new = rows.iter().find(|r| r.action(Some(0)) == Some(Action::Run(Command::Shared(D::NewFolder)))).unwrap();
     assert_eq!(new.submenu_at(true).unwrap().entries[0].icon.as_ref().unwrap().width, 64);
     assert_eq!(new.submenu().unwrap().entries[0].icon.as_ref().unwrap().width, 16);

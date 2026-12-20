@@ -70,6 +70,7 @@ pub struct LetterOp {
     segoe: bool,
     /// A small RGBA master to sample into the snapped box, rather than an already sized shell icon.
     sample_picture: bool,
+    stock: Option<Stock>,
 }
 
 /// What an edit field's line shows besides its letters, as its 1x painting knew it.
@@ -313,14 +314,37 @@ pub fn picturing() -> bool {
 /// Notes a small picture's box `w` x `h` at (`x`, `y`) in `fb` and its picture at the final size,
 /// `big`, while pictures are noted (the caller then draws nothing there at 1x); false otherwise.
 pub fn note_picture(fb: &Framebuffer, x: i32, y: i32, w: i32, h: i32, big: &crate::fb::Icon) -> bool {
-    picture_op(fb, Rect::new(x, y, w, h), big, false)
+    picture_op(fb, Rect::new(x, y, w, h), big, false, None)
 }
 
 pub(crate) fn note_master(fb: &Framebuffer, r: Rect, master: &crate::fb::Icon) -> bool {
-    picture_op(fb, r, master, true)
+    picture_op(fb, r, master, true, None)
 }
 
-fn picture_op(fb: &Framebuffer, Rect { x, y, w, h }: Rect, big: &crate::fb::Icon, sample_picture: bool) -> bool {
+/// A bounded set of shared icons. Resolve each once at the actual screen
+/// size without copying its full master into every visible item.
+#[derive(Clone, Debug)]
+struct Stock {
+    index: usize,
+    draw: fn(usize, i32) -> std::sync::Arc<crate::fb::Icon>,
+}
+
+impl PartialEq for Stock {
+    fn eq(&self, other: &Self) -> bool {
+        self.index == other.index && std::ptr::fn_addr_eq(self.draw, other.draw)
+    }
+}
+
+pub(crate) fn stock_picture(fb: &mut Framebuffer, r: Rect, index: usize, draw: fn(usize, i32) -> std::sync::Arc<crate::fb::Icon>) {
+    if !picturing() {
+        fb.draw_icon(&draw(index, r.w), r.x, r.y);
+        return;
+    }
+    let empty = crate::fb::Icon {width:0,height:0,pixels:Vec::new()};
+    picture_op(fb, r, &empty, false, Some(Stock { index, draw }));
+}
+
+fn picture_op(fb: &Framebuffer, Rect { x, y, w, h }: Rect, big: &crate::fb::Icon, sample_picture: bool, stock: Option<Stock>) -> bool {
     if !picturing() {
         return false;
     }
@@ -346,6 +370,7 @@ fn picture_op(fb: &Framebuffer, Rect { x, y, w, h }: Rect, big: &crate::fb::Icon
         column: false,
         segoe: false,
         sample_picture,
+        stock,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -425,6 +450,7 @@ fn note_line(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, color: u
         column: room.is_some(),
         segoe: name.starts_with("Segoe UI"),
         sample_picture: false,
+        stock: None,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -469,6 +495,7 @@ pub(crate) fn note_field(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &s
         column: false,
         segoe: false,
         sample_picture: false,
+        stock: None,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -573,6 +600,7 @@ fn note_focus_as(fb: &Framebuffer, r: Rect, xor: u32, dots: Option<(u32, bool)>)
         column: false,
         segoe: false,
         sample_picture: false,
+        stock: None,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -714,7 +742,9 @@ pub fn lay(big: &mut Framebuffer, ops: &[LetterOp], scale: Scale) {
         }
         if let Some((pic, h)) = &op.picture {
             let r = Rect::new(op.at.0, op.at.1, op.width, *h);
-            if op.sample_picture {
+            if let Some(stock) = &op.stock {
+                lay_picture(big, &(stock.draw)(stock.index, scale.len(r.w)), r, scale, clip);
+            } else if op.sample_picture {
                 let b = scale.rect(r);
                 let bytes: Vec<_> = pic.pixels.iter().flat_map(|p| p.rotate_left(8).to_be_bytes()).collect();
                 let src = Rect::new(0, 0, pic.width, pic.height);

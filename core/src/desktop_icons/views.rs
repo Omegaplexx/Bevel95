@@ -604,6 +604,12 @@ impl Desktop {
     pub fn visible_items(&self, region: Rect) -> Vec<usize> {
         let n = self.items.len();
         match self.mode {
+            ViewMode::Large if self.seven_large() => {
+                let cols = self.grid().0 as usize;
+                let first = ((region.y - self.area.y).max(0) / 122) as usize;
+                let last = ((region.bottom() - self.area.y + 121).max(0) / 122) as usize;
+                ((first * cols).min(n)..(last * cols).min(n)).collect()
+            }
             ViewMode::Details => {
                 let first = ((region.y - self.area.y).max(0) / ROW_H) as usize;
                 let last = (((region.bottom() - self.area.y) + ROW_H - 1).max(0) / ROW_H) as usize;

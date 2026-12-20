@@ -8,6 +8,7 @@ use crate::aero_controls::{self as aero, Glass};
 pub mod commands;
 pub mod context;
 mod headers;
+mod large;
 pub mod navigation;
 
 pub const TOP: i32 = 65;
@@ -82,6 +83,7 @@ pub(super) struct Seven {
     pub(super) search: address::Field,
     pub(super) unfiltered: Option<Vec<Item>>,
     created: Option<String>,
+    hot_item: Option<usize>,
     typed: Vec<Place>,
     menu: Option<Drop>,
     bar: commands::Bar,
@@ -157,6 +159,7 @@ impl FolderWindow {
     }
 
     pub fn set_seven(&mut self, glass: Option<Glass>, place: Place) {
+        self.view.seven_window = glass.is_some();
         if let Some(mut glass) = glass {
             art7::register();
             glass.active = self.active;
@@ -178,6 +181,7 @@ impl FolderWindow {
                 search: empty_search(),
                 unfiltered: None,
                 created: None,
+                hot_item: None,
                 typed: Vec::new(),
                 menu: None,
                 bar: commands::Bar::default(),
@@ -692,12 +696,16 @@ impl FolderWindow {
         self.refilter();
         true
     }
-    pub(super) fn seven_hover(&mut self, part: Option<Part>) -> bool {
+    pub(super) fn seven_hover(&mut self, part: Option<Part>, x: i32, y: i32) -> bool {
         let Some(s) = &mut self.seven else { return false };
+        let item = if part == Some(Part::List) && self.view.mode() == ViewMode::Large {
+            self.view.hit(font(), x, y)
+        } else { None };
+        let changed = std::mem::replace(&mut s.hot_item, item) != item;
         if let Some(m) = &mut s.menu {
             m.selected = if let Some(Part::Seven(Hit::Row(i))) = part { Some(i) } else { None };
         }
-        std::mem::replace(&mut s.hot, part) != part
+        std::mem::replace(&mut s.hot, part) != part || changed
     }
     pub(super) fn seven_wheel(&mut self, n: i32) -> bool {
         if self.nav_wheel(n) { return true; }
@@ -1033,13 +1041,20 @@ impl FolderWindow {
         let list = self.shown();
         let font = font();
         fb.fill(self.seven_inside(), 0xfffbfbfb);
-        self.seven_headers(fb, list, s);
+        let large = self.view.mode() == ViewMode::Large;
+        if large { self.seven_large_files(fb, list, s); } else { self.seven_headers(fb, list, s); }
         let region = self.rows_area();
         if self.view.items.is_empty() {
             let text = if s.unfiltered.is_some() { "No items match your search." } else { "This folder is empty." };
             let text = font.elide(text, (list.w - 12).max(1));
             font.draw(fb, region.x + (region.w - font.measure(&text)) / 2, region.y + 14, &text, 0xff666666);
         }
+        if !large { self.seven_details(fb, list, region); }
+        self.seven_list_edges(fb, theme, region);
+    }
+
+    fn seven_details(&self, fb: &mut Framebuffer, list: Rect, region: Rect) {
+        let font = font();
         for i in self.view.visible_items(region) {
             let cell = self.view.cell(i);
             let item = &self.view.items[i];
@@ -1088,6 +1103,10 @@ impl FolderWindow {
                 x += w;
             }
         }
+    }
+
+    fn seven_list_edges(&self, fb: &mut Framebuffer, theme: &Theme, region: Rect) {
+        let font = font();
         if let Some((edit, _)) = self.view.rename_box(font) {
             // The shared editor draws relative to the supplied region.
             // Clip long names to the list, even when horizontally scrolled.
