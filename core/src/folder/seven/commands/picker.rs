@@ -15,30 +15,36 @@ const Y: [i32; 8] = [18, 58, 85, 129, 158, 188, 218, 247];
 const EDGES: [i32; 9] = [3, 38, 72, 107, 144, 174, 204, 233, 262];
 pub const DETAILS: usize = 5;
 pub const LARGE: usize = 1;
+pub const TILES: usize = 6;
 
 pub fn mode(index: usize) -> Option<ViewMode> {
+    available(index, false)
+}
+
+pub fn available(index: usize, computer: bool) -> Option<ViewMode> {
     // Only the real layouts are enabled. Keep this table common to the
     // slider and View so neither menu can select a classic renderer.
     match index {
         LARGE => Some(ViewMode::Large),
+        TILES if computer => Some(ViewMode::Tiles),
         DETAILS => Some(ViewMode::Details),
         _ => None,
     }
 }
 
 pub fn menu() -> Menu {
-    for_mode(ViewMode::Details)
+    for_mode(ViewMode::Details, false)
 }
 
-pub fn for_mode(current: ViewMode) -> Menu {
+pub fn for_mode(current: ViewMode, computer: bool) -> Menu {
     Menu::new(
         LABELS
             .iter()
             .enumerate()
             .map(|(i, name)| {
                 let mut row = MenuEntry::item(name, None);
-                row.disabled = mode(i).is_none();
-                if mode(i) == Some(current) {
+                row.disabled = available(i, computer).is_none();
+                if available(i, computer) == Some(current) {
                     row.mark = Some(crate::paint::Mark::Bullet);
                 }
                 row
@@ -68,7 +74,11 @@ pub fn current(menu: &Menu) -> usize {
 }
 
 pub fn thumb(menu: &Menu) -> i32 {
-    if current(menu) == LARGE { Y[LARGE] } else { thumb_y() }
+    match current(menu) {
+        LARGE => Y[LARGE],
+        TILES => Y[TILES],
+        _ => thumb_y(),
+    }
 }
 
 fn draw(menu: &Menu, l: &MenuLayout, fb: &mut Framebuffer) {

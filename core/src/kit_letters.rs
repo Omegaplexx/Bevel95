@@ -71,6 +71,8 @@ pub struct LetterOp {
     /// A small RGBA master to sample into the snapped box, rather than an already sized shell icon.
     sample_picture: bool,
     stock: Option<Stock>,
+    /// Computer's group headings: Segoe UI at a 15 px base (`group_title`), never made smaller.
+    group_title: bool,
 }
 
 /// What an edit field's line shows besides its letters, as its 1x painting knew it.
@@ -371,6 +373,7 @@ fn picture_op(fb: &Framebuffer, Rect { x, y, w, h }: Rect, big: &crate::fb::Icon
         segoe: false,
         sample_picture,
         stock,
+        group_title: false,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -407,6 +410,20 @@ fn lay_picture(big: &mut Framebuffer, pic: &crate::fb::Icon, r: Rect, scale: Sca
 #[allow(clippy::too_many_arguments)] // a line of letters as `Font` draws it, and where it may show
 pub(crate) fn note(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, color: u32, clip_left: i32, composited: bool) -> bool {
     note_line(fb, font, x, y, text, color, clip_left, composited, None)
+}
+
+/// Computer group names use a 15 px base, independent of ordinary labels.
+pub(crate) fn group_title(fb: &mut Framebuffer, x: i32, y: i32, text: &str, color: u32) {
+    let font = crate::text::segoe(15, false);
+    if note_line(fb, font, x, y, text, color, 0, false, None) {
+        NOTED.with(|ops| {
+            if let Some(op) = ops.borrow_mut().as_mut().and_then(|v| v.last_mut()) {
+                op.group_title = true;
+            }
+        });
+    } else {
+        font.draw(fb, x, y, text, color);
+    }
 }
 
 /// A label in a fixed column has the whole cell available. Noted whole: drawn again at the final
@@ -451,6 +468,7 @@ fn note_line(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, color: u
         segoe: name.starts_with("Segoe UI"),
         sample_picture: false,
         stock: None,
+        group_title: false,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -496,6 +514,7 @@ pub(crate) fn note_field(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &s
         segoe: false,
         sample_picture: false,
         stock: None,
+        group_title: false,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -601,6 +620,7 @@ fn note_focus_as(fb: &Framebuffer, r: Rect, xor: u32, dots: Option<(u32, bool)>)
         segoe: false,
         sample_picture: false,
         stock: None,
+        group_title: false,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -696,6 +716,14 @@ pub fn laid(op: &LetterOp, scale: Scale) -> (&'static Font, f64, (i32, i32)) {
     (font, f, at)
 }
 
+/// `op`'s sheet: Computer's group headings at their 15 px base, every other line at 12.
+fn op_sheet(op: &LetterOp, scale: Scale) -> (&'static Font, f64) {
+    if op.group_title {
+        return crate::text::segoe_at(scale, 15, |px| crate::text::segoe(px, false));
+    }
+    sheet(scale, op.bold, op.italic)
+}
+
 /// `laid`, and what of the line is drawn. A line drawn at 1x in Windows 7's own Segoe UI (the
 /// Explorer's) and a column's line (`cell`) are the sheet of the final size at its own size, never
 /// made smaller (2026-12-20, the person's Details list: dates crisp in some rows and soft in others,
@@ -707,7 +735,7 @@ pub fn laid(op: &LetterOp, scale: Scale) -> (&'static Font, f64, (i32, i32)) {
 /// button's or tab's edge (left: those windows' layout at Segoe UI's widths).
 pub fn laid_text(op: &LetterOp, scale: Scale) -> (&'static Font, f64, (i32, i32), std::borrow::Cow<'_, str>) {
     let s = f64::from(scale.quarters()) / 4.0;
-    let (font, mut f) = sheet(scale, op.bold, op.italic);
+    let (font, mut f) = op_sheet(op, scale);
     if !(op.column || op.segoe) {
         let (wide, room) = (f64::from(font.measure(&op.text)) * f, f64::from(op.width) * s);
         if wide > room && wide > 0.0 {

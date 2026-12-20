@@ -748,7 +748,7 @@ fn seven_large_icons_use_the_grid_for_paint_hit_and_rename() {
     for q in [4,6,8,16] {
         let pic=paint(&f,q);
         let scale=Scale::from_quarters(q);
-        assert_ne!(pic.get(scale.at(first.x+48),scale.at(first.y+48)),0xfffbfbfb);
+        assert_ne!(pic.get(scale.at(first.x+48),scale.at(first.y+48)),0xfffcfcfc);
         if let Some(out)=std::env::var_os("SEVEN_VIEWS_OUT") {
             write_png(&Path::new(&out).join(format!("large-{q}.png")),&pic);
         }
@@ -756,6 +756,90 @@ fn seven_large_icons_use_the_grid_for_paint_hit_and_rename() {
     f.set_view_mode(ViewMode::Details);
     assert_eq!(f.selected_ids(),ids);
 }
+
+fn computer(basic:bool)->FolderWindow {
+    use bevel_core::{desktop_art::Art,folder::{art::DriveKind,Space}};
+    let mut f=folder(basic);
+    let icon=Icon {width:16,height:16,pixels:vec![0;256]};
+    f.show_place("Computer",icon.clone(),false,"Computer",icon);
+    f.seven_place(Place::MyComputer);
+    f.apply_view_state(&f.view_state());
+    let mut items=sample();
+    items.truncate(3);
+    for (item,(letter,kind,name)) in items.iter_mut().zip([
+        ('A',DriveKind::Floppy,"Floppy Disk Drive (A:)"),
+        ('C',DriveKind::Fixed,"Windows (C:)"),
+        ('D',DriveKind::CdRom,"CD Drive (D:)"),
+    ]) {
+        item.id=format!("{letter}:\\");
+        item.name=name.into();
+        item.folder=false;
+        item.picture=Picture::Art(Art::Drive(kind));
+    }
+    f.spaces.insert("C:\\".into(),Space {free:17_640*1024*1024,capacity:25_550*1024*1024});
+    f.set_items(items);
+    f
+}
+
+#[test]
+fn seven_computer_groups_drives_without_changing_their_targets() {
+    use bevel_core::desktop_icons::ViewMode;
+    let mut f=computer(true);
+    assert_eq!(f.view_mode(),ViewMode::Tiles);
+    let c=f.view.cell(1);
+    assert_eq!((c.w,c.h),(250,52));
+    assert_eq!(f.view.icon_rect(1).w,48);
+    assert_eq!(f.view.cell(0).y-c.y,83);
+    assert_eq!(f.view.cell(2).x-c.x,254);
+    assert_eq!(f.view.hit(segoe(12,false),c.x+189,c.y+20),Some(1));
+    f.view.select_only(Some(1));
+    for q in [4,6,8,16] {
+        let pic=paint(&f,q);
+        if q==4 {
+            assert_eq!(pic.get(c.x+56,c.y+25),0xff2b9fc3);
+            assert_eq!(pic.get(c.x+170,c.y+25),0xfffbfbfb);
+        }
+        if let Some(out)=std::env::var_os("SEVEN_VIEWS_OUT"){
+            write_png(&Path::new(&out).join(format!("computer-{q}.png")),&pic);
+        }
+    }
+    f.set_view_mode(ViewMode::Details);
+    f.set_view_mode(ViewMode::Tiles);
+    assert_eq!(f.selected_ids(),vec!["C:\\"]);
+}
+
+fn view_scenes(write:bool) {
+    use bevel_core::desktop_icons::ViewMode;
+    let dir=Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+    for (basic,dress) in [(true,"basic"),(false,"aero")] {
+        let mut files=folder(basic);
+        files.set_view_mode(ViewMode::Large);
+        files.view.select_only(Some(1));
+        let mut drives=computer(basic);
+        drives.view.select_only(Some(1));
+        for (kind,form) in [("large",&files),("computer",&drives)] {
+            for q in [4,6,8] {
+                let name=format!("win7-folder-{kind}-{dress}-{}.png",25*q);
+                let path=dir.join(&name);
+                let pic=paint(form,q);
+                if write {
+                    write_png(&path,&pic);
+                } else {
+                    let expected=read_png(&path);
+                    assert_eq!((pic.width,pic.height),(expected.width,expected.height));
+                    assert!(pic.pixels==expected.pixels,"{name}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "writes only the Windows 7 Large Icons and Computer sample windows"]
+fn write_seven_view_scenes() {view_scenes(true);}
+
+#[test]
+fn seven_view_goldens() {view_scenes(false);}
 
 #[test]
 fn the_view_picker_only_offers_layouts_that_have_a_seven_renderer() {

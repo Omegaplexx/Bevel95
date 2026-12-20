@@ -99,7 +99,7 @@ fn track(hwnd: HWND, b: B, keys: bool) -> Option<(B, bool)> {
         menu::Drawing { layout: popup_layout, paint: popup_picture }
     };
     let mut m = if views {
-        picker::for_mode(kit::with::<FolderHost, _>(|h| h.form.view_mode())?)
+        picker::for_mode(kit::with::<FolderHost, _>(|h| h.form.view_mode())?,matches!(place, Shows::MyComputer))
     } else { band::popup(&rows, false) };
     if m.entries.is_empty() {
         return None;
@@ -181,7 +181,7 @@ fn track(hwnd: HWND, b: B, keys: bool) -> Option<(B, bool)> {
         return None;
     }
     let (i, child) = outcome.chosen?;
-    let action = if views { Action::Run(Command::View(picker::mode(i)?)) } else { rows.get(i)?.action(child)? };
+    let action = if views { Action::Run(Command::View(picker::available(i,matches!(place, Shows::MyComputer))?)) } else { rows.get(i)?.action(child)? };
     match action {
         Action::Run(cmd) if cmd.runs_after_menu(|| reselect(&held)) => run(hwnd, cmd, ended.keyboard),
         Action::Run(_) | Action::Context(_) => {}

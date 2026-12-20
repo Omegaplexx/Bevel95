@@ -112,7 +112,7 @@ fn command(b: Button) -> Row {
 
 fn views(state: &State) -> Vec<Row> {
     picker::VIEWS.iter().enumerate().map(|(i, name)| {
-        let Some(mode) = picker::mode(i) else { return disabled(name) };
+        let Some(mode) = picker::available(i,!state.files && !state.bin) else { return disabled(name) };
         let r = run(name, Command::View(mode));
         if mode == state.mode { r.mark(Mark::Bullet) } else { r }
     }).collect()

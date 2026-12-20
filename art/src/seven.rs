@@ -456,6 +456,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
     seven("seven/folder-restore", include_bytes!("../assets/seven/folder-restore.rgba")),
     seven("seven/folder-items", include_bytes!("../assets/seven/folder-items.rgba")),
     seven("seven/folder-large", include_bytes!("../assets/seven/folder-large.rgba")),
+    seven("seven/folder-drives", include_bytes!("../assets/seven/folder-drives.rgba")),
+    seven("seven/folder-drives-hd", include_bytes!("../assets/seven/folder-drives-hd.rgba")),
     seven("seven/folder-aero-glow", include_bytes!("../assets/seven/folder-aero-glow.rgba")),
     seven("seven/folder-back", include_bytes!("../assets/seven/folder-back.rgba")),
     seven("seven/folder-forward", include_bytes!("../assets/seven/folder-forward.rgba")),

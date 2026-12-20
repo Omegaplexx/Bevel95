@@ -561,7 +561,7 @@ pub struct Desktop {
     pub xp_window: bool,
     pub(crate) seven_window: bool,
     /// XP's Tiles in groups (My Computer): each group's title's pen row (from the area's top).
-    tile_heads: Vec<(i32, tiles::Group)>,
+    pub(crate) tile_heads: Vec<(i32, tiles::Group)>,
     /// The lines of desktop.txt that belong to the other arrangement (the classic looks' while
     /// this is the XP desktop, XP's while it is a classic one), written back as they were read.
     other_lines: Vec<String>,
@@ -2104,6 +2104,7 @@ impl Desktop {
             ViewMode::Small => (self.small_w, ROW_H),
             ViewMode::List => (self.list_w, ROW_H),
             ViewMode::Details => (self.columns.first().copied().unwrap_or(0), ROW_H),
+            ViewMode::Tiles if self.seven_window => (250,52),
             ViewMode::Tiles => (TILE_W, TILE_H),
         };
         // XP's Icons: every cell's picture and label one pixel further right and three further
@@ -2117,6 +2118,9 @@ impl Desktop {
     pub fn icon_rect(&self, i: usize) -> Rect {
         let c = self.cell(i);
         if self.seven_large() { return Rect::new(c.x + 19, c.y + 8, 96, 96); }
+        if self.seven_window && self.mode == ViewMode::Tiles {
+            return Rect::new(c.x + 4,c.y + 2,48,48);
+        }
         if self.mode == ViewMode::Tiles {
             return Self::tile_icon_rect(c);
         }
@@ -2181,6 +2185,7 @@ impl Desktop {
 
     fn bounds_at(&self, font: &Font, i: usize, cell: Rect, expanded: bool) -> Rect {
         if self.seven_large() { return Self::large_selection(cell); }
+        if self.seven_window && self.mode == ViewMode::Tiles { return cell; }
         let (ix, iy) = self.icon_xy();
         let icon = if self.mode == ViewMode::Tiles {
             Self::tile_icon_rect(cell)
@@ -2204,6 +2209,7 @@ impl Desktop {
     /// Whether icon `i`'s picture or label touches `r`.
     fn touches(&self, font: &Font, i: usize, r: Rect) -> bool {
         if self.seven_large() { return intersects(Self::large_selection(self.cell(i)), r); }
+        if self.seven_window && self.mode == ViewMode::Tiles { return intersects(self.cell(i), r); }
         intersects(self.icon_rect(i), r) || intersects(self.label_box(font, i, self.cell(i), self.expanded(i)), r)
     }
 

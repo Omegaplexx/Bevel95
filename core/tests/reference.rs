@@ -5421,6 +5421,48 @@ fn seven_folder_caption(out: &mut Vec<Case>) {
         ours, masks: vec![], vga: false,
     });
     seven_folder_menus(out, &mut window);
+    seven_folder_views(out, window, &fonts);
+}
+
+/// Windows 7 Basic at 96 dpi. Check the mark itself independently of the
+/// hover background, then the empty part of the drive gauge. The fill
+/// length follows the live free-space reading, which changes between boots.
+fn seven_folder_views(out: &mut Vec<Case>, mut window: bevel_core::folder::FolderWindow, fonts: &Fonts) {
+    use bevel_core::{
+        desktop_art::Art,
+        desktop_icons::{Item, Picture},
+        folder::{Place, Space, art::DriveKind},
+        kit::Form,
+    };
+    window.apply_view_state(&window.view_state());
+    let mut render = |window: &bevel_core::folder::FolderWindow, name, file, regions| {
+        let mut ours = Framebuffer::new(800,600,rgb(0));
+        window.paint(&mut ours,&bevel_core::theme::WIN7_DIALOGS,fonts);
+        out.push(Case { name, file, regions, ours, masks: vec![], vga:false });
+    };
+    for (name,file,desc) in [
+        ("vm-win7-explorer-name-up","vm/win7/explorer/release-20261220/listing.png",false),
+        ("vm-win7-explorer-name-down","vm/win7/explorer/release-20261220/name-desc.png",true),
+    ] {
+        if desc { window.header_click(0); }
+        let rows = (0..4).map(|y| {
+            let r=if desc {3-y} else {y};
+            region((309-r,97+y),Rect::new(431-r,171+y,2*r+1,1))
+        }).collect();
+        render(&window,name,file,rows);
+    }
+    let icon=Icon {width:16,height:16,pixels:vec![0;256]};
+    window.show_place("Computer",icon.clone(),false,"Computer",icon);
+    window.seven_place(Place::MyComputer);
+    window.apply_view_state(&window.view_state());
+    window.spaces.insert("C:\\".into(),Space{free:17_640*1024*1024,capacity:25_550*1024*1024});
+    window.set_items(vec![Item {
+        id:"C:\\".into(),name:"Windows (C:)".into(),picture:Picture::Art(Art::Drive(DriveKind::Fixed)),
+        folder:false,shortcut:false,type_name:String::new(),modified:0,size:0,
+    }]);
+    window.view.select_only(Some(0));
+    render(&window,"vm-win7-explorer-drive-bar","vm/win7/explorer/release-20261220/computer-selected.png",
+        vec![region((298,149),Rect::new(420,223,126,13))]);
 }
 
 /// Windows 7 Basic at 96 dpi. Compare the frames, gutters, separators, row

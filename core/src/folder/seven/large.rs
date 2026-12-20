@@ -4,6 +4,8 @@ use crate::art::{Look, Pic, pic_exactly};
 use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 const FILES: Pic = pic_exactly::<1048576>("seven/folder-large", Look::Win7);
+const DRIVES: Pic = pic_exactly::<55296>("seven/folder-drives", Look::Win7);
+const DRIVE_MASTERS: Pic = pic_exactly::<1572864>("seven/folder-drives-hd", Look::Win7);
 
 thread_local! {
     static STOCK: RefCell<HashMap<(usize, i32), Arc<Icon>>> = RefCell::new(HashMap::new());
@@ -18,7 +20,12 @@ pub(super) fn stock(index: usize, side: i32) -> Arc<Icon> {
         store
             .entry((index, side))
             .or_insert_with(|| {
-                let src = &FILES.bytes()[index * 262144..(index + 1) * 262144];
+                if index >= 4 && side == 48 {
+                    let at = (index - 4) * 9216;
+                    return Arc::new(crate::luna::icon_of(&DRIVES.bytes()[at..at + 9216], 48));
+                }
+                let (bytes, n) = if index >= 4 { (DRIVE_MASTERS.bytes(), index - 4) } else { (FILES.bytes(), index) };
+                let src = &bytes[n * 262144..(n + 1) * 262144];
                 let mut rgba = src.to_vec();
                 for p in rgba.as_chunks_mut::<4>().0 {
                     let a = u16::from(p[3]);
@@ -34,7 +41,14 @@ pub(super) fn stock(index: usize, side: i32) -> Arc<Icon> {
 }
 
 pub(super) fn highlight(fb: &mut Framebuffer, r: Rect, active: bool, chosen: bool) {
-    if chosen {
+    if chosen && active {
+        fb.frame(r, 0xff7da2ce, 0xff7da2ce);
+        fb.frame(r.inset(1, 1, 1, 1), 0xffebf4fd, 0xffdbeafd);
+        for y in 2..r.h - 2 {
+            let t = ((y - 2) * 256 / (r.h - 5)) as u32;
+            fb.hline(r.x + 2, r.y + y, r.w - 4, crate::aero_motion::mix(0xffdcebfc, 0xffc1dbfc, t));
+        }
+    } else if chosen {
         selected(fb, r, active);
     } else {
         fb.frame(r, 0xffb8d6fb, 0xffb8d6fb);
@@ -52,7 +66,7 @@ impl FolderWindow {
         if list.w <= 0 || list.h <= 0 {
             return;
         }
-        let mut tmp = Framebuffer::new(list.w, list.h, 0xfffbfbfb);
+        let mut tmp = Framebuffer::new(list.w, list.h, 0xfffcfcfc);
         let edit = self.view.renaming();
         let font = font();
         for i in self.view.visible_items(list) {
@@ -65,7 +79,9 @@ impl FolderWindow {
             if chosen || s.hot_item == Some(i) {
                 highlight(&mut tmp, r, self.active, chosen);
             }
-            let k = if item.folder {
+            let k = if let Some(index) = computer::drive_art(item) {
+                index
+            } else if item.folder {
                 0
             } else {
                 match item.name.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {

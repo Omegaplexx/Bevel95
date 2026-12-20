@@ -1782,7 +1782,12 @@ impl FolderWindow {
     /// Changes the view (View menu, the Views button, the empty area's View): the items go into the
     /// new view's order from the top left, the list scrolled to its start.
     pub fn set_view_mode(&mut self, mode: ViewMode) {
-        let mode = if self.is_seven() && mode != ViewMode::Large { ViewMode::Details } else { mode };
+        let mode = match mode {
+            ViewMode::Tiles if self.is_seven() && !self.files && !self.bin => ViewMode::Tiles,
+            ViewMode::Large => ViewMode::Large,
+            _ if self.is_seven() => ViewMode::Details,
+            _ => mode,
+        };
         if mode == self.view.mode() {
             return;
         }
@@ -1837,8 +1842,8 @@ impl FolderWindow {
     /// Shows the folder as remembered (or as it opens: `opening_view`).
     pub fn apply_view_state(&mut self, v: &saved::ViewState) {
         if self.is_seven() {
-            self.set_view_mode(ViewMode::Details);
             self.view.set_details(self.columns());
+            self.set_view_mode(if !self.files && !self.bin {ViewMode::Tiles} else {ViewMode::Details});
             self.view.set_columns(&[272, seven::date_column(), 120, 80]);
             self.fit();
             return;

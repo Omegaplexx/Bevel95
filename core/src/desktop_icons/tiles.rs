@@ -116,7 +116,7 @@ fn wrap_within(font: &Font, text: &str, width: i32) -> Vec<String> {
 impl Desktop {
     /// My Computer in XP's window, shown in groups.
     pub(super) fn grouped(&self) -> bool {
-        self.xp_window && self.details == super::Columns::MyComputer
+        (self.xp_window || self.seven_window) && self.details == super::Columns::MyComputer
     }
 
     fn plain_tile_columns(&self) -> usize {
@@ -131,24 +131,29 @@ impl Desktop {
             let cols = self.plain_tile_columns();
             return ((0..n).map(|i| ((i % cols) as i32 * TILE_W, (i / cols) as i32 * TILE_H)).collect(), Vec::new());
         }
-        let cols = ((self.area.w - GROUP_INSET) / TILE_W).max(1) as usize;
+        let (left, width, height, first, offset, gap) = if self.seven_window {
+            (15,254,52,9,25,31)
+        } else {
+            (GROUP_INSET,TILE_W,TILE_H,HEAD_TOP,HEAD_TILES - ICON_Y,HEAD_TILES + HEAD_AFTER)
+        };
+        let cols = ((self.area.w - left) / width).max(1) as usize;
         let mut cells = vec![(0, 0); n];
         let mut heads = Vec::new();
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by_key(|&i| Group::of(&self.items[i]));
-        let mut y = HEAD_TOP;
+        let mut y = first;
         let mut k = 0;
         while k < order.len() {
             let group = Group::of(&self.items[order[k]]);
             let members: Vec<usize> =
                 order[k..].iter().copied().take_while(|&i| Group::of(&self.items[i]) == group).collect();
             heads.push((y, group));
-            let top = y + HEAD_TILES - ICON_Y;
+            let top = y + offset;
             for (m, &i) in members.iter().enumerate() {
-                cells[i] = (GROUP_INSET + (m % cols) as i32 * TILE_W, top + (m / cols) as i32 * TILE_H);
+                cells[i] = (left + (m % cols) as i32 * width, top + (m / cols) as i32 * height);
             }
             let rows = members.len().div_ceil(cols) as i32;
-            y += HEAD_TILES + rows * TILE_H + HEAD_AFTER;
+            y += gap + rows * height;
             k += members.len();
         }
         (cells, heads)
@@ -170,7 +175,7 @@ impl Desktop {
         } else {
             (0..self.items.len()).find(|&i| self.cell(i).contains(x, y))?
         };
-        self.on(font, i, x, y).then_some(i)
+        (self.seven_window || self.on(font, i, x, y)).then_some(i)
     }
 
     /// The rows touching the clip, for painting and for prioritising pictures.
