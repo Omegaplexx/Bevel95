@@ -611,6 +611,7 @@ pub fn paint_line_in(
             scroll,
             caret: (focused && caret_on).then_some(edit.caret),
             caret_x: font.measure(&before),
+            caret_at: edit.caret,
             selection: (focused && s != e).then_some((s, e)),
             selection_colors: (colors.menu_highlight, colors.menu_highlight_text),
         };

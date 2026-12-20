@@ -669,6 +669,7 @@ fn paint_edit(fb: &mut Framebuffer, r: Rect, room: Rect, f: &address::Field, act
             scroll: offset,
             caret: (on && f.caret_on).then_some(f.caret),
             caret_x: font.measure(&before),
+            caret_at: f.caret,
             selection: (on && b > a).then_some((a, b)),
             selection_colors: (0xff3399ff, 0xffffffff),
         };

@@ -72,6 +72,10 @@ pub struct FieldLine {
     /// The caret (a place between characters) while it shows, and its 1x column from the pen.
     pub caret: Option<usize>,
     pub caret_x: i32,
+    /// The caret's place whether it shows or not: the line is laid by it, so a blink never moves the
+    /// letters (2026-12-20: a long line, laid by the caret only while it showed, jumped back to its
+    /// start at every blink).
+    pub caret_at: usize,
     /// The selection (characters `s..e`) while the field has the keyboard, and its colours (ground,
     /// letters).
     pub selection: Option<(usize, usize)>,
@@ -453,7 +457,7 @@ pub fn laid_field(op: &LetterOp, field: &FieldLine, scale: Scale) -> (&'static F
     let measure = |t: &str| f64::from(font.measure(t)) * f;
     let room = s * f64::from(field.width);
     let total = measure(&op.text);
-    let before: String = op.text.chars().take(field.caret.unwrap_or(0)).collect();
+    let before: String = op.text.chars().take(field.caret_at).collect();
     let caret = measure(&before);
     // The whole text fits: from its start. Else the caret where the 1x picture shows it in the room
     // (times the size), kept within what the text can be moved, and always in sight.

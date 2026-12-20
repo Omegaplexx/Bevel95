@@ -124,6 +124,47 @@ fn typed_letters_in_the_address_and_search_are_field_lines() {
     }
 }
 
+/// 2026-12-20 (a still window's blink): between the caret shown and hidden, the window's whole
+/// picture at size 2 differs only in one narrow column (what `bevel_winkit::blink` gives Windows).
+#[test]
+fn a_blink_changes_only_the_carets_column() {
+    let s = bevel_core::scale::Scale::from_quarters(8);
+    const LONG: &str = r"D:\Home\Projects\A folder with a rather long name\Another folder with a long name\Bevel95 test root";
+    for (x, name, select) in
+        [(592, "search", false), (450, "address", false), (450, "address selected", true), (450, "long address", true), (450, "long address typed", false)]
+    {
+        let mut f = folder(false);
+        if name.starts_with("long") {
+            let pic = Icon { width: 16, height: 16, pixels: vec![0; 256] };
+            f.set_seven(f.frame_glass().cloned(), Place::Folder(LONG.into()));
+            f.show_place("Bevel95 test root", pic.clone(), true, LONG, pic);
+            f.layout(&fonts());
+        }
+        f.press(f.hit(x, 45), x, 45);
+        if select {
+            // (as Alt+D leaves it: the whole path selected)
+            f.key(Key::Other(0x41), Mods { ctrl: true, ..Mods::default() });
+        } else {
+            f.typed('b');
+        }
+        let mut pictures = Vec::new();
+        for on in [true, false] {
+            f.blink(on);
+            let g = f.frame_glass().unwrap().clone();
+            let (big, _) = bevel_core::kit_corners::sharp(f.size(), s, true, &g, |fb| f.paint(fb, &WIN7_DIALOGS, &fonts()));
+            pictures.push(big);
+        }
+        let (a, b) = (&pictures[0], &pictures[1]);
+        let w = a.width as usize;
+        let differing: Vec<(usize, usize)> =
+            a.pixels.iter().zip(&b.pixels).enumerate().filter(|(_, (p, q))| p != q).map(|(i, _)| (i % w, i / w)).collect();
+        assert!(!differing.is_empty(), "{name}: the blink shows");
+        let (x0, x1) = (differing.iter().map(|d| d.0).min().unwrap(), differing.iter().map(|d| d.0).max().unwrap());
+        let (y0, y1) = (differing.iter().map(|d| d.1).min().unwrap(), differing.iter().map(|d| d.1).max().unwrap());
+        assert!(x1 - x0 < 4, "{name}: the blink changes columns {x0} to {x1}, rows {y0} to {y1}");
+    }
+}
+
 #[test]
 fn windows_7_keys_reach_their_commands() {
     let mut f = folder(false);
