@@ -170,6 +170,11 @@ pub fn upscale(rec: &Recorded, scale: Scale, letters: Letters) -> Framebuffer {
 /// the buttons' order, the dragged one last: a picture laid over the whole bar afterwards showed a
 /// neighbour's over the dragged button's label (an outside review of 2026-12-16).
 pub fn upscale_with(rec: &Recorded, scale: Scale, letters: Letters, finals: &[(Rect, crate::fb::Icon)]) -> Framebuffer {
+    // (Vista's letters as before Windows 7's sheets above 24 px: `text::vista_letters`)
+    crate::text::vista_letters(true, || drawn_with(rec, scale, letters, finals))
+}
+
+fn drawn_with(rec: &Recorded, scale: Scale, letters: Letters, finals: &[(Rect, crate::fb::Icon)]) -> Framebuffer {
     let final_at = |fb: &mut Framebuffer, at: Rect| {
         if let Some((_, icon)) = finals.iter().find(|(r, _)| *r == at) {
             crate::paint::draw_final_icon(fb, scale, at, icon);

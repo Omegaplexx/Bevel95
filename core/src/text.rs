@@ -180,8 +180,38 @@ pub(crate) fn segoe_search_heading(px: i32) -> &'static Font {
     })
 }
 
-/// Pick once, at the final pixel size. Only scale the ink if a sheet is missing.
+thread_local! {
+    /// Vista's drawing is going on (`vista_letters`): its letters keep the rule they had before the
+    /// Windows 7 sheets above 24 px came (2026-12-20).
+    static VISTA_LETTERS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` (a Vista surface drawn from its masters: the bar, the Start menu, a popup, list or
+/// tooltip, a kit window's letters) with Vista's letters as they were before 2026-12-20: Windows 7's
+/// sheets of 12 to 24 px only, the 24 px one enlarged above size 2. Windows 7's larger sheets
+/// (27 to 48 px, its bold and the search headings) are for the 7 look; the person decides whether
+/// Vista takes them too (the review of 2026-12-20: nothing of another look changes with a 7 job).
+pub(crate) fn vista_letters<R>(vista: bool, f: impl FnOnce() -> R) -> R {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            VISTA_LETTERS.with(|v| v.set(self.0));
+        }
+    }
+    let _back = Back(VISTA_LETTERS.with(|v| v.replace(vista || v.get())));
+    f()
+}
+
+/// Pick once, at the final pixel size. Only scale the ink if a sheet is missing. Under Vista
+/// (`vista_letters`) the rule before 2026-12-20: the largest of the 12..24 px sheets not above the
+/// final size, enlarged by what is left.
 pub(crate) fn segoe_at(scale: crate::scale::Scale, px1: i32, stored: impl Fn(i32) -> &'static Font) -> (&'static Font, f64) {
+    if VISTA_LETTERS.with(std::cell::Cell::get) {
+        let want = f64::from(px1) * f64::from(scale.quarters()) / 4.0;
+        let base = [24, 21, 18, 15, 12].into_iter().find(|&p| f64::from(p) <= want + 1e-9).unwrap_or(12);
+        let font = stored(base);
+        return (font, want / f64::from(base));
+    }
     let px = (px1 * scale.quarters() + 2) / 4;
     let font = stored(px);
     (font, f64::from(px) / f64::from(font.em_pixels()))
@@ -1361,9 +1391,33 @@ mod stored_tests {
         assert!(stored("Arial", 11, false).is_none(), "not stored: none");
     }
 
+    /// Above size 2 the 7 look takes Windows 7's sheet of the final size; Vista keeps its letters as
+    /// before 2026-12-20 (the 24 px sheet enlarged), and both are the same at 1 to 2.
+    #[test]
+    fn vista_keeps_its_letters_above_two() {
+        use crate::scale::Scale;
+        for q in 4..=16 {
+            let scale = Scale::from_quarters(q);
+            let (seven, f) = segoe_at(scale, 12, |px| segoe(px, false));
+            assert_eq!((seven.em_pixels(), f), (3 * q, 1.0));
+            let (vista, k) = vista_letters(true, || segoe_at(scale, 12, |px| segoe(px, false)));
+            let want = (3 * q).min(24);
+            assert_eq!((vista.em_pixels(), k), (want, f64::from(3 * q) / f64::from(want)));
+            let (bold, _) = vista_letters(true, || segoe_at(scale, 12, segoe_bold));
+            assert_eq!(bold.em_pixels(), want);
+        }
+        // The flag ends with its scope.
+        assert_eq!(segoe_at(Scale::from_quarters(16), 12, |px| segoe(px, false)).0.em_pixels(), 48);
+        // The search headings at 1.25: Windows 7's 19 px sheet; Vista's rule the 18 px one enlarged.
+        let s = Scale::from_quarters(5);
+        assert_eq!(segoe_at(s, 15, segoe_search_heading).0.em_pixels(), 19);
+        let (f18, k) = vista_letters(true, || segoe_at(s, 15, segoe_search_heading));
+        assert_eq!((f18.em_pixels(), k), (18, 18.75 / 18.0));
+    }
+
     /// Windows 7's own letters read at every size (brief 120): every alphabet's 468 letters, the
     /// italic's printable ASCII, a round trip through the stored form, and a size between or beyond
-    /// the five taking the nearest lower one.
+    /// the stored ones taking the nearest lower one.
     #[test]
     fn windows_7_letters_read() {
         for px in (12..=48).step_by(3) {

@@ -59,6 +59,9 @@ pub struct LetterOp {
     /// the final size (`note_picture`), laid centred in the box times the size (2026-12-19: Quick
     /// Search's rows above size 1, until then their 16 px pictures enlarged in blocks).
     pub picture: Option<(crate::fb::Icon, i32)>,
+    /// Noted while Vista's controls were drawn (`aero_controls::vista`): laid with Vista's letters as
+    /// before Windows 7's sheets above 24 px (`text::vista_letters`).
+    vista: bool,
 }
 
 /// What an edit field's line shows besides its letters, as its 1x painting knew it.
@@ -324,6 +327,7 @@ pub fn note_picture(fb: &Framebuffer, x: i32, y: i32, w: i32, h: i32, big: &crat
         dots: None,
         field: None,
         picture: Some((big.clone(), h)),
+        vista: crate::aero_controls::vista(),
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -398,6 +402,7 @@ fn note_line(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, color: u
         dots: None,
         field: None,
         picture: None,
+        vista: crate::aero_controls::vista(),
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -439,6 +444,7 @@ pub(crate) fn note_field(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &s
         dots: None,
         field: Some(field),
         picture: None,
+        vista: crate::aero_controls::vista(),
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -453,7 +459,7 @@ pub(crate) fn note_field(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &s
 /// size) and the cell's top, and the caret's column on the screen.
 pub fn laid_field(op: &LetterOp, field: &FieldLine, scale: Scale) -> (&'static Font, f64, (i32, i32), i32) {
     let s = f64::from(scale.quarters()) / 4.0;
-    let (font, f) = sheet(scale, op.bold, op.italic);
+    let (font, f) = op_sheet(op, scale);
     let measure = |t: &str| f64::from(font.measure(t)) * f;
     let room = s * f64::from(field.width);
     let total = measure(&op.text);
@@ -540,6 +546,7 @@ fn note_focus_as(fb: &Framebuffer, r: Rect, xor: u32, dots: Option<(u32, bool)>)
         dots,
         field: None,
         picture: None,
+        vista: crate::aero_controls::vista(),
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -628,11 +635,16 @@ fn sheet(scale: Scale, bold: bool, italic: bool) -> (&'static Font, f64) {
     crate::text::segoe_at(scale, 12, |px| if bold { crate::text::segoe_bold(px) } else { crate::text::segoe(px, italic) })
 }
 
+/// `op`'s sheet: under Vista's dress with Vista's letters as before (`text::vista_letters`).
+fn op_sheet(op: &LetterOp, scale: Scale) -> (&'static Font, f64) {
+    crate::text::vista_letters(op.vista, || sheet(scale, op.bold, op.italic))
+}
+
 /// Where `op` is drawn at `scale`: the stored sheet, its factor (made smaller where the line would be
 /// wider than its 1x line times the size), the pen's start and the cell's top on the screen.
 pub fn laid(op: &LetterOp, scale: Scale) -> (&'static Font, f64, (i32, i32)) {
     let s = f64::from(scale.quarters()) / 4.0;
-    let (font, mut f) = sheet(scale, op.bold, op.italic);
+    let (font, mut f) = op_sheet(op, scale);
     let wide = f64::from(font.measure(&op.text)) * f;
     let room = f64::from(op.width) * s;
     if wide > room && wide > 0.0 {

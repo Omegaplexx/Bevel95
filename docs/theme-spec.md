@@ -3572,7 +3572,8 @@ white on black and black on white. Each channel's coverage must agree in both ca
 Start search group headings keep the existing 15 px layout, rounded to the nearest whole em pixel
 at each size through 60 px. The additional sheets cover the translated headings and counts.
 The clock's digits start on the 1x rows (8, 25) times the size, each line centred in its space.
-Original Pixels keeps the 100% letters.
+Original Pixels keeps the 100% letters. The Vista look keeps its own rule for now: the 12 to 24 px
+sheets, the 24 px one enlarged above size 2 (`text::vista_letters`).
 
 ### Windows 7 icon variants at high DPI
 
