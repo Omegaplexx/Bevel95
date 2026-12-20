@@ -2211,6 +2211,12 @@ impl Desktop {
         self.selected.get(i).copied().unwrap_or(false)
     }
 
+    /// Inspect a selection without copying its indices, for example when
+    /// the command bar only needs to know if there is a second item.
+    pub(crate) fn selected_items(&self) -> impl Iterator<Item = &Item> {
+        self.selected.iter().zip(&self.items).filter_map(|(&on, item)| on.then_some(item))
+    }
+
     /// The selected icons, in item order.
     pub fn selection(&self) -> Vec<usize> {
         (0..self.items.len()).filter(|&i| self.is_selected(i)).collect()

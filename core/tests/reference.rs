@@ -5380,6 +5380,15 @@ fn seven_folder_caption(out: &mut Vec<Case>) {
     window.layout(&fonts);
     let mut ours = Framebuffer::new(w, h, rgb(0));
     window.paint(&mut ours, &bevel_core::theme::WIN7_DIALOGS, &fonts);
+    // Check the 31-row material, the end caps and the Details symbol.
+    // Exclude labels, grayed commands and glyphs supplied by the shell.
+    out.push(Case {
+        name: "vm-win7-explorer-band",
+        file: "vm/win7/explorer/command-windows.png",
+        regions: [(0, 16), (83, 24), (216, 20), (315, 22), (407, 277), (783, 1)]
+            .into_iter().map(|(x, width)| region((8+x, 65), Rect::new(130+x, 139, width, 31))).collect(),
+        ours: ours.clone(), masks: vec![], vga: false,
+    });
     out.push(Case {
         name: "vm-win7-explorer-caption",
         file: "vm/win7/explorer/both-directions.png",

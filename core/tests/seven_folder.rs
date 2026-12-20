@@ -332,3 +332,188 @@ fn typed_places_breadcrumb_children_and_history_keep_their_destinations() {
     f.seven_destination(Hit::Typed, &h);
     assert!(matches!(f.seven_destination(Hit::Row(0),&h),Some(Destination::Place(p)) if p==home));
 }
+
+use bevel_core::desktop::DesktopCommand as D;
+use bevel_core::folder::{
+    Command,
+    seven::commands::{Button as B, TITLES, menus as commands, picker},
+};
+use bevel_core::kit::{Effect, Press};
+
+fn menu_rows(f: &FolderWindow, b: B) -> Vec<commands::Row> {
+    f.seven_commands(b, &f.menu_state(false))
+}
+
+#[test]
+fn command_positions_follow_the_selection_and_overflow_at_small_sizes() {
+    let mut f = folder(true);
+    assert_eq!(f.command_rect(B::Organize), Some(Rect::new(11, 68, 91, 24)));
+    assert_eq!(f.command_rect(B::NewFolder), Some(Rect::new(333, 68, 88, 24)));
+    assert_eq!(f.command_rect(B::Help), Some(Rect::new(755, 68, 28, 24)));
+    assert_eq!(f.command_rect(B::View), Some(Rect::new(664, 68, 26, 24)));
+    assert_eq!(f.hit(690, 75), Some(B::Arrow.part()));
+    assert_eq!(f.hit(107, 77), None);
+    assert_eq!(f.hit(725, 77), None);
+    let new = f.hit(350, 76);
+    assert_eq!(f.press(new, 350, 76), Press::Hold(B::NewFolder.part()));
+    assert_eq!(B::NewFolder.action(), Some(Command::Shared(D::NewFolder)));
+    assert_eq!(
+        f.key(Key::Other(0x4e), Mods { ctrl: true, shift: true }),
+        Some(vec![Effect::Activate(Part::Command(Command::Shared(D::NewFolder)))])
+    );
+    f.view.select_only(Some(0));
+    assert_eq!(f.hit(110, 76), Some(B::Open.part()));
+    assert_eq!(f.command_rect(B::NewFolder).unwrap().x, 412);
+    f.view.select_only(Some(3));
+    assert_eq!(f.command_rect(B::NewFolder).unwrap().x, 280);
+    f.view.select_only(None);
+    for w in [161, 224, 300, 400, 480, 540, 800] {
+        f.resize((w, 243), false);
+        let mut last = 8;
+        for b in [B::Organize, B::Include, B::Share, B::NewFolder, B::More, B::View, B::Arrow, B::Preview, B::Help] {
+            if let Some(r) = f.command_rect(b) {
+                assert!(r.x >= last && r.right() <= w - 8, "{b:?} at {w}");
+                last = r.right();
+            }
+        }
+        let rows = menu_rows(&f, B::More);
+        let new_in_overflow =
+            rows.iter().any(|r| r.action(None) == Some(commands::Action::Run(Command::Shared(D::NewFolder))));
+        assert_eq!(new_in_overflow, f.command_rect(B::NewFolder).is_none());
+        if w == 161 {
+            assert_eq!(f.hit(20, 76), Some(B::More.part()));
+            assert!(rows.iter().any(|r| r.action(None) == Some(commands::Action::Views)));
+        }
+    }
+    f.seven_place(Place::MyComputer);
+    assert!(f.command_rect(B::NewFolder).is_none());
+    assert!(f.command_rect(B::System).is_some());
+    f.resize((1024, 728), true);
+    assert_eq!(f.command_rect(B::Organize).unwrap().y, 60);
+}
+
+#[test]
+fn command_buttons_wait_for_release_on_the_same_items_in_the_same_place() {
+    let mut f = folder(false);
+    let open = B::Open.part();
+    f.view.select_only(Some(0));
+    assert_eq!(f.press(f.hit(110, 76), 110, 76), Press::Hold(open));
+    f.view.select_only(Some(1));
+    assert_eq!(f.hit(110, 76), Some(open));
+    assert!(f.release(open).is_empty());
+    assert_eq!(f.press(Some(open), 110, 76), Press::Hold(open));
+    assert_eq!(f.release(open), vec![Effect::Activate(open)]);
+    assert!(f.release(open).is_empty());
+    let new = B::NewFolder.part();
+    assert_eq!(f.press(Some(new), 420, 76), Press::Hold(new));
+    f.seven_place(Place::Folder(r"D:\Home".into()));
+    assert!(f.release(new).is_empty());
+    f.seven_place(Place::RecycleBin);
+    let restore = B::Restore.part();
+    assert_eq!(f.press(Some(restore), 320, 76), Press::Hold(restore));
+    f.view.select_only(Some(0));
+    assert!(f.release(restore).is_empty());
+}
+
+#[test]
+fn alt_temporarily_moves_the_list_and_esc_returns_it() {
+    let mut f = folder(false);
+    let before = f.view.cell(0);
+    f.menu_key();
+    assert_eq!(f.view.cell(0).y, before.y + 21);
+    assert_eq!(f.hit(19, 77), Some(B::Title(0).part()));
+    for (i, ch) in ['f', 'e', 'v', 't', 'h'].into_iter().enumerate() {
+        assert_eq!(f.access(ch), vec![Effect::Activate(B::Title(i).part())]);
+        assert_eq!(f.view.cell(0).y, before.y + 21);
+        assert!(!menu_rows(&f, B::Title(i)).is_empty());
+    }
+    f.key(Key::Right, Mods::default());
+    assert_eq!(f.key(Key::Down, Mods::default()), Some(vec![Effect::Activate(B::Title(0).part())]));
+    f.key(Key::Escape, Mods::default());
+    assert_eq!(f.view.cell(0), before);
+    f.menu_key();
+    assert_eq!(f.press(Some(Part::List), before.x + 4, before.y + 3), Press::Done);
+    assert!(!f.seven_bar_visible());
+    assert!(f.view.selection().is_empty());
+    f.seven_pin_menu();
+    f.menu_key();
+    f.key(Key::Escape, Mods::default());
+    assert!(f.seven_menu_pinned());
+    assert_eq!(f.view.cell(0).y, before.y + 21);
+    f.seven_pin_menu();
+    assert_eq!(f.view.cell(0), before);
+    f.menu_key();
+    f.set_active(false);
+    assert!(!f.seven_bar_visible());
+}
+
+#[test]
+fn menu_actions_use_the_folder_commands_and_require_the_original_items() {
+    let mut f = folder(false);
+    let rows = menu_rows(&f, B::Organize);
+    let small = commands::popup(&rows, false);
+    let large = commands::popup(&rows, true);
+    assert_eq!(small.entries[0].icon.as_ref().unwrap().width, 16);
+    assert_eq!(large.entries[0].icon.as_ref().unwrap().width, 64);
+    let popup = |m| bevel_core::seven::popup::layout(m, bevel_core::seven::Dpi::P100);
+    assert_eq!(popup(&small), popup(&large));
+    let metrics = popup(&large);
+    let big = bevel_core::seven4::popup::upscale_popup(
+        &large, &metrics, bevel_core::seven::Dpi::P100, Scale::from_quarters(16), Default::default(),
+    );
+    let mut bare = large.clone();
+    for line in &mut bare.entries { line.icon = None; }
+    let plain = bevel_core::seven4::popup::upscale_popup(
+        &bare, &metrics, bevel_core::seven::Dpi::P100, Scale::from_quarters(16), Default::default(),
+    );
+    let mut pixels = 0;
+    for (i, (a, b)) in big.pixels.iter().zip(&plain.pixels).enumerate() {
+        if a != b {
+            pixels += 1;
+            assert!((i as i32 % big.width) < 4 * 30, "a menu icon touched the label");
+        }
+    }
+    assert!(pixels > 0);
+    assert_eq!(rows[0].action(None), None);
+    assert_eq!(rows[2].action(None), None);
+    assert_eq!(rows[8].action(Some(0)), Some(commands::Action::PinMenu));
+    assert_eq!(rows[8].action(Some(2)), None);
+    assert_eq!(rows[14].action(None), Some(commands::Action::Run(Command::FolderProperties)));
+    f.view.select_only(Some(3));
+    let held = f.selected_ids();
+    let rows = menu_rows(&f, B::Organize);
+    for (i, c) in [(0, D::Cut), (1, D::Copy), (11, D::Delete), (12, D::Rename), (14, D::ItemProperties)] {
+        let cmd = Command::Shared(c);
+        assert_eq!(rows[i].action(None), Some(commands::Action::Run(cmd)));
+        assert!(!cmd.runs_after_menu(|| false));
+    }
+    let file = menu_rows(&f, B::Title(0));
+    assert!(file.iter().any(|r| r.action(Some(0)) == Some(commands::Action::Run(Command::Shared(D::NewFolder)))));
+    f.set_items(sample().into_iter().filter(|i| !held.contains(&i.id)).collect());
+    assert!(!Command::Shared(D::Delete).runs_after_menu(|| f.view.select_ids(&held)));
+    assert!(Command::SelectAll.runs_after_menu(|| false));
+    for i in 0..TITLES.len() {
+        for row in menu_rows(&f, B::Title(i)) {
+            assert_ne!(row.action(None), Some(commands::Action::Run(Command::FolderOptions)));
+        }
+    }
+}
+
+#[test]
+fn the_view_picker_only_offers_layouts_that_have_a_seven_renderer() {
+    let m = picker::menu();
+    let l = picker::layout();
+    assert_eq!((l.width, l.height, m.entries.len()), (172, 265, 8));
+    let f = folder(false);
+    let view = menu_rows(&f, B::Title(2));
+    for (i, e) in m.entries.iter().enumerate() {
+        assert_eq!(!e.disabled, i == picker::DETAILS);
+        assert_eq!(view[i + 2].action(None), picker::mode(i).map(|m| commands::Action::Run(Command::View(m))));
+    }
+    assert!(l.rects[picker::DETAILS].contains(17, picker::thumb_y()));
+    for q in [4, 6, 8, 13, 16] {
+        let s = Scale::from_quarters(q);
+        let pic = picker::picture(&m, &l, s);
+        assert_eq!((pic.width, pic.height), (s.len(172), s.len(265)));
+    }
+}

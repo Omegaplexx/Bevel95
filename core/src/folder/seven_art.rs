@@ -8,7 +8,7 @@ use crate::{
 };
 
 const BASE: u8 = crate::aero_controls::HD.len() as u8;
-const MASTERS: [Hd; 17] = [
+const MASTERS: [Hd; 24] = [
     Hd {
         key: "seven4/folder-basic-face",
         pic: pic_exactly::<87040>("seven4/folder-basic-face", Look::Win7),
@@ -145,10 +145,137 @@ const MASTERS: [Hd; 17] = [
         states: 4,
         margins: (0, 0, 0, 0),
     },
+    Hd {
+        key: "seven4/folder-band",
+        pic: pic_exactly::<5952>("seven4/folder-band", Look::Win7),
+        w: 12,
+        h: 124,
+        states: 1,
+        margins: (1, 1, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-menubar",
+        pic: pic_exactly::<4032>("seven4/folder-menubar", Look::Win7),
+        w: 12,
+        h: 84,
+        states: 1,
+        margins: (1, 1, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-command",
+        pic: pic_exactly::<21504>("seven4/folder-command", Look::Win7),
+        w: 28,
+        h: 96,
+        states: 2,
+        margins: (3, 3, 3, 3),
+    },
+    Hd {
+        key: "seven4/folder-commands",
+        pic: pic_exactly::<212992>("seven4/folder-commands", Look::Win7),
+        w: 64,
+        h: 64,
+        states: 13,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-command-arrow",
+        pic: pic_exactly::<5760>("seven4/folder-command-arrow", Look::Win7),
+        w: 36,
+        h: 20,
+        states: 2,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-organize",
+        pic: pic_exactly::<81920>("seven4/folder-organize", Look::Win7),
+        w: 64,
+        h: 64,
+        states: 5,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-slider",
+        pic: pic_exactly::<15360>("seven4/folder-slider", Look::Win7),
+        w: 80,
+        h: 48,
+        states: 1,
+        margins: (0, 0, 0, 0),
+    },
 ];
 pub(super) fn register() {
     let _ = crate::aero_controls::FOLDER_MASTERS.set(&MASTERS);
 }
+
+pub(super) const BAND: Row = Row {
+    name: "folder band",
+    bytes: pic_exactly::<372>("seven/folder-band", Look::Win7),
+    width: 3,
+    states: 1,
+    margins: (1, 1, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 17,
+};
+pub(super) const MENUBAR: Row = Row {
+    name: "folder menubar",
+    bytes: pic_exactly::<252>("seven/folder-menubar", Look::Win7),
+    width: 3,
+    states: 1,
+    margins: (1, 1, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 18,
+};
+pub(super) const COMMAND: Row = Row {
+    name: "folder command",
+    bytes: pic_exactly::<1344>("seven/folder-command", Look::Win7),
+    width: 7,
+    states: 2,
+    margins: (3, 3, 3, 3),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 19,
+};
+pub(super) const COMMANDS: Row = Row {
+    name: "folder commands",
+    bytes: pic_exactly::<13312>("seven/folder-commands", Look::Win7),
+    width: 16,
+    states: 13,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 20,
+};
+pub(super) const COMMAND_ARROW: Row = Row {
+    name: "folder command-arrow",
+    bytes: pic_exactly::<360>("seven/folder-command-arrow", Look::Win7),
+    width: 9,
+    states: 2,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 21,
+};
+pub(super) const ORGANIZE: Row = Row {
+    name: "folder organize",
+    bytes: pic_exactly::<5120>("seven/folder-organize", Look::Win7),
+    width: 16,
+    states: 5,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 22,
+};
+pub(super) const SLIDER: Row = Row {
+    name: "folder slider",
+    bytes: pic_exactly::<960>("seven/folder-slider", Look::Win7),
+    width: 20,
+    states: 1,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 23,
+};
 
 pub(super) const BASIC_FACE: Row = Row {
     name: "folder basic-face",
@@ -321,6 +448,20 @@ pub(super) const ARROWS: Row = Row {
     premultiplied: true,
     hd: BASE + 14,
 };
+
+/// Pass just the requested state to the shared popup painter. Its gutter
+/// stays 16 logical pixels wide even when the source is the 64-pixel master.
+pub(super) fn organize_icon(n: usize, large: bool) -> crate::fb::Icon {
+    let (pic, side) = if large {
+        (MASTERS[(ORGANIZE.hd - BASE) as usize].pic, 64)
+    } else {
+        (ORGANIZE.bytes, 16)
+    };
+    let len = side * side * 4;
+    let p = &pic.bytes()[n * len..(n + 1) * len];
+    let pixels = p.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| u32::from_be_bytes([a, r, g, b])).collect();
+    crate::aero_controls::straight(crate::fb::Icon { width: side as i32, height: side as i32, pixels })
+}
 
 pub(super) fn draw(fb: &mut Framebuffer, row: &Row, state: i32, r: Rect) {
     crate::aero_controls::lay(fb, row, state, r);

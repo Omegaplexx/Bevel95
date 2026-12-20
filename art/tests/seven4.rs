@@ -1,5 +1,5 @@
 //! The 7 style's masters (`seven4/...`, 2026-12-15): each four times its 1x picture, kept in the
-//! shared art file only, all 144 there.
+//! shared art file only.
 
 use bevel_art::{Art, Depth, Look, entries, get, in_file};
 
@@ -44,6 +44,13 @@ const PAIRS: &[(&str, &str)] = &[
     ("folder-field", "folder-field"),
     ("folder-refresh", "folder-refresh"),
     ("folder-arrows", "folder-arrows"),
+    ("folder-band", "folder-band"),
+    ("folder-menubar", "folder-menubar"),
+    ("folder-command", "folder-command"),
+    ("folder-commands", "folder-commands"),
+    ("folder-command-arrow", "folder-command-arrow"),
+    ("folder-organize", "folder-organize"),
+    ("folder-slider", "folder-slider"),
     ("dwm-close", "dwm-close"),
     ("dwm-close-glow", "dwm-close-glow"),
     ("dwm-close-glyph", "dwm-close-glyph"),
@@ -236,8 +243,8 @@ fn the_masters_live_in_the_art_file_only() {
     let all: Vec<_> = entries().filter(|e| e.what.starts_with("seven4/")).collect();
     // 144 of the Aero delivery, 18 of the Basic one, 7 of the dialogs' 28 (2026-12-16: the 21 that
     // nothing draws yet stay in the hand-off folder).
-    // 17 more for Explorer's caption, navigation row and file icons.
-    assert_eq!(all.len(), 169 + 17);
+    // Explorer's caption, navigation row and file icons, then its command bar.
+    assert_eq!(all.len(), 169 + 17 + 7);
     assert_eq!(all.iter().filter(|e| e.what.starts_with("seven4/basic/")).count(), 17);
     let dialogs: Vec<_> = all.iter().filter(|e| e.what.starts_with("seven4/dialogs/")).collect();
     assert_eq!(dialogs.len(), 7);
@@ -247,5 +254,5 @@ fn the_masters_live_in_the_art_file_only() {
         assert_eq!(e.looks, &[Look::Win7], "{}", e.what);
     }
     let total: usize = all.iter().map(|e| if let Art::Bytes(b) = e.art { b.len() } else { 0 }).sum();
-    assert_eq!(total, 16_469_912 + 2_516_736 + dialog_bytes + 3_023_552);
+    assert_eq!(total, 16_469_912 + 2_516_736 + dialog_bytes + 3_023_552 + 347_520);
 }

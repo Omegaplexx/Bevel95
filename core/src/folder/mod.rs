@@ -62,7 +62,8 @@ pub use explorer::{ListRow, Tool};
 /// the review before 0.1.6, R1).
 pub fn acts_on_files(part: Part) -> bool {
     use xp_tasks::{Hit, Task};
-    matches!(part, Part::Tool(Tool::Undo | Tool::Cut | Tool::Copy | Tool::Paste | Tool::Delete | Tool::Properties))
+    matches!(part, Part::Seven(seven::Hit::Button(_)))
+        || matches!(part, Part::Tool(Tool::Undo | Tool::Cut | Tool::Copy | Tool::Paste | Tool::Delete | Tool::Properties))
         || matches!(
             part,
             Part::XpTask(Hit::Task(
@@ -2868,6 +2869,15 @@ impl Form for FolderWindow {
         self.pressed = part;
     }
 
+    fn release(&mut self, part: Part) -> Vec<Effect<Part>> {
+        if let Part::Seven(seven::Hit::Button(b)) = part
+            && !self.seven_released(b)
+        {
+            return Vec::new();
+        }
+        vec![Effect::Activate(part)]
+    }
+
     fn show_keys(&mut self) {
         // Windows 2000 underlined access keys from the first key on.
         self.bar.show_keys = true;
@@ -3037,6 +3047,7 @@ impl Form for FolderWindow {
     }
 
     fn typed(&mut self, ch: char) -> Vec<Effect<Part>> {
+        if self.seven_menu_has_focus() { return Vec::new(); }
         if self.search7() && self.seven_input(&ch.to_string(), false) { return Vec::new(); }
         // A rename going on comes first, as for the keys (brief 97).
         if self.view.renaming().is_some() {
@@ -3068,7 +3079,7 @@ impl Form for FolderWindow {
     }
 
     fn access(&mut self, ch: char) -> Vec<Effect<Part>> {
-        if self.is_seven() { return Vec::new(); }
+        if self.is_seven() { return self.seven_letter(ch); }
         let lower = ch.to_lowercase().next().unwrap_or(ch);
         let found = self.titles().iter().position(|t| {
             let (text, key) = crate::text::split_access_key(t);
@@ -3568,7 +3579,7 @@ impl Form for FolderWindow {
     }
 
     fn menu_key(&mut self) -> Vec<Effect<Part>> {
-        if self.is_seven() { return Vec::new(); }
+        if self.is_seven() { return self.seven_alt(); }
         vec![Effect::Activate(Part::Menu(0))]
     }
 

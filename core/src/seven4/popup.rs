@@ -170,7 +170,10 @@ pub fn upscale_popup(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: L
         // times the size, never in blocks; the platform lays one read at the final size over it.
         if let (Some(icon), None, None) = (&e.icon, e.mark, e.glyph) {
             let b = crate::seven::popup::icon_box(dpi, *r);
-            let at = Rect::new(b.x + (b.w - icon.width) / 2, b.y + (b.h - icon.height) / 2, icon.width, icon.height);
+            // Explorer supplies 4x sources. Their size describes the image,
+            // never a request to paint outside the entry's 16-pixel gutter.
+            let (w, h) = (icon.width.min(b.w), icon.height.min(b.h));
+            let at = Rect::new(b.x + (b.w - w) / 2, b.y + (b.h - h) / 2, w, h);
             picture(&mut fb, icon, scale.rect(at), clip);
         }
         let color = match (e.disabled, menu.vista) {

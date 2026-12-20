@@ -15,6 +15,7 @@
 #![windows_subsystem = "windows"]
 
 mod props;
+mod seven_commands;
 mod seven_window;
 mod tab_tip;
 mod xp_links;
@@ -4133,6 +4134,7 @@ impl Hosted for FolderHost {
             kit::with::<FolderHost, _>(|h| h.form.undo = undo);
         }
         match part {
+            Part::Seven(bevel_core::folder::seven::Hit::Button(b)) => seven_commands::activate(hwnd, b),
             Part::Seven(hit) => seven_window::click(hwnd, hit),
             // SAFETY (each): our own window.
             Part::Minimize => unsafe {

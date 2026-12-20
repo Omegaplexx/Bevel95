@@ -5,6 +5,8 @@ use super::seven_art as art7;
 use super::*;
 use crate::aero_controls::{self as aero, Glass};
 
+pub mod commands;
+
 pub const TOP: i32 = 65;
 const VK_F3: u16 = 0x72;
 // Restored frame after dragging the bottom right as far as it goes at 96 dpi.
@@ -12,6 +14,7 @@ pub const MIN: (i32, i32) = (161, 243);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
+    Button(commands::Button),
     History,
     Crumb(usize),
     Children(usize),
@@ -57,6 +60,7 @@ pub(super) struct Seven {
     pub(super) unfiltered: Option<Vec<Item>>,
     typed: Vec<Place>,
     menu: Option<Drop>,
+    bar: commands::Bar,
 }
 
 #[derive(Clone, Copy)]
@@ -143,6 +147,7 @@ impl FolderWindow {
                 unfiltered: None,
                 typed: Vec::new(),
                 menu: None,
+                bar: commands::Bar::default(),
             }));
             self.tree_shown = false;
             self.tree_focus = false;
@@ -164,6 +169,7 @@ impl FolderWindow {
 
     pub fn seven_place(&mut self, p: Place) {
         if let Some(s) = &mut self.seven {
+            s.bar.held = None;
             s.place = p;
             s.search = empty_search();
             self.field.blur();
@@ -187,7 +193,9 @@ impl FolderWindow {
         Layout::new(self.size, self.maximized)
     }
     pub(super) fn seven_inside(&self) -> Rect {
-        self.layout7().area
+        let area = self.layout7().area;
+        let top = self.seven.as_ref().map_or(0, |s| s.bar.height()).min(area.h);
+        area.inset(0, top, 0, 0)
     }
     fn caption7(&self, basic: bool) -> [(Part, Rect); 3] {
         let w = self.size.0;
@@ -285,6 +293,9 @@ impl FolderWindow {
             }
             return Some(Part::Address);
         }
+        if y < l.area.y + s.bar.height() {
+            return self.command_hit(x, y);
+        }
         if let Some(p) = self.scroll_hit(x, y) {
             return Some(p);
         }
@@ -299,6 +310,7 @@ impl FolderWindow {
             Part::Tool(Tool::Forward) => Some(l.next),
             Part::Address => l.visible(l.field()),
             Part::Go | Part::Seven(Hit::Refresh) => l.visible(l.refresh),
+            Part::Seven(Hit::Button(b)) => self.command_rect(b),
             Part::Seven(Hit::Search) => l.visible(l.input()),
             Part::Seven(Hit::Clear) => l.visible(l.erase),
             Part::Seven(Hit::History) => Some(l.history),
@@ -429,8 +441,17 @@ impl FolderWindow {
     }
 
     pub(super) fn seven_press(&mut self, p: Option<Part>, x: i32) -> Option<Press<Part>> {
+        if self.seven.as_ref()?.bar.focus.is_some()
+            && !matches!(p, Some(Part::Seven(Hit::Button(commands::Button::Title(_)))))
+        {
+            // Closing a transient menu bar moves the list up by a row. Never
+            // let its dismissing press act on the item that moved underneath.
+            self.seven_menu_focus(None);
+            return Some(Press::Done);
+        }
         let l = self.layout7();
         let s = self.seven.as_mut()?;
+        s.bar.held = None;
         if let Some(p @ Part::Seven(Hit::Row(_))) = p {
             return Some(Press::Act(p));
         }
@@ -463,11 +484,32 @@ impl FolderWindow {
                     Some(Press::Done)
                 }
             }
+            Some(p @ Part::Seven(Hit::Button(b))) if let Some(cmd) = b.action() => {
+                let ids = if cmd.acts_on_selection() {
+                    self.view.selected_items().map(|item| item.id.clone()).collect()
+                } else {
+                    Vec::new()
+                };
+                s.bar.held = Some((b, ids));
+                Some(Press::Hold(p))
+            }
+            Some(p @ Part::Seven(Hit::Button(commands::Button::View | commands::Button::Arrow))) => Some(Press::Hold(p)),
             Some(p @ Part::Seven(_)) => Some(Press::Act(p)),
             _ => None,
         }
     }
+    // A folder change clears the press in seven_place. A refresh can keep
+    // the same button under the pointer but replace its selected items.
+    pub(super) fn seven_released(&mut self, b: commands::Button) -> bool {
+        let Some(cmd) = b.action() else { return true };
+        let Some((button, ids)) = self.seven.as_mut().and_then(|s| s.bar.held.take()) else { return false };
+        button == b && (!cmd.acts_on_selection() || ids == self.selected_ids())
+    }
+
     pub(super) fn seven_key(&mut self, key: Key, mods: Mods) -> Option<Vec<Effect<Part>>> {
+        if let Some(e) = self.bar_key(key) {
+            return Some(e);
+        }
         let s = self.seven.as_mut()?;
         if let Some(m) = s.menu.as_mut() {
             let count = m.rows.len();
@@ -487,6 +529,11 @@ impl FolderWindow {
                 _ => s.menu = None,
             }
             return Some(Vec::new());
+        }
+        if mods.ctrl && mods.shift && key == Key::Other(0x4e) && !s.search.focused && !self.field.focused
+            && self.files && !self.bin
+        {
+            return Some(vec![Effect::Activate(Part::Command(Command::Shared(crate::desktop::DesktopCommand::NewFolder)))]);
         }
         // Ctrl+E, Ctrl+F and F3 put the keyboard in the search box (Windows 7's Explorer).
         if (mods.ctrl && matches!(key, Key::Other(0x46 | 0x45)))
@@ -730,6 +777,9 @@ impl FolderWindow {
         if let Some(s) = &mut self.seven {
             s.menu = None;
             s.hot = None;
+            if s.bar.focus.is_some() || s.bar.open.is_some() {
+                self.seven_menu_focus(None);
+            }
         }
     }
     pub(super) fn paint_seven(&self, fb: &mut Framebuffer, theme: &Theme, s: &Seven) {
@@ -794,6 +844,7 @@ impl FolderWindow {
             self.seven_fields(fb, l, s);
         }
         let ft = font();
+        self.paint_commands(fb, s);
         self.seven_files(fb, theme, s);
         if let Some(m) = &s.menu {
             let r = m.at;
@@ -890,7 +941,6 @@ impl FolderWindow {
         let list = self.shown();
         let font = font();
         fb.fill(self.seven_inside(), 0xfffbfbfb);
-        fb.hline(list.x, list.y, list.w, 0xffa9bfd6);
         let mut x = list.x - self.scroll.0;
         let columns = if self.files {
             ["Name", "Date modified", "Type", "Size"]

@@ -87,7 +87,24 @@ pub struct Request<'a> {
     pub titles: &'a [(usize, RECT)],
 }
 
+/// A program may supply its own menu metrics and painter. The same pair
+/// draws live menus and parents kept on screen during a cascade. Coordinates
+/// stay in logical pixels, the returned picture is at the requested scale.
+#[derive(Clone, Copy)]
+pub struct Drawing {
+    pub layout: fn(&Menu) -> MenuLayout,
+    pub paint: fn(&Menu, &MenuLayout, Scale) -> Framebuffer,
+}
+
+fn measure(look: &Look, menu: &Menu, style: MenuStyle, height: i32, drawing: Option<Drawing>) -> MenuLayout {
+    match drawing {
+        Some(d) => (d.layout)(menu),
+        None => paint::layout_menu(look.theme, &look.fonts(), menu, style, height),
+    }
+}
+
 struct Tracking {
+    drawing: Option<Drawing>,
     hwnd: HWND,
     owner: HWND,
     menu: Menu,
@@ -172,7 +189,7 @@ pub fn track(look: &Look, request: Request) -> Ended {
 /// Reports the initial highlighted row and each change while the popup is open, so
 /// the program can describe the current command in its status bar.
 pub fn track_with_selection(look: &Look, request: Request, selected: impl FnMut(Option<usize>)) -> Ended {
-    track_in(look, request, selected, None, false).0
+    track_in(look, request, selected, None, false, None).0
 }
 
 /// A menu window already on the screen, taken up again by `track_in` (a parent menu going on
@@ -197,7 +214,10 @@ struct Kept {
 /// instead of making one; `keep` leaves the window on the screen at the end (the caller destroys
 /// it or hands it to `track_in` again). A menu is never taken off the screen and put back to
 /// show a change: that is a frame with no menu, a blink (the Recycle Bin's menu, 2026-12-06).
-fn track_in(look: &Look, request: Request, mut selected: impl FnMut(Option<usize>), again: Option<Again>, keep: bool) -> (Ended, Option<Kept>) {
+fn track_in(
+    look: &Look, request: Request, mut selected: impl FnMut(Option<usize>),
+    again: Option<Again>, keep: bool, drawing: Option<Drawing>,
+) -> (Ended, Option<Kept>) {
     let look = &menus_look(look);
     let nothing = Ended { outcome: Outcome::Cancelled, pending: None, keyboard: false, rect: RECT::default(), layout: None };
     let closing = |again: &Option<Again>| {
@@ -213,7 +233,7 @@ fn track_in(look: &Look, request: Request, mut selected: impl FnMut(Option<usize
     ensure_class();
     let scale = look.scale;
     let screen = screen_of(request.owner);
-    let layout = paint::layout_menu(look.theme, &look.fonts(), &request.menu, request.style, scale.old_fit(rect_h(&screen)));
+    let layout = measure(look, &request.menu, request.style, scale.old_fit(rect_h(&screen)), drawing);
     let (w, h) = (scale.len(layout.width), scale.len(layout.height));
     // A window taken up again: the still picture it shows now.
     let mut shown_still = None;
@@ -266,6 +286,7 @@ fn track_in(look: &Look, request: Request, mut selected: impl FnMut(Option<usize
     let kept_layout = layout.clone();
     TRACKING.with(|t| {
         *t.borrow_mut() = Some(Tracking {
+            drawing,
             hwnd,
             owner: request.owner,
             menu: request.menu,
@@ -407,9 +428,16 @@ fn tracking<R>(hwnd: HWND, f: impl FnOnce(&mut Tracking) -> R) -> Option<R> {
 
 /// The open menu's picture at the screen's size.
 fn picture(t: &Tracking) -> Framebuffer {
-    let mut fb = Framebuffer::new(t.layout.width, t.layout.height, 0);
-    paint::paint_menu(&mut fb, t.look.theme, &t.look.fonts(), &t.menu, t.style, &t.layout);
-    t.look.scale.enlarge(&fb)
+    draw(&t.look, &t.menu, t.style, &t.layout, t.drawing)
+}
+
+fn draw(look: &Look, menu: &Menu, style: MenuStyle, layout: &MenuLayout, drawing: Option<Drawing>) -> Framebuffer {
+    if let Some(d) = drawing {
+        return (d.paint)(menu, layout, look.scale);
+    }
+    let mut fb = Framebuffer::new(layout.width, layout.height, 0);
+    paint::paint_menu(&mut fb, look.theme, &look.fonts(), menu, style, layout);
+    look.scale.enlarge(&fb)
 }
 
 fn repaint(hwnd: HWND) {
@@ -845,8 +873,10 @@ thread_local! {
 /// the same window, so nothing leaves the screen and comes back. It is drawn again only if its
 /// picture differs from the one it shows (`shown`: the open menu's last picture, for a window not
 /// yet still).
-fn make_still(look: &Look, hwnd: HWND, menu: &Menu, style: MenuStyle, rect: RECT, shown: Option<&Framebuffer>) {
-    let big = still_picture(look, menu, style, rect);
+fn make_still(look: &Look, hwnd: HWND, menu: &Menu, style: MenuStyle, rect: RECT, shown: Option<&Framebuffer>, drawing: Option<Drawing>) {
+    let look = &menus_look(look);
+    let layout = measure(look, menu, style, look.scale.old_fit(rect_h(&rect)) + 1, drawing);
+    let big = draw(look, menu, style, &layout, drawing);
     let same = |a: &Framebuffer, b: &Framebuffer| a.width == b.width && a.height == b.height && a.pixels == b.pixels;
     let changed = STILLS.with(|s| {
         let mut s = s.borrow_mut();
@@ -868,20 +898,12 @@ fn make_still(look: &Look, hwnd: HWND, menu: &Menu, style: MenuStyle, rect: RECT
     }
 }
 
-/// A still menu's picture at the screen's size.
-fn still_picture(look: &Look, menu: &Menu, style: MenuStyle, rect: RECT) -> Framebuffer {
-    let look = &menus_look(look);
-    let layout = paint::layout_menu(look.theme, &look.fonts(), menu, style, look.scale.old_fit(rect_h(&rect)) + 1);
-    let mut fb = Framebuffer::new(layout.width, layout.height, 0);
-    paint::paint_menu(&mut fb, look.theme, &look.fonts(), menu, style, &layout);
-    look.scale.enlarge(&fb)
-}
-
 /// While a submenu is open: its parent's picture and entries. The pointer onto another entry of
 /// the parent lights it at once; resting there `SWITCH_DELAY`, the submenu closes and the parent
 /// goes on from that entry (98's Reference PC: the entry lit at once, the submenu gone about 0.4 s
 /// later; back into the submenu before that, nothing changes).
 struct Parent {
+    drawing: Option<Drawing>,
     still: HWND,
     look: Look,
     menu: Menu,
@@ -943,7 +965,7 @@ fn parent_switch(msg: &MSG, menu_hwnd: HWND) -> Option<usize> {
         if let Some(k) = light {
             let mut shown = p.menu.clone();
             shown.hover = Some(k);
-            make_still(&p.look, p.still, &shown, p.style, p.rect, None);
+            make_still(&p.look, p.still, &shown, p.style, p.rect, None, p.drawing);
         }
         p.waiting.filter(|(_, since)| since.elapsed() >= SWITCH_DELAY).map(|(k, _)| k)
     });
@@ -972,9 +994,20 @@ pub struct CascadeEnd {
 /// without the menu each time, which showed as a blink when the pointer went from entry to entry.)
 pub fn track_cascade(
     look: &Look,
+    request: Request,
+    submenu: &dyn Fn(usize) -> Option<Menu>,
+    selected: impl FnMut(usize, Option<usize>),
+) -> CascadeEnd {
+    track_cascade_in(look, request, submenu, selected, None)
+}
+
+/// Like `track_cascade` with a program's own pictures and metrics.
+pub fn track_cascade_in(
+    look: &Look,
     mut request: Request,
     submenu: &dyn Fn(usize) -> Option<Menu>,
     mut selected: impl FnMut(usize, Option<usize>),
+    drawing: Option<Drawing>,
 ) -> CascadeEnd {
     let scale = look.scale;
     // The parent's window taken up again (and the submenu to close) after a return to it.
@@ -985,7 +1018,7 @@ pub fn track_cascade(
                 if let Some(row) = row {
                     selected(row, None);
                 }
-            }, again.take(), true);
+            }, again.take(), true, drawing);
         let close = |kept: &Option<Kept>| {
             if let Some(k) = kept {
                 close_window(k.hwnd);
@@ -1008,7 +1041,7 @@ pub fn track_cascade(
         let mut shown = parent_menu.clone();
         shown.hover = Some(i);
         let still = kept.hwnd;
-        make_still(look, still, &shown, request.style, rect, Some(&kept.shown));
+        make_still(look, still, &shown, request.style, rect, Some(&kept.shown), drawing);
         let e = layout.rects[i];
         let parent = Rect::new(rect.left, rect.top, rect_w(&rect), rect_h(&rect));
         let r = screen_rect(&rect, e, scale);
@@ -1017,7 +1050,7 @@ pub fn track_cascade(
         let rule = bevel_core::theme::SubmenuPlacement { overlap: scale.len(rule.overlap), margin_bottom: scale.len(rule.margin_bottom), ..rule };
         let screen = screen_of(request.owner);
         let screen = Rect::new(screen.left, screen.top, rect_w(&screen), rect_h(&screen));
-        let child_layout = paint::layout_menu(look.theme, &look.fonts(), &child, request.style, scale.old_fit(screen.h));
+        let child_layout = measure(look, &child, request.style, scale.old_fit(screen.h), drawing);
         let (cx, cy) = bevel_core::layout::place_submenu(
             parent,
             entry,
@@ -1037,6 +1070,7 @@ pub fn track_cascade(
             .collect();
         PARENT.with(|p| {
             *p.borrow_mut() = Some(Parent {
+                drawing,
                 still,
                 look: look.clone(),
                 menu: parent_menu.clone(),
@@ -1049,7 +1083,7 @@ pub fn track_cascade(
         });
         let (inner, child_window) = track_in(look, Request { menu: child, at: (cx, cy), above: None, titles: &[], ..request }, |row| {
             selected(i, row);
-        }, None, true);
+        }, None, true, drawing);
         PARENT.with(|p| p.borrow_mut().take());
         let child_window = child_window.map_or(null_mut(), |k| k.hwnd);
         let back = Again { hwnd: still, rect, close: child_window };
@@ -1098,6 +1132,7 @@ mod tests {
                     let look = crate::look::for_look(Era::Win95, bevel_core::theme::Depth::Sixteen, Scale::ONE);
                     let layout = paint::layout_menu(look.theme, &look.fonts(), &menu, style, 600);
                     let mut t = Tracking {
+                        drawing: None,
                         hwnd: null_mut(),
                         owner: null_mut(),
                         menu,
