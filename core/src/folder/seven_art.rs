@@ -517,6 +517,18 @@ pub(super) fn organize_icon(n: usize, large: bool) -> crate::fb::Icon {
     crate::aero_controls::straight(crate::fb::Icon { width: side as i32, height: side as i32, pixels })
 }
 
+/// New > Folder and Text Document use the same 16 px designs as the file list.
+pub(super) fn new_icon(n: usize, large: bool) -> crate::fb::Icon {
+    let (pic, side) = if large {
+        (MASTERS[(ITEMS.hd - BASE) as usize].pic, 64)
+    } else {
+        (ITEMS.bytes, 16)
+    };
+    let len = side * side * 4;
+    let icon = crate::luna::icon_of(&pic.bytes()[n * len..(n + 1) * len], side as i32);
+    if large { crate::aero_controls::straight(icon) } else { icon }
+}
+
 pub(super) fn draw(fb: &mut Framebuffer, row: &Row, state: i32, r: Rect) {
     crate::aero_controls::lay(fb, row, state, r);
 }

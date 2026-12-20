@@ -6,20 +6,28 @@ use crate::desktop::item_entries;
 use crate::folder::menus::State;
 use crate::paint::{Mark, Menu, MenuEntry};
 
+pub mod context;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Run(Command),
+    Context(context::Choice),
     PinMenu,
     ToggleNavigation,
     Organize,
     Views,
 }
 
+enum Picture {
+    Organize(usize),
+    New(usize),
+}
+
 pub struct Row {
     entry: MenuEntry,
     action: Option<Action>,
     children: Vec<Row>,
-    picture: Option<usize>,
+    picture: Option<Picture>,
 }
 
 fn item(name: &str, action: Option<Action>) -> Row {
@@ -51,13 +59,16 @@ impl Row {
         self
     }
     fn icon(mut self, n: usize) -> Self {
-        self.picture = Some(n);
+        self.picture = Some(Picture::Organize(n));
         self
     }
     fn line(&self, large: bool) -> MenuEntry {
         let mut entry = self.entry.clone();
-        let Some(n) = self.picture else { return entry };
-        let mut image = art7::organize_icon(n, large);
+        let mut image = match self.picture {
+            Some(Picture::Organize(n)) => art7::organize_icon(n, large),
+            Some(Picture::New(n)) => art7::new_icon(n, large),
+            None => return entry,
+        };
         if entry.disabled {
             for p in &mut image.pixels {
                 let grey = ((*p >> 16 & 255) + (*p >> 8 & 255) + (*p & 255)) / 3;
@@ -68,7 +79,10 @@ impl Row {
         entry
     }
     pub fn submenu(&self) -> Option<Menu> {
-        (!self.children.is_empty()).then(|| popup(&self.children, false))
+        self.submenu_at(false)
+    }
+    pub fn submenu_at(&self, large: bool) -> Option<Menu> {
+        (!self.children.is_empty()).then(|| popup(&self.children, large))
     }
     pub fn action(&self, child: Option<usize>) -> Option<Action> {
         if self.entry.disabled {
@@ -83,7 +97,9 @@ impl Row {
 }
 
 pub fn popup(rows: &[Row], large: bool) -> Menu {
-    Menu::new(rows.iter().map(|r| r.line(large)).collect())
+    let mut menu = Menu::new(rows.iter().map(|r| r.line(large)).collect());
+    menu.explorer_bold = true;
+    menu
 }
 
 fn command(b: Button) -> Row {
@@ -92,6 +108,14 @@ fn command(b: Button) -> Row {
         Button::Include | Button::Share => more(b.label(), vec![]),
         _ => item(b.label(), b.action().map(Action::Run)),
     }
+}
+
+fn views(state: &State) -> Vec<Row> {
+    picker::VIEWS.iter().enumerate().map(|(i, name)| {
+        let Some(mode) = picker::mode(i) else { return disabled(name) };
+        let r = run(name, Command::View(mode));
+        if mode == state.mode { r.mark(Mark::Bullet) } else { r }
+    }).collect()
 }
 
 impl FolderWindow {
@@ -218,16 +242,7 @@ impl FolderWindow {
             ],
             Button::Title(2) => {
                 let mut rows = vec![disabled("Status &bar"), sep()];
-                for (i, name) in picker::VIEWS.iter().enumerate() {
-                    let row = match picker::mode(i) {
-                        Some(mode) => {
-                            let r = run(name, Command::View(mode));
-                            if mode == state.mode { r.mark(Mark::Bullet) } else { r }
-                        }
-                        None => disabled(name),
-                    };
-                    rows.push(row);
-                }
+                rows.extend(views(state));
                 rows.extend([
                     sep(),
                     more("Sort b&y", vec![]),

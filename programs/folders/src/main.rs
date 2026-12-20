@@ -16,6 +16,7 @@
 
 mod props;
 mod seven_commands;
+mod seven_context;
 mod seven_window;
 mod tab_tip;
 mod xp_links;
@@ -3801,12 +3802,15 @@ fn tree_tick() {
     for hwnd in kit::windows::<FolderHost>() {
         let (wanted, settled, navigation) = kit::scope::<FolderHost, _>(hwnd, || {
             kit::with::<FolderHost, _>(|h| {
-                if !h.form.tree_shown {
-                    return (Vec::new(), false, h.form.seven_tree_reads());
+                if !h.form.tree_shown && !h.form.seven_pane_visible() {
+                    return (Vec::new(), false, None);
                 }
-                let mut wanted = h.form.tree.wanted();
                 let due: Vec<String> = h.reread.iter().filter(|(at, _)| *at <= now).map(|(_, id)| id.clone()).collect();
                 h.reread.retain(|(at, _)| *at > now);
+                if h.form.is_seven() {
+                    return (Vec::new(), false, h.form.seven_tree_reads_due(due));
+                }
+                let mut wanted = h.form.tree.wanted();
                 wanted.extend(due);
                 let settled = h.settle.is_some_and(|at| at <= now);
                 if settled {
@@ -3904,18 +3908,24 @@ fn tree_command(hwnd: HWND, c: D, by_keyboard: bool) {
         }
         return;
     };
+    let parent = kit::with::<FolderHost, _>(|h| h.form.tree.find(&node.id).and_then(|i| h.form.tree.parent(i)).map(|p| h.form.tree.nodes[p].id.clone())).flatten();
+    run_tree_command(hwnd, node, parent, c, by_keyboard);
+}
+
+fn reread_soon(id: Option<String>) {
+    if let Some(id) = id {
+        let now = std::time::Instant::now();
+        kit::with::<FolderHost, _>(|h| {
+            h.reread.push((now + Duration::from_millis(1500), id.clone()));
+            h.reread.push((now + Duration::from_millis(4000), id));
+        });
+    }
+}
+
+/// Both trees have resolved their own row by id before reaching this point.
+fn run_tree_command(hwnd: HWND, node: pane::Node, parent: Option<String>, c: D, by_keyboard: bool) {
     let Some(target) = node_target(&node) else { return };
     let folder = node_folder(&node);
-    let parent = kit::with::<FolderHost, _>(|h| h.form.tree.find(&node.id).and_then(|i| h.form.tree.parent(i)).map(|p| h.form.tree.nodes[p].id.clone())).flatten();
-    let reread_soon = |id: Option<String>| {
-        if let Some(id) = id {
-            let now = std::time::Instant::now();
-            kit::with::<FolderHost, _>(|h| {
-                h.reread.push((now + Duration::from_millis(1500), id.clone()));
-                h.reread.push((now + Duration::from_millis(4000), id));
-            });
-        }
-    };
     match c {
         // A drive shown locked: Windows' unlock window at once (`unlock_shown_locked`).
         D::Explore | D::Open if unlock_shown_locked(&target) => {}
@@ -4137,8 +4147,9 @@ impl Hosted for FolderHost {
         if kit::with::<FolderHost, _>(|h| h.form.is_seven()).unwrap_or(false) {
             match part {
                 Part::AddressButton => return seven_window::click(hwnd, bevel_core::folder::seven::Hit::Typed),
+                Part::ItemMenu | Part::BackgroundMenu | Part::TreeMenu => return seven_context::show(hwnd),
                 // Keep earlier looks' menus and windows out of this dress.
-                Part::Menu(_) | Part::ItemMenu | Part::BackgroundMenu | Part::TreeMenu
+                Part::Menu(_)
                 | Part::ToolArrow(_) | Part::TitleMenu | Part::KeyMenu | Part::Icon => return,
                 _ => {}
             }
@@ -5863,6 +5874,13 @@ fn go_typed(hwnd: HWND) {
 /// New > Folder or New > Text Document: made in the folder under Windows' own default name and
 /// selected once it shows.
 fn new_item(dir: &Path, folder: bool) {
+    if let Some(id) = make_item(dir, folder) {
+        kit::with::<FolderHost, _>(|h| h.select = Some(id));
+    }
+}
+
+/// A navigation pane command can create an item outside the current list.
+fn make_item(dir: &Path, folder: bool) -> Option<String> {
     let (base, extension) = if folder { ("New folder", "") } else { ("New Text Document", ".txt") };
     let name = bevel_core::desktop::new_name(base, extension, |n| dir.join(n).exists());
     let path = dir.join(&name);
@@ -5870,10 +5888,12 @@ fn new_item(dir: &Path, folder: bool) {
     match made {
         Ok(()) => {
             log("folders: New made an item");
-            let id = path.to_string_lossy().into_owned();
-            kit::with::<FolderHost, _>(|h| h.select = Some(id));
+            Some(path.to_string_lossy().into_owned())
         }
-        Err(e) => log(&format!("folders: New could not make an item: {e}")),
+        Err(e) => {
+            log(&format!("folders: New could not make an item: {e}"));
+            None
+        }
     }
 }
 
@@ -7005,6 +7025,7 @@ fn tick_needed() -> bool {
         kit::scope::<FolderHost, _>(hwnd, || {
             kit::with::<FolderHost, _>(|h| {
                 h.form.slow_rename_waiting() || h.form.seven_tree_pending()
+                    || (h.form.seven_pane_visible() && !h.reread.is_empty())
                     || (h.form.tree_shown && (h.form.tree.has_wanted() || !h.reread.is_empty() || h.settle.is_some()))
             })
         })

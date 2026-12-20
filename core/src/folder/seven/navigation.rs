@@ -53,6 +53,23 @@ pub enum Zone {
     Below,
     Thumb,
 }
+
+/// The pane can show a link to a folder, a group, or the folder itself.
+/// In particular, Remove on a favorite must never delete its destination.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Favorites, Favorite, Recent, Libraries, Library, Computer, Network, Drive, Folder, Member,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PaneTarget {
+    pub id: String,
+    pub role: Role,
+    pub place: Option<Place>,
+    pub open: bool,
+    pub expandable: bool,
+    instance: u64,
+}
 impl Zone {
     fn part(self) -> Part {
         Part::Seven(Hit::Pane(self))
@@ -88,6 +105,35 @@ fn node(id: &str, name: &str, kind: NodeKind, has_rows: bool) -> NodeSpec {
 }
 
 impl Navigation {
+    pub(super) fn context(&self, i: usize) -> Option<PaneTarget> {
+        if !self.shown || !self.slots.contains(&Some(i)) { return None; }
+        let node = self.tree.nodes.get(i)?;
+        let (role, place) = match node.id.as_str() {
+            PC => (Role::Computer, Some(Place::MyComputer)),
+            DESK => (Role::Favorite, Some(Place::Desktop)),
+            LIB => (Role::Libraries, None),
+            NET => (Role::Network, None),
+            RECENT => (Role::Recent, None),
+            id => {
+                let role = match id {
+                    FAV => Role::Favorites,
+                    DOWNLOADS => Role::Favorite,
+                    // A second listing of a mapped drive is a link. Its
+                    // synthetic id must never be used as a file system path.
+                    _ if id.starts_with("::7-share:") => Role::Member,
+                    _ if LIBRARIES.iter().any(|&(k, _)| k == id) => Role::Library,
+                    _ if matches!(node.kind, NodeKind::Drive(_)) => Role::Drive,
+                    _ if node.kind == NodeKind::Folder => Role::Folder,
+                    _ => Role::Member,
+                };
+                (role, self.target(id).map(|t| Place::Folder(t.to_owned())))
+            }
+        };
+        Some(PaneTarget {
+            id: node.id.clone(), role, place, open: node.open, expandable: node.has_rows, instance: self.instance,
+        })
+    }
+
     pub(super) fn new(place: &Place) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         use NodeKind::*;
@@ -385,6 +431,32 @@ impl FolderWindow {
     pub fn seven_pane_visible(&self) -> bool {
         self.seven.as_ref().is_some_and(|s| s.nav.shown)
     }
+
+    pub(super) fn context_focus(&mut self) -> Option<(PaneTarget, Rect)> {
+        let l = self.nav_layout()?;
+        let n = &mut self.seven.as_mut()?.nav;
+        let i = n.tree.sel;
+        n.reveal(i, l.page);
+        Some((n.context(i)?, self.nav_rect(Zone::Row(i))?))
+    }
+
+    /// Repeat the lookup after the modal loop. Resolving a link or rereading
+    /// a branch can have changed the destination while its menu was open.
+    pub fn seven_context_node(&self, target: &PaneTarget) -> Option<crate::folder::pane::Node> {
+        let nav = &self.seven.as_ref()?.nav;
+        let i = nav.tree.find(&target.id)?;
+        (nav.context(i)? == *target).then(|| nav.tree.nodes[i].clone())
+    }
+
+    pub fn seven_toggle_branch(&mut self, target: &PaneTarget) {
+        let Some(l) = self.nav_layout() else { return };
+        let Some(s) = self.seven.as_mut() else { return };
+        if let Some(i) = s.nav.tree.find(&target.id)
+            && s.nav.context(i).as_ref() == Some(target)
+        {
+            s.nav.toggle(i, l.page);
+        }
+    }
     pub fn seven_toggle_pane(&mut self) {
         if let Some(s) = self.seven.as_mut() {
             s.nav.shown = !s.nav.shown;
@@ -399,8 +471,13 @@ impl FolderWindow {
         self.seven.as_ref().is_some_and(|s| s.nav.shown && s.nav.pending)
     }
     pub fn seven_tree_reads(&mut self) -> Option<(u64, Vec<String>)> {
+        self.seven_tree_reads_due(Vec::new())
+    }
+    /// The shared tree timer also requests a reread after file commands.
+    /// Only reread actual folders still represented by this pane.
+    pub fn seven_tree_reads_due(&mut self, due: Vec<String>) -> Option<(u64, Vec<String>)> {
         let n = &mut self.seven.as_mut()?.nav;
-        if !n.shown || !std::mem::take(&mut n.pending) {
+        if !n.shown || !std::mem::take(&mut n.pending) && due.is_empty() {
             return None;
         }
         let mut ids = n.tree.wanted();
@@ -409,6 +486,14 @@ impl FolderWindow {
         if !n.links_requested {
             n.links_requested = true;
             ids.insert(0, LINKS.into());
+        }
+        for id in due {
+            if !id.starts_with("::") && !ids.contains(&id)
+                && let Some(i) = n.tree.find(&id)
+                && matches!(n.tree.nodes[i].kind, NodeKind::Folder | NodeKind::Drive(_))
+            {
+                ids.push(id);
+            }
         }
         Some((n.instance, ids))
     }
@@ -566,7 +651,10 @@ impl FolderWindow {
             }
             let node = &n.tree.nodes[i];
             let hot = over.and_then(Zone::index) == Some(i);
-            let selected = i == n.tree.sel;
+            let selected = match s.context.as_ref().and_then(|request| request.pane()) {
+                Some(target) => node.id == target.id,
+                None => i == n.tree.sel,
+            };
             let focus = n.focus && self.active;
             if selected || hot {
                 let state = if selected { if hot { 3 } else { i32::from(focus) } } else { 2 };

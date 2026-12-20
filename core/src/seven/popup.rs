@@ -19,9 +19,9 @@
 //! - **Tooltips**: the theme's Tooltip face (881), letters in 575757.
 //!
 //! PROVISIONAL: past 200% every measured length goes on by its last step; the row under the
-//! pointer across the whole entry (no capture shows one); the access keys' underline; a bold entry
-//! drawn in the regular letters (no bold Segoe UI is stored); the menu's shadow (Windows draws it
-//! outside the menu's window) is not drawn; the see-through corners of the list and the tooltip
+//! pointer across the whole entry (no capture shows one); the access keys' underline;
+//! only Explorer has its bold default action; the menu's shadow (Windows draws it outside
+//! the menu's window) is not drawn; the see-through corners of the list and the tooltip
 //! stand over a fixed colour.
 
 use super::Dpi;
@@ -175,7 +175,9 @@ pub fn layout(menu: &Menu, dpi: Dpi) -> MenuLayout {
         .map(|e| {
             let (text, shortcut) = e.parts();
             let (name, _) = split_access_key(text);
-            let label = if translated { super::menu::label_width(&name) } else { font.measure(&name) };
+            let label = if e.bold && menu.explorer_bold && !menu.vista {
+                crate::text::segoe_bold(dpi.segoe_px()).measure(&name)
+            } else if translated { super::menu::label_width(&name) } else { font.measure(&name) };
             label + shortcut.map_or(0, |s| font.measure(s) + 16)
         })
         .max()
@@ -282,6 +284,7 @@ pub fn paint(fb: &mut Framebuffer, menu: &Menu, l: &MenuLayout, dpi: Dpi) {
             _ => TEXT,
         };
         let (text, shortcut) = e.parts();
+        let font = if e.bold && menu.explorer_bold && !menu.vista { crate::text::segoe_bold(dpi.segoe_px()) } else { font };
         let y = text_top(font, r.y, r.h, TEXT_DY);
         draw_label(fb, font, g.text_x, y, text, color, menu.show_keys);
         if let Some(s) = shortcut {

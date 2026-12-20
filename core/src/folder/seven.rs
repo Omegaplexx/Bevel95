@@ -6,6 +6,7 @@ use super::*;
 use crate::aero_controls::{self as aero, Glass};
 
 pub mod commands;
+pub mod context;
 pub mod navigation;
 
 pub const TOP: i32 = 65;
@@ -83,6 +84,7 @@ pub(super) struct Seven {
     menu: Option<Drop>,
     bar: commands::Bar,
     nav: navigation::Navigation,
+    pub(super) context: Option<context::Request>,
 }
 
 #[derive(Clone, Copy)]
@@ -158,12 +160,16 @@ impl FolderWindow {
             glass.active = self.active;
             if let Some(s) = self.seven.as_mut() {
                 s.glass = glass;
-                if s.place != place { s.nav.follow(&place); }
+                if s.place != place {
+                    s.context = None;
+                    s.nav.follow(&place);
+                }
                 s.place = place;
                 return;
             }
             self.seven = Some(Box::new(Seven {
                 nav: navigation::Navigation::new(&place),
+                context: None,
                 glass,
                 place,
                 hot: None,
@@ -193,6 +199,7 @@ impl FolderWindow {
 
     pub fn seven_place(&mut self, p: Place) {
         if let Some(s) = &mut self.seven {
+            s.context = None;
             s.bar.held = None;
             s.nav.follow(&p);
             s.place = p;
@@ -472,6 +479,7 @@ impl FolderWindow {
     }
 
     pub(super) fn seven_press(&mut self, p: Option<Part>, x: i32, y: i32) -> Option<Press<Part>> {
+        self.seven.as_mut()?.context = None;
         if self.seven.as_ref()?.bar.focus.is_some()
             && !matches!(p, Some(Part::Seven(Hit::Button(commands::Button::Title(_)))))
         {
@@ -546,6 +554,12 @@ impl FolderWindow {
     pub(super) fn seven_key(&mut self, key: Key, mods: Mods) -> Option<Vec<Effect<Part>>> {
         if let Some(e) = self.bar_key(key) {
             return Some(e);
+        }
+        if let Some(s) = &self.seven
+            && (key == Key::Other(VK_APPS) || key == Key::Other(VK_F10) && mods.shift)
+            && s.menu.is_none() && !self.field.focused && !s.search.focused
+        {
+            return Some(self.seven_keyboard_context());
         }
         if let Some(e) = self.nav_key(key, mods) { return Some(e); }
         let s = self.seven.as_mut()?;
@@ -815,6 +829,7 @@ fn caption_button(fb: &mut Framebuffer, s: &Seven, r: Rect, part: Part, down: bo
 impl FolderWindow {
     pub(super) fn seven_dismiss(&mut self) {
         if let Some(s) = &mut self.seven {
+            s.context = None;
             s.nav.focus = false;
             s.menu = None;
             s.hot = None;

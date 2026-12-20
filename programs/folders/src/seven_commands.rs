@@ -19,11 +19,11 @@ use windows_sys::Win32::UI::{
     WindowsAndMessaging::WM_LBUTTONDOWN,
 };
 
-fn popup_layout(menu: &Menu) -> MenuLayout {
+pub(super) fn popup_layout(menu: &Menu) -> MenuLayout {
     popup::layout(menu, Dpi::P100)
 }
 
-fn popup_picture(menu: &Menu, l: &MenuLayout, scale: Scale) -> Framebuffer {
+pub(super) fn popup_picture(menu: &Menu, l: &MenuLayout, scale: Scale) -> Framebuffer {
     if scale.quarters() > 4 && aero_controls::upscaled() {
         let letters = if aero_controls::smooth_letters(false) {
             seven4::bar::Letters::Smooth
@@ -182,7 +182,7 @@ fn track(hwnd: HWND, b: B, keys: bool) -> Option<(B, bool)> {
     let action = if views { Action::Run(Command::View(picker::mode(i)?)) } else { rows.get(i)?.action(child)? };
     match action {
         Action::Run(cmd) if cmd.runs_after_menu(|| reselect(&held)) => run(hwnd, cmd, ended.keyboard),
-        Action::Run(_) => {}
+        Action::Run(_) | Action::Context(_) => {}
         Action::PinMenu => kit::update::<FolderHost>(|h| h.form.seven_pin_menu()),
         Action::ToggleNavigation => kit::update::<FolderHost>(|h| h.form.seven_toggle_pane()),
         Action::Organize => return Some((B::Organize, ended.keyboard)),

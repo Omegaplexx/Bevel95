@@ -473,6 +473,7 @@ impl FolderWindow {
     /// extension question is up is not given up: the caller does not switch then). Kept: the
     /// selection, the focus, the scroll place, the view and what is shown.
     pub fn forget_passing(&mut self) {
+        if let Some(s) = &mut self.seven { s.context = None; }
         self.pressed = None;
         self.chosen = None;
         self.right_hit = false;
@@ -3503,6 +3504,9 @@ impl Form for FolderWindow {
         if !down && std::mem::take(&mut self.skip_right_up) {
             return Vec::new();
         }
+        if self.is_seven() {
+            return self.seven_context_button(part, down, x, y);
+        }
         if let Some(p @ (Part::Tab(_) | Part::TabRow | Part::TabClose)) = part {
             if down {
                 return Vec::new();
@@ -3722,6 +3726,7 @@ impl Form for FolderWindow {
                 self.view.drag_to(&font, x, y);
             }
             if self.view.dragging() {
+                if let Some(s) = &mut self.seven { s.context = None; }
                 self.drag_out = true;
             }
             return false;

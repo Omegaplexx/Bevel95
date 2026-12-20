@@ -659,8 +659,16 @@ fn lay_line<'a>(
 /// The underline of a complete popup label, in screen pixels. A key at the
 /// end of a translation can be well past the 1x advances times the scale.
 pub(super) fn key_line(scale: Scale, how: Letters, dpi: crate::seven::Dpi, cell: (i32, i32), text: &str, key: usize) -> Option<Rect> {
+    access_line(scale, how, dpi, cell, text, key, |p| crate::text::segoe(p, false))
+}
+
+pub(super) fn bold_key_line(scale: Scale, how: Letters, dpi: crate::seven::Dpi, cell: (i32, i32), text: &str, key: usize) -> Option<Rect> {
+    access_line(scale, how, dpi, cell, text, key, crate::text::segoe_bold)
+}
+
+fn access_line(scale: Scale, how: Letters, dpi: crate::seven::Dpi, cell: (i32, i32), text: &str, key: usize, stored: fn(i32) -> &'static Font) -> Option<Rect> {
     let (i, ch) = text.char_indices().nth(key)?;
-    let run = lay_line(scale, how, dpi.letters(false), dpi.segoe_px(), |p| crate::text::segoe(p, false), cell, text, Rect::default(), false, None);
+    let run = lay_line(scale, how, stored(dpi.segoe_px()), dpi.segoe_px(), stored, cell, text, Rect::default(), false, None);
     let x = run.pen(i);
     let y = run.y + (f64::from(run.font.ascent) * run.f).round() as i32 + scale.at(1);
     Some(Rect::new(x, y, (run.pen(i + ch.len_utf8()) - x).max(1), scale.at(1)))

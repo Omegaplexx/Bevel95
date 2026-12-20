@@ -5420,6 +5420,50 @@ fn seven_folder_caption(out: &mut Vec<Case>) {
         regions: vec![region((8, 0), Rect::new(130, 74, w - 16, 30))],
         ours, masks: vec![], vga: false,
     });
+    seven_folder_menus(out, &mut window);
+}
+
+/// Windows 7 Basic at 96 dpi. Compare the frames, gutters, separators, row
+/// spacing and active submenu arrows. The emulator's ClearType steps differ,
+/// and a command without a handler in Bevel95 also has a grey arrow.
+fn seven_folder_menus(out: &mut Vec<Case>, window: &mut bevel_core::folder::FolderWindow) {
+    use bevel_core::{
+        desktop::ItemKind::{File, Folder},
+        folder::seven::commands::menus::{self, context},
+        kit::{Button, Form},
+        paint::EntryKind,
+        seven::{Dpi, popup},
+    };
+    let mut state = window.menu_state(false);
+    state.files = true;
+    let blank = context::background(&state, window.view.sorted());
+    let mut items = |kinds, text| {
+        state.kinds = kinds;
+        context::items(&state, Default::default(), text)
+    };
+    window.button(Button::Right, true, 75, 115);
+    window.button(Button::Right, false, 75, 115);
+    let favorites = context::pane(window.seven_context().unwrap().pane().unwrap(), false, false);
+    for (name, file, rows, (x, y)) in [
+        ("vm-win7-explorer-file", "vm/win7/explorer/context-20261220/file-ready.png", items(vec![File], true), (334, 254)),
+        ("vm-win7-explorer-folder", "vm/win7/explorer/context-20261220/folder.png", items(vec![Folder], false), (334, 210)),
+        ("vm-win7-explorer-mixed", "vm/win7/explorer/context-20261220/mixed.png", items(vec![Folder, File], false), (334, 253)),
+        ("vm-win7-explorer-blank", "vm/win7/explorer/context-20261220/blank.png", blank, (414, 328)),
+        ("vm-win7-explorer-favorites", "vm/win7/explorer/context-20261220/favorites.png", favorites, (189, 190)),
+    ] {
+        let m = menus::popup(&rows, false);
+        let l = popup::layout(&m, Dpi::P100);
+        let mut ours = Framebuffer::new(l.width, l.height, 0);
+        popup::paint(&mut ours, &m, &l, Dpi::P100);
+        let mut masks = vec![Rect::new(x, y, 20, 26)];
+        for (r, e) in l.rects.iter().zip(&m.entries) {
+            if e.kind != EntryKind::Separator {
+                let right = if e.disabled && e.kind == EntryKind::Submenu { 10 } else { 22 };
+                masks.push(Rect::new(x + 33, y + r.y + 2, l.width - 33 - right, r.h - 4));
+            }
+        }
+        out.push(Case { name, file, regions: vec![whole(&ours, (x, y))], ours, masks, vga: false });
+    }
 }
 
 /// Whole Windows 95 folder windows against the Reference PC (`vm/win95-truecolor-folder-*`): the

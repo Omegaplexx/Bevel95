@@ -83,6 +83,45 @@ fn drives_are_lazy_and_answers_belong_to_one_window() {
 }
 
 #[test]
+fn a_pane_context_menu_cannot_follow_a_replacement_row() {
+    use bevel_core::{folder::seven::commands::menus::{Action, context::{self, Choice}}, kit::Button};
+    let (mut f, id) = window();
+    toggle(&mut f, 21, 346);
+    f.seven_tree_reads();
+    f.seven_tree_rows(id, PC, Some(vec![row(r"D:\", "Disk", NodeKind::Drive(DriveKind::Fixed), true)]));
+    toggle(&mut f, 31, 367);
+    f.seven_tree_reads();
+    f.seven_tree_rows(id, r"D:\", Some(vec![row(r"D:\Home", "Home", NodeKind::Folder, false)]));
+    f.button(Button::Right, true, 75, 388);
+    assert_eq!(f.button(Button::Right, false, 75, 388), [Effect::Activate(Part::TreeMenu)]);
+    let t = f.seven_context().unwrap().pane().unwrap().clone();
+    assert_eq!(f.seven_context_node(&t).unwrap().id, r"D:\Home");
+    let delete = Action::Context(Choice::OnNode(D::Delete));
+    assert!(context::pane(&t, false, false).iter().any(|r| r.action(None) == Some(delete)));
+    let due = [r"D:\", r"D:\", r"D:\Missing", PC].map(String::from);
+    assert_eq!(f.seven_tree_reads_due(due.into()), Some((id, vec![r"D:\".into()])));
+    f.seven_tree_rows(id, r"D:\", Some(vec![row(r"D:\Other", "Other", NodeKind::Folder, false)]));
+    assert!(f.seven_context_node(&t).is_none());
+}
+
+#[test]
+fn a_second_listing_of_a_mapped_drive_is_a_link_not_a_path() {
+    use bevel_core::{folder::seven::{commands::menus::context, navigation::Role}, kit::Button};
+    let (mut f, id) = window();
+    toggle(&mut f, 21, 388);
+    f.seven_tree_reads();
+    f.seven_tree_rows(id, NET, Some(vec![row(r"::7-share:Z:\", "Share", NodeKind::Drive(DriveKind::Network), false)]));
+    f.button(Button::Right, true, 75, 409);
+    assert_eq!(f.button(Button::Right, false, 75, 409), [Effect::Activate(Part::TreeMenu)]);
+    let t = f.seven_context().unwrap().pane().unwrap();
+    assert_eq!(t.role, Role::Member);
+    assert_eq!(t.place, Some(Place::Folder(r"Z:\".into())));
+    let rows = context::pane(t, true, false);
+    assert_eq!(rows.iter().filter(|r| r.action(None).is_some()).count(), 1);
+    assert!(rows.iter().all(|r| r.submenu().is_none()));
+}
+
+#[test]
 fn moving_to_another_folder_cancels_a_held_shortcut() {
     let (mut f, _) = window();
     let mut c = Controller::<Part>::default();

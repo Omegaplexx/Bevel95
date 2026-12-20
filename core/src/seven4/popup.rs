@@ -190,7 +190,19 @@ pub fn upscale_popup(menu: &Menu, l: &MenuLayout, dpi: Dpi, scale: Scale, how: L
             None if e.kind == EntryKind::Submenu => w - 19 - 2,
             None => w - g.border - 2,
         };
-        label(&mut fb, scale, how, dpi, (g.text_x, y), text, color, menu.show_keys, clip, right);
+        if e.bold && menu.explorer_bold && !menu.vista {
+            let bold = crate::text::segoe_bold(dpi.segoe_px());
+            let y = sp::text_top(bold, r.y, r.h, sp::TEXT_DY);
+            let (plain, key) = split_access_key(text);
+            super::menu::letters_bold(&mut fb, scale, how, bold, dpi.segoe_px(), (g.text_x, y), &plain, color, clip);
+            if let Some(k) = key.filter(|_| menu.show_keys)
+                && let Some(line) = super::menu::bold_key_line(scale, how, dpi, (g.text_x, y), &plain, k)
+            {
+                fb.fill(line, color);
+            }
+        } else {
+            label(&mut fb, scale, how, dpi, (g.text_x, y), text, color, menu.show_keys, clip, right);
+        }
         if let Some(s) = shortcut {
             letters_within(&mut fb, scale, how, font, dpi.segoe_px(), false, (w - shortcut_right - font.measure(s), y), s, color, false, clip, Limit::at(w - g.border));
         }
