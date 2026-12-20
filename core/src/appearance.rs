@@ -164,6 +164,13 @@ pub fn schemes(era: Era) -> Vec<(&'static str, Palette)> {
     }
     let table = if era == Era::Win2000 { schemes::WIN2000 } else { schemes::WIN9X };
     list.extend(table.iter().map(|&(name, values)| (name, Palette(values.map(rgb)))));
+    // Windows 3.1 CONTROL.INI (see theme-spec.md). Solid captions, silver buttons.
+    list.push(("Hotdog Stand", Palette([
+        0xffff00, 0xc0c0c0, 0x000000, 0xdfdfdf, 0xffffff, 0x808080, 0x000000,
+        0x000000, 0x000000, 0xffffff, 0xff0000, 0xff0000, 0xffffff,
+        0xff0000, 0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0xffff00, 0x000000,
+    ].map(rgb))));
+    list.sort_by_key(|&(name, _)| name);
     list
 }
 
@@ -183,6 +190,17 @@ mod tests {
         }
         for bad in ["", "ffff", "ff0000", &"ffffff,".repeat(COUNT), &"+fffff,".repeat(COUNT)] {
             assert!(Palette::parse(bad).is_none());
+        }
+    }
+
+    #[test]
+    fn hotdog_stand_keeps_the_windows_31_colours() {
+        for era in Era::ALL {
+            let p = schemes(era).into_iter().find(|s| s.0 == "Hotdog Stand").unwrap().1;
+            let c = p.theme(crate::theme::theme(era)).colors;
+            assert_eq!((c.desktop, c.window, c.window_text), (rgb(0xffff00), rgb(0xff0000), rgb(0xffffff)));
+            assert_eq!((c.face, c.menu, c.menu_text), (rgb(0xc0c0c0), rgb(0xffffff), rgb(0)));
+            assert_eq!(c.captions.unwrap()[1], [rgb(0xff0000), rgb(0xff0000), rgb(0xffffff)]);
         }
     }
 

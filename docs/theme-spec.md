@@ -89,6 +89,13 @@ from [Windows System Colours Reference](https://www.quppa.net/syscol/), plus Win
 Classic using the 98 base colors. These are color presets only. Size and font variants
 are omitted. The alternative palettes have yet to be checked against the reference PCs.
 
+Hotdog Stand is an extra scheme from Windows 3.1. The
+[CONTROL.INI values](https://betawiki.net/wiki/Template:Color_scheme_preview/doc#Windows_3.1_scheme)
+and [Color sample](https://blog.codinghorror.com/a-tribute-to-the-windows-31-hot-dog-stand-color-scheme/)
+give a yellow desktop, white on red windows, black active and red inactive captions,
+white menus and silver buttons. For roles missing in 3.1, both ends of each caption
+match, the extra bevels use the 95 defaults and tips use black on yellow.
+
 Editing 3D Objects changes the taskbar, buttons and dialog surfaces together. Menu follows
 if it matched the old surface. The four bevel colors start from the new surface mixed
 towards white (25% light, 55% highlight) and black (35% shadow, 80% dark shadow).
