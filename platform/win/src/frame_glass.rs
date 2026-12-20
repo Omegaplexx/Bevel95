@@ -11,14 +11,21 @@ use crate::bar::with_app;
 
 /// Posted, never set: a read of the glass behind the window came back, or a window moved.
 pub const GLASS_TIMER: usize = 5;
+/// Set, once at a time: the next read of a long run of changes (`PACE_MS`, `Slot::pace`).
+pub const GLASS_PACE: usize = 6;
 
 /// Under Aero with Enable transparency, a sheet's live glass (`ask_glass`): the window it is for,
 /// a read on the glass's thread under way and another asked meanwhile, what the last glass was
 /// made from (the window's place, the colour, the screen round it), and the new glass to take.
 /// What a glass was made from is only the screen under the frame's four strips (`strips`): a
 /// change under the client, where no glass shows, reads nothing again. `run` counts the reads in
-/// a row that found a change (a video playing behind the frame): after `RUN_MOST` the sheet waits
-/// for the next window event (`screen_changed`), and reads come at most every `READ_GAP_MS`.
+/// a row that found a change (a video playing behind the frame): after `RUN_MOST` the reads go on
+/// only `PACE_MS` apart while the screen behind keeps changing (`paced`: that timer is set), until
+/// a read finds nothing new; a window event (`screen_changed`) or the window's own move brings back
+/// the quick pace. Reads come at most every `READ_GAP_MS`, one at a time, and the next is asked only
+/// once the window took the last glass (painted it): never faster than the window presents.
+/// (The bar's own glass follows the same rule, `glass::serve`: read after each window event, made
+/// again only when what it is blurred from changed, reads going on while it keeps changing.)
 struct Reads {
     generation: u64,
     scale: Scale,
@@ -28,14 +35,24 @@ struct Reads {
     from: Option<(Rect, Colorization, std::sync::Arc<[u32]>, Rect)>,
     ready: Option<Glass>,
     run: u32,
+    paced: bool,
 }
 
 const NO_READS: Reads =
-    Reads { generation: 0, scale: Scale::ONE, hwnd: 0, pending: false, again: false, from: None, ready: None, run: 0 };
-/// Reads in a row that found a change before the sheet waits for a window event.
+    Reads { generation: 0, scale: Scale::ONE, hwnd: 0, pending: false, again: false, from: None, ready: None, run: 0, paced: false };
+/// Reads in a row that found a change before the reads slow to `PACE_MS`.
 const RUN_MOST: u32 = 8;
 /// The least time between two reads of a sheet's glass.
 const READ_GAP_MS: u64 = 50;
+/// The time between two reads while the screen behind keeps changing after `RUN_MOST` (four a
+/// second: a video playing behind the frame is followed, at a quarter of the quick pace's cost).
+const PACE_MS: u32 = 250;
+
+/// What `ask_glass` does now: read (`true`), or wait for the pace's timer (a long run of changes,
+/// not asked by that timer).
+fn reads_now(run: u32, by_pace: bool) -> bool {
+    run < RUN_MOST || by_pace
+}
 
 #[derive(Clone, Copy)]
 pub enum Slot {
@@ -86,7 +103,21 @@ impl Slot {
                 return;
             }
         }
-        ask_glass(self, hwnd);
+        ask_glass(self, hwnd, false);
+    }
+
+    /// The pace's timer ran out (`GLASS_PACE`): the next read of a long run of changes.
+    pub fn pace(self, hwnd: HWND) {
+        // SAFETY: our own window's timer (none set: nothing happens).
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::KillTimer(hwnd, GLASS_PACE) };
+        {
+            let mut r = self.reads();
+            if r.hwnd != hwnd as usize {
+                return;
+            }
+            r.paced = false;
+        }
+        ask_glass(self, hwnd, true);
     }
 
     pub fn refresh(self, hwnd: HWND, frame: &mut Option<Glass>, s: Scale) {
@@ -129,7 +160,7 @@ impl Slot {
             }
             r.ready.take()
         };
-        ask_glass(self, hwnd);
+        ask_glass(self, hwnd, false);
         let Some(glass) = ready else { return false };
         *now = Glass { active: now.active, ..glass };
         true
@@ -155,7 +186,7 @@ fn live_glass() -> bool {
 /// glass made again (only the frame's strips blurred) only when the screen, the window's place or
 /// the colour changed; then the window is told (`GLASS_TIMER`) and asks once more. Called when the
 /// window opens or moves, the look changes, or another window moves (`glass::follow`).
-fn ask_glass(slot: Slot, hwnd: HWND) {
+fn ask_glass(slot: Slot, hwnd: HWND, by_pace: bool) {
     // As the bar's glass: nothing read while it may not be (a fullscreen program in front, the bar
     // hidden or auto-hidden).
     if !live_glass() || !crate::glass::reading_allowed() {
@@ -168,9 +199,14 @@ fn ask_glass(slot: Slot, hwnd: HWND) {
         if r.hwnd != hwnd as usize {
             return;
         }
-        // A run of changes (something moving behind the frame): no more reads until a window
-        // event (`screen_changed`) or the window's own move starts a new run.
-        if r.run >= RUN_MOST {
+        // A long run of changes (a video behind the frame): the next read only when the pace's
+        // timer runs out (one set at a time), until a read finds nothing new.
+        if !reads_now(r.run, by_pace) {
+            if !r.paced {
+                r.paced = true;
+                // SAFETY: our own window; a timer of its own (`Slot::pace` takes it off).
+                unsafe { windows_sys::Win32::UI::WindowsAndMessaging::SetTimer(hwnd, GLASS_PACE, PACE_MS, None) };
+            }
             return;
         }
         if r.pending {
@@ -332,6 +368,19 @@ mod tests {
         assert_ne!(r.generation, generation);
         assert!(!r.pending && !r.again && r.ready.is_none() && r.from.is_none());
         assert_eq!(r.run, 0);
+    }
+
+    /// 2026-12-20 (the person: in 7 the glass follows what is behind it): a run of changes no longer
+    /// stops the reads after `RUN_MOST`; they go on at the pace's timer while the screen keeps
+    /// changing. A still screen stops them at once (a read that finds nothing new: `run` 0).
+    #[test]
+    fn a_long_run_of_changes_goes_on_at_the_slow_pace() {
+        for run in 0..RUN_MOST {
+            assert!(reads_now(run, false), "run {run}: read at once");
+        }
+        assert!(!reads_now(RUN_MOST, false), "a long run: wait for the pace's timer");
+        assert!(reads_now(RUN_MOST + 40, true), "the pace's timer reads");
+        assert!(PACE_MS >= 4 * READ_GAP_MS as u32, "the slow pace is at most a quarter of the quick one");
     }
 
     /// What a sheet's glass is made from: a change under the middle of its client (a video playing

@@ -17,7 +17,7 @@ use bevel_core::properties::{Page, Part, Properties, PropertiesWindow, Sheet, Va
 use windows_sys::Win32::UI::Shell::{SHARD_PIDL, SHAddToRecentDocs};
 
 use crate::bar::{self, with_app};
-use crate::frame_glass::{GLASS_TIMER, Slot};
+use crate::frame_glass::{GLASS_PACE, GLASS_TIMER, Slot};
 use crate::kit::{self, Hosted};
 use crate::log::log;
 use crate::util::take_focus;
@@ -132,6 +132,12 @@ impl<const OWN: bool> Hosted for SheetHost<OWN> {
         if id == GLASS_TIMER {
             let Some(hwnd) = kit::hwnd::<Self>() else { return false };
             return Slot::sheet(OWN).take(hwnd, &mut self.form.seven);
+        }
+        if id == GLASS_PACE {
+            if let Some(hwnd) = kit::hwnd::<Self>() {
+                Slot::sheet(OWN).pace(hwnd);
+            }
+            return false;
         }
         if id == PULSE_TIMER {
             // A pulse's step is not an event that may have changed a control: the fades' timer
