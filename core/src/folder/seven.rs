@@ -7,6 +7,7 @@ use crate::aero_controls::{self as aero, Glass};
 
 pub mod commands;
 pub mod context;
+mod headers;
 pub mod navigation;
 
 pub const TOP: i32 = 65;
@@ -335,7 +336,12 @@ impl FolderWindow {
         if let Some(p) = self.scroll_hit(x, y) {
             return Some(p);
         }
-        self.shown().contains(x, y).then_some(Part::List)
+        let list = self.shown();
+        if !list.contains(x, y) { return None; }
+        if self.view.mode() == ViewMode::Details && y < list.y + self.header_h() {
+            return self.seven_header_hit(x);
+        }
+        Some(Part::List)
     }
 
     pub(super) fn seven_rect(&self, p: Part) -> Option<Rect> {
@@ -469,6 +475,9 @@ impl FolderWindow {
     }
 
     pub(super) fn seven_drag(&mut self, part: Part, x: i32) -> Option<bool> {
+        if self.is_seven() && let Part::Divider(k) = part {
+            return Some(self.seven_resize_column(k, x));
+        }
         let l = self.layout7();
         let s = self.seven.as_mut()?;
         match part {
@@ -998,23 +1007,7 @@ impl FolderWindow {
         let list = self.shown();
         let font = font();
         fb.fill(self.seven_inside(), 0xfffbfbfb);
-        let mut x = list.x - self.scroll.0;
-        let columns = if self.files {
-            ["Name", "Date modified", "Type", "Size"]
-        } else {
-            ["Name", "Type", "Total Size", "Free Space"]
-        };
-        for (k, width) in self.view.columns.iter().copied().enumerate().take(4) {
-            if x >= list.x && x < list.right() - 16 {
-                let width = width.min(list.right() - x);
-                let room = Rect::new(x + 8, list.y + 5, (width - 14).max(0), 16);
-                crate::kit_letters::cell(fb, font, room, columns[k], 0xff4c607a);
-                if x + width < list.right() {
-                    fb.vline(x + width, list.y + 1, 20, 0xffe5eaf5);
-                }
-            }
-            x += width;
-        }
+        self.seven_headers(fb, list, s);
         let region = self.rows_area();
         if self.view.items.is_empty() {
             let text = if s.unfiltered.is_some() { "No items match your search." } else { "This folder is empty." };

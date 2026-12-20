@@ -68,6 +68,8 @@ pub struct LetterOp {
     /// Drawn at 1x in Windows 7's own Segoe UI (the Explorer's lines): its sheets at the final size
     /// are only a few per cent wider, and the line is never made smaller (`laid_text`).
     segoe: bool,
+    /// A small RGBA master to sample into the snapped box, rather than an already sized shell icon.
+    sample_picture: bool,
 }
 
 /// What an edit field's line shows besides its letters, as its 1x painting knew it.
@@ -311,6 +313,14 @@ pub fn picturing() -> bool {
 /// Notes a small picture's box `w` x `h` at (`x`, `y`) in `fb` and its picture at the final size,
 /// `big`, while pictures are noted (the caller then draws nothing there at 1x); false otherwise.
 pub fn note_picture(fb: &Framebuffer, x: i32, y: i32, w: i32, h: i32, big: &crate::fb::Icon) -> bool {
+    picture_op(fb, Rect::new(x, y, w, h), big, false)
+}
+
+pub(crate) fn note_master(fb: &Framebuffer, r: Rect, master: &crate::fb::Icon) -> bool {
+    picture_op(fb, r, master, true)
+}
+
+fn picture_op(fb: &Framebuffer, Rect { x, y, w, h }: Rect, big: &crate::fb::Icon, sample_picture: bool) -> bool {
     if !picturing() {
         return false;
     }
@@ -335,6 +345,7 @@ pub fn note_picture(fb: &Framebuffer, x: i32, y: i32, w: i32, h: i32, big: &crat
         picture: Some((big.clone(), h)),
         column: false,
         segoe: false,
+        sample_picture,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -413,6 +424,7 @@ fn note_line(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, color: u
         picture: None,
         column: room.is_some(),
         segoe: name.starts_with("Segoe UI"),
+        sample_picture: false,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -456,6 +468,7 @@ pub(crate) fn note_field(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &s
         picture: None,
         column: false,
         segoe: false,
+        sample_picture: false,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -559,6 +572,7 @@ fn note_focus_as(fb: &Framebuffer, r: Rect, xor: u32, dots: Option<(u32, bool)>)
         picture: None,
         column: false,
         segoe: false,
+        sample_picture: false,
     };
     NOTED.with(|n| {
         if let Some(list) = n.borrow_mut().as_mut() {
@@ -699,7 +713,17 @@ pub fn lay(big: &mut Framebuffer, ops: &[LetterOp], scale: Scale) {
             continue;
         }
         if let Some((pic, h)) = &op.picture {
-            lay_picture(big, pic, Rect::new(op.at.0, op.at.1, op.width, *h), scale, clip);
+            let r = Rect::new(op.at.0, op.at.1, op.width, *h);
+            if op.sample_picture {
+                let b = scale.rect(r);
+                let bytes: Vec<_> = pic.pixels.iter().flat_map(|p| p.rotate_left(8).to_be_bytes()).collect();
+                let src = Rect::new(0, 0, pic.width, pic.height);
+                let pm = crate::seven4::sample(&bytes, pic.width, src, b.w, b.h);
+                let icon = crate::aero_controls::straight(crate::fb::Icon {width: pm.w, height: pm.h, pixels: pm.px});
+                lay_picture(big, &icon, r, scale, clip);
+            } else {
+                lay_picture(big, pic, r, scale, clip);
+            }
             continue;
         }
         let (font, f, at, text) = laid_text(op, scale);

@@ -129,7 +129,17 @@ fn scenes(write: bool) {
             if write {
                 write_png(&path, &fb);
             } else {
-                let expected = read_png(&path);
+                let mut expected = read_png(&path);
+                // The first six window captures predate sorting. The only
+                // addition to those scenes is the measured 7 x 4 mark.
+                let heading = f.rect(Part::Header(0)).unwrap();
+                let r = Scale::from_quarters(q).rect(Rect::new(heading.x + heading.w / 2 + 3, heading.y + 1, 7, 4));
+                let mark = format!("win7-sort-{}.png", 25*q);
+                let image = read_png(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(mark));
+                assert_eq!((r.w, r.h), (image.width, image.height));
+                for y in 0..r.h {
+                    for x in 0..r.w { expected.set(r.x+x,r.y+y,image.get(x,y)); }
+                }
                 assert_eq!((fb.width, fb.height), (expected.width, expected.height));
                 let diff = fb.pixels.iter().zip(expected.pixels).filter(|(a, b)| **a != *b).count();
                 assert_eq!(diff, 0, "{name}");
@@ -145,6 +155,35 @@ fn write_seven_folders() {
 #[test]
 fn seven_folder_goldens() {
     scenes(false);
+}
+
+#[test]
+fn seven_header_clicks_keep_ids_and_dividers_resize_live() {
+    use bevel_core::{desktop_icons::Arrange, kit::Controller};
+    let mut f = folder(true);
+    let mut c = Controller::<Part>::default();
+    f.view.select_only(Some(3));
+    let ids = f.selected_ids();
+    for (col, order) in [(0, (Arrange::Name,true)), (1,(Arrange::Date,true)), (1,(Arrange::Date,false)),
+                         (2,(Arrange::Type,false)), (3,(Arrange::Size,true))] {
+        let r = f.rect(Part::Header(col)).unwrap();
+        assert_eq!(f.hit(r.x+10,r.y+9), Some(Part::Header(col)));
+        c.mouse_down(&mut f,r.x+10,r.y+9);
+        assert!(c.mouse_up(&mut f,r.x+10,r.y+9).contains(&Effect::Activate(Part::Header(col))));
+        f.header_click(col);
+        assert_eq!(f.view.sorted(),order);
+        assert_eq!(f.selected_ids(),ids);
+    }
+    let r=f.rect(Part::Header(0)).unwrap();
+    let edge=r.right();
+    let divider=Part::Divider(0);
+    assert_eq!(f.hit(edge,r.y+10),Some(divider));
+    f.press(Some(divider),edge,r.y+10);
+    assert!(f.drag(divider,0,0,edge-52,r.y+10));
+    assert_eq!(f.view.columns[0],220);
+    f.dropped(divider,edge-52,r.y+10);
+    assert_eq!(f.view.columns[0],220);
+    assert_eq!(f.hit(edge-32,r.y+10),Some(Part::Header(1)));
 }
 
 #[test]

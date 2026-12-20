@@ -1854,6 +1854,10 @@ impl FolderWindow {
     /// A click on Details' header `k`: sorted by that column, the same column again the other way
     /// round (95 to 2000 alike).
     pub fn header_click(&mut self, k: usize) {
+        if self.is_seven() {
+            self.seven_header_click(k);
+            return;
+        }
         let by = self.view.details.sorts_by(k);
         let (now, reversed) = self.view.sorted();
         let again = self.sorted_by_header && now == by;
@@ -3314,7 +3318,7 @@ impl Form for FolderWindow {
             // A double-click on a divider fits the column to its widest entry.
             Some(Part::Divider(k)) if k < self.view.columns.len() => {
                 let mut widths = self.view.columns.clone();
-                widths[k] = self.view.fitted_width(&font, k);
+                widths[k] = if self.is_seven() { self.seven_fitted(k) } else { self.view.fitted_width(&font, k) };
                 self.view.set_columns(&widths);
                 self.divider_drag = None;
                 self.fit();
@@ -3439,6 +3443,10 @@ impl Form for FolderWindow {
 
     fn dropped(&mut self, part: Part, x: i32, y: i32) -> Vec<Effect<Part>> {
         if let Part::Divider(k) = part {
+            if self.is_seven() {
+                self.seven_resize_column(k, x);
+                return if self.divider_drag.take().is_some() { vec![Effect::Activate(part)] } else { vec![] };
+            }
             // The column takes the width the line shows (`*-view-v1-hdr-divider-released`).
             if let Some((k0, from, to)) = self.divider_drag.take()
                 && k0 == k
