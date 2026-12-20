@@ -8,7 +8,7 @@ use crate::{
 };
 
 const BASE: u8 = crate::aero_controls::HD.len() as u8;
-const MASTERS: [Hd; 24] = [
+const MASTERS: [Hd; 27] = [
     Hd {
         key: "seven4/folder-basic-face",
         pic: pic_exactly::<87040>("seven4/folder-basic-face", Look::Win7),
@@ -201,11 +201,65 @@ const MASTERS: [Hd; 24] = [
         states: 1,
         margins: (0, 0, 0, 0),
     },
+    Hd {
+        key: "seven4/folder-tree-icons",
+        pic: pic_exactly::<294912>("seven4/folder-tree-icons", Look::Win7),
+        w: 64,
+        h: 64,
+        states: 18,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-tree-arrows",
+        pic: pic_exactly::<262144>("seven4/folder-tree-arrows", Look::Win7),
+        w: 64,
+        h: 64,
+        states: 16,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-tree-row",
+        pic: pic_exactly::<48384>("seven4/folder-tree-row", Look::Win7),
+        w: 36,
+        h: 84,
+        states: 4,
+        margins: (4, 4, 0, 0),
+    },
 ];
 pub(super) fn register() {
     let _ = crate::aero_controls::FOLDER_MASTERS.set(&MASTERS);
 }
 
+pub(super) const TREE_ICONS: Row = Row {
+    name: "folder tree icons",
+    bytes: pic_exactly::<18432>("seven/folder-tree-icons", Look::Win7),
+    width: 16,
+    states: 18,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 24,
+};
+pub(super) const TREE_ARROWS: Row = Row {
+    name: "folder tree arrows",
+    bytes: pic_exactly::<16384>("seven/folder-tree-arrows", Look::Win7),
+    width: 16,
+    states: 16,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 25,
+};
+pub(super) const TREE_ROW: Row = Row {
+    name: "folder tree row",
+    bytes: pic_exactly::<3024>("seven/folder-tree-row", Look::Win7),
+    width: 9,
+    states: 4,
+    margins: (4, 4, 0, 0),
+    tile: false,
+    premultiplied: true,
+    hd: BASE + 26,
+};
 pub(super) const BAND: Row = Row {
     name: "folder band",
     bytes: pic_exactly::<372>("seven/folder-band", Look::Win7),

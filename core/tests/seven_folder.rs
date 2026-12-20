@@ -15,6 +15,9 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
+#[path = "seven_folder/navigation.rs"]
+mod nav_tests;
+
 fn read_png(path: &Path) -> Framebuffer {
     let file = BufReader::new(File::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display())));
     let mut decoder = png::Decoder::new(file);
@@ -115,7 +118,8 @@ fn paint(f: &FolderWindow, q: i32) -> Framebuffer {
 }
 fn scenes(write: bool) {
     for basic in [true, false] {
-        let f = folder(basic);
+        let mut f = folder(basic);
+        f.resize((800, 516), false);
         for q in [4, 6, 8] {
             let name = format!("win7-folder-{}-{}.png", if basic { "basic" } else { "aero" }, 25 * q);
             let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(&name);

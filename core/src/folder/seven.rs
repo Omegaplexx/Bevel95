@@ -6,6 +6,7 @@ use super::*;
 use crate::aero_controls::{self as aero, Glass};
 
 pub mod commands;
+pub mod navigation;
 
 pub const TOP: i32 = 65;
 const VK_F3: u16 = 0x72;
@@ -14,6 +15,7 @@ pub const MIN: (i32, i32) = (161, 243);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
+    Pane(navigation::Zone),
     Button(commands::Button),
     History,
     Crumb(usize),
@@ -61,6 +63,7 @@ pub(super) struct Seven {
     typed: Vec<Place>,
     menu: Option<Drop>,
     bar: commands::Bar,
+    nav: navigation::Navigation,
 }
 
 #[derive(Clone, Copy)]
@@ -136,10 +139,12 @@ impl FolderWindow {
             glass.active = self.active;
             if let Some(s) = self.seven.as_mut() {
                 s.glass = glass;
+                if s.place != place { s.nav.follow(&place); }
                 s.place = place;
                 return;
             }
             self.seven = Some(Box::new(Seven {
+                nav: navigation::Navigation::new(&place),
                 glass,
                 place,
                 hot: None,
@@ -170,6 +175,7 @@ impl FolderWindow {
     pub fn seven_place(&mut self, p: Place) {
         if let Some(s) = &mut self.seven {
             s.bar.held = None;
+            s.nav.follow(&p);
             s.place = p;
             s.search = empty_search();
             self.field.blur();
@@ -193,6 +199,9 @@ impl FolderWindow {
         Layout::new(self.size, self.maximized)
     }
     pub(super) fn seven_inside(&self) -> Rect {
+        self.seven_body().inset(self.nav_width(), 0, 0, 0)
+    }
+    fn seven_body(&self) -> Rect {
         let area = self.layout7().area;
         let top = self.seven.as_ref().map_or(0, |s| s.bar.height()).min(area.h);
         area.inset(0, top, 0, 0)
@@ -296,6 +305,7 @@ impl FolderWindow {
         if y < l.area.y + s.bar.height() {
             return self.command_hit(x, y);
         }
+        if let Some(p) = self.nav_hit(x, y) { return Some(p); }
         if let Some(p) = self.scroll_hit(x, y) {
             return Some(p);
         }
@@ -311,6 +321,7 @@ impl FolderWindow {
             Part::Address => l.visible(l.field()),
             Part::Go | Part::Seven(Hit::Refresh) => l.visible(l.refresh),
             Part::Seven(Hit::Button(b)) => self.command_rect(b),
+            Part::Seven(Hit::Pane(z)) => self.nav_rect(z),
             Part::Seven(Hit::Search) => l.visible(l.input()),
             Part::Seven(Hit::Clear) => l.visible(l.erase),
             Part::Seven(Hit::History) => Some(l.history),
@@ -325,6 +336,7 @@ impl FolderWindow {
     }
 
     pub fn seven_destination(&mut self, hit: Hit, history: &History) -> Option<Destination> {
+        if let Hit::Pane(z) = hit { return self.nav_destination(z).map(Destination::Place); }
         let anchor = self.seven_rect(Part::Seven(hit));
         let size = self.size;
         let s = self.seven.as_mut()?;
@@ -440,7 +452,7 @@ impl FolderWindow {
         }
     }
 
-    pub(super) fn seven_press(&mut self, p: Option<Part>, x: i32) -> Option<Press<Part>> {
+    pub(super) fn seven_press(&mut self, p: Option<Part>, x: i32, y: i32) -> Option<Press<Part>> {
         if self.seven.as_ref()?.bar.focus.is_some()
             && !matches!(p, Some(Part::Seven(Hit::Button(commands::Button::Title(_)))))
         {
@@ -457,7 +469,7 @@ impl FolderWindow {
         }
         // A press on the command bar while a list of the navigation row is open only closes the
         // list (the 2026-12-16 rule: no button acts while a list is open; the review of 5d7b955).
-        if s.menu.take().is_some() && matches!(p, Some(Part::Seven(Hit::Button(_)))) {
+        if s.menu.take().is_some() && matches!(p, Some(Part::Seven(Hit::Button(_) | Hit::Pane(_)))) {
             return Some(Press::Done);
         }
         if p != Some(Part::Address) && p != Some(Part::Go) && self.field.focused {
@@ -467,6 +479,8 @@ impl FolderWindow {
         if p != Some(Part::Seven(Hit::Search)) {
             s.search.blur();
         }
+        if let Some(pressed) = self.nav_press(p, x, y) { return Some(pressed); }
+        let s = self.seven.as_mut()?;
         match p {
             Some(Part::Seven(Hit::Search)) => {
                 if s.search.press_at(font(), x - l.input().x, false) {
@@ -514,6 +528,7 @@ impl FolderWindow {
         if let Some(e) = self.bar_key(key) {
             return Some(e);
         }
+        if let Some(e) = self.nav_key(key, mods) { return Some(e); }
         let s = self.seven.as_mut()?;
         if let Some(m) = s.menu.as_mut() {
             let count = m.rows.len();
@@ -617,6 +632,7 @@ impl FolderWindow {
         std::mem::replace(&mut s.hot, part) != part
     }
     pub(super) fn seven_wheel(&mut self, n: i32) -> bool {
+        if self.nav_wheel(n) { return true; }
         let Some(m) = self.seven.as_mut().and_then(|s| s.menu.as_mut()) else { return false };
         m.first = (m.first as i32 - n * 3).clamp(0, m.rows.len().saturating_sub(m.page()) as i32) as usize;
         m.selected = None;
@@ -780,6 +796,7 @@ fn caption_button(fb: &mut Framebuffer, s: &Seven, r: Rect, part: Part, down: bo
 impl FolderWindow {
     pub(super) fn seven_dismiss(&mut self) {
         if let Some(s) = &mut self.seven {
+            s.nav.focus = false;
             s.menu = None;
             s.hot = None;
             if s.bar.focus.is_some() || s.bar.open.is_some() {
@@ -850,6 +867,7 @@ impl FolderWindow {
         }
         let ft = font();
         self.paint_commands(fb, s);
+        self.paint_navigation(fb, s);
         self.seven_files(fb, theme, s);
         if let Some(m) = &s.menu {
             let r = m.at;

@@ -2792,6 +2792,8 @@ impl Form for FolderWindow {
             Some(Part::Divider(_)) => Pointer::HeaderDivider,
             Some(Part::Split) if self.era == Era::Win95 => Pointer::Split95,
             Some(Part::Split) => Pointer::SizeWE,
+            Some(Part::Seven(seven::Hit::Pane(seven::navigation::Zone::Divider))) => Pointer::SizeWE,
+            Some(Part::Seven(seven::Hit::Pane(seven::navigation::Zone::Row(_)))) => Pointer::Hand,
             Some(Part::Address | Part::Seven(seven::Hit::Search)) => Pointer::Text,
             Some(Part::WebLink(_)) => Pointer::Hand,
             Some(Part::XpTask(xp_tasks::Hit::Header(_))) => Pointer::Hand,
@@ -3027,6 +3029,7 @@ impl Form for FolderWindow {
     fn alt_key_with_mods(&mut self, key: Key, _mods: Mods) -> Option<Vec<Effect<Part>>> {
         if self.is_seven() && key == Key::Other(0x44) {
             if let Some(s) = &mut self.seven { s.search.blur(); }
+            self.leave_seven_pane();
             self.field.focus();
             return Some(Vec::new());
         }
@@ -3035,6 +3038,7 @@ impl Form for FolderWindow {
         }
         match key {
             // Alt+Enter: the Properties of the selected icons (with none: the folder's).
+            Key::Enter if self.nav_focused() => Some(Vec::new()),
             Key::Enter if self.view.selection().is_empty() => Some(vec![Effect::Activate(Part::Command(Command::FolderProperties))]),
             Key::Enter => Some(vec![Effect::Activate(Part::Command(Command::Shared(crate::desktop::DesktopCommand::ItemProperties)))]),
             Key::Space => Some(vec![Effect::Activate(Part::KeyMenu)]),
@@ -3047,7 +3051,7 @@ impl Form for FolderWindow {
     }
 
     fn typed(&mut self, ch: char) -> Vec<Effect<Part>> {
-        if self.seven_menu_has_focus() { return Vec::new(); }
+        if self.seven_menu_has_focus() || self.nav_focused() { return Vec::new(); }
         if self.search7() && self.seven_input(&ch.to_string(), false) { return Vec::new(); }
         // A rename going on comes first, as for the keys (brief 97).
         if self.view.renaming().is_some() {
@@ -3113,7 +3117,7 @@ impl Form for FolderWindow {
             self.press_after_rename = part.map(|p| (p, x, y));
             return Press::Act(Part::RenameEnd(false));
         }
-        if let Some(pressed) = self.seven_press(part, x) {
+        if let Some(pressed) = self.seven_press(part, x, y) {
             return pressed;
         }
         match part {
@@ -3333,6 +3337,7 @@ impl Form for FolderWindow {
     }
 
     fn drag(&mut self, part: Part, _grab_y: i32, value: i32, x: i32, y: i32) -> bool {
+        if let Some(changed) = self.nav_drag(part, value, x, y) { return changed; }
         if let Some(changed) = self.seven_drag(part, x) { return changed; }
         match part {
             // Dragging over the address selects (survey part 3).

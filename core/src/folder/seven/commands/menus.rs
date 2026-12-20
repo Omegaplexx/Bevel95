@@ -10,6 +10,7 @@ use crate::paint::{Mark, Menu, MenuEntry};
 pub enum Action {
     Run(Command),
     PinMenu,
+    ToggleNavigation,
     Organize,
     Views,
 }
@@ -128,13 +129,10 @@ impl FolderWindow {
                 }
                 let layout = more(
                     "&Layout",
-                    vec![
-                        pin,
-                        sep(),
-                        disabled("&Details pane"),
-                        disabled("&Preview pane"),
-                        disabled("&Navigation pane"),
-                    ],
+                    vec![pin, sep(), disabled("&Details pane"), disabled("&Preview pane"), {
+                        let pane = item("&Navigation pane", Some(Action::ToggleNavigation));
+                        if self.seven_pane_visible() { pane.mark(Mark::Check) } else { pane }
+                    }],
                 )
                 .icon(3);
                 let properties = if selected { props() } else { run("P&roperties", Command::FolderProperties) };

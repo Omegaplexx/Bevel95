@@ -5380,6 +5380,31 @@ fn seven_folder_caption(out: &mut Vec<Case>) {
     window.layout(&fonts);
     let mut ours = Framebuffer::new(w, h, rgb(0));
     window.paint(&mut ours, &bevel_core::theme::WIN7_DIALOGS, &fonts);
+    // Include both levels of icons, the gaps, selection ends and divider.
+    // Leave out the shell labels, which use the PC's ClearType settings.
+    out.push(Case {
+        name: "vm-win7-explorer-pane",
+        file: "vm/win7/explorer/pane-default.png",
+        regions: [(0, 0, 39, 320), (39, 30, 10, 63), (39, 135, 10, 84), (132, 0, 27, 320)]
+            .into_iter().map(|(x, y, w, h)| region((8+x, 96+y), Rect::new(130+x, 170+y, w, h))).collect(),
+        ours: ours.clone(), masks: vec![], vga: false,
+    });
+    window.hover(134, 430);
+    while window.seven_arrows_moving() {
+        window.seven_fade_arrows();
+    }
+    let mut over = ours.clone();
+    window.paint(&mut over, &bevel_core::theme::WIN7_DIALOGS, &fonts);
+    out.push(Case {
+        name: "vm-win7-explorer-expanders",
+        file: "vm/win7/explorer/pane-hover.png",
+        regions: [0, 5, 6, 7, 8, 9, 11, 13].into_iter().map(|slot| {
+            let x = if (6..=9).contains(&slot) { 14 } else { 4 };
+            let y = 11 + slot * 21;
+            region((8+x, 96+y), Rect::new(130+x, 170+y, 16, 16))
+        }).collect(),
+        ours: over, masks: vec![], vga: false,
+    });
     // Check the 31-row material, the end caps and the Details symbol.
     // Exclude labels, grayed commands and glyphs supplied by the shell.
     out.push(Case {

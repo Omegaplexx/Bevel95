@@ -2952,6 +2952,7 @@ enum OpenedBy {
     Person,
     Drag,
     Breadcrumb,
+    Navigation(u64),
 }
 
 /// Rows read for a window's tree: (the window, the row, its rows or `None`, whether the row is a
@@ -2990,7 +2991,10 @@ fn read_tree_rows(hwnd: HWND, era: Era, ids: Vec<String>, by: OpenedBy) {
     let spawned = bevel_winkit::worker::spawn("tree reader", move || {
         bevel_winkit::com::init();
         for id in ids {
-            let rows = tree_rows(era, &id);
+            let rows = match by {
+                OpenedBy::Navigation(_) => seven_window::pane_rows(era, &id),
+                _ => tree_rows(era, &id),
+            };
             // A drive whose rows were read is not locked (any more): its menu loses Unlock
             // Drive... and Open opens it (the review before 0.1.3, B2).
             if rows.is_some()
@@ -3030,6 +3034,10 @@ fn tree_rows_ready() {
             kit::update::<FolderHost>(|h| {
                 if by == OpenedBy::Breadcrumb {
                     seven_window::children(h, &id, rows);
+                    return;
+                }
+                if let OpenedBy::Navigation(instance) = by {
+                    h.form.seven_tree_rows(instance, &id, rows);
                     return;
                 }
                 match rows {
@@ -3791,10 +3799,10 @@ fn tree_tick() {
     let Some((era, _)) = the_look() else { return };
     let now = std::time::Instant::now();
     for hwnd in kit::windows::<FolderHost>() {
-        let (wanted, settled) = kit::scope::<FolderHost, _>(hwnd, || {
+        let (wanted, settled, navigation) = kit::scope::<FolderHost, _>(hwnd, || {
             kit::with::<FolderHost, _>(|h| {
                 if !h.form.tree_shown {
-                    return (Vec::new(), false);
+                    return (Vec::new(), false, h.form.seven_tree_reads());
                 }
                 let mut wanted = h.form.tree.wanted();
                 let due: Vec<String> = h.reread.iter().filter(|(at, _)| *at <= now).map(|(_, id)| id.clone()).collect();
@@ -3804,11 +3812,14 @@ fn tree_tick() {
                 if settled {
                     h.settle = None;
                 }
-                (wanted, settled)
+                (wanted, settled, None)
             })
             .unwrap_or_default()
         });
         read_tree_rows(hwnd, era, wanted, OpenedBy::Person);
+        if let Some((instance, ids)) = navigation {
+            read_tree_rows(hwnd, era, ids, OpenedBy::Navigation(instance));
+        }
         if settled {
             kit::scope::<FolderHost, _>(hwnd, || tree_go(hwnd, false));
         }
@@ -4277,8 +4288,18 @@ impl Hosted for FolderHost {
     fn placement_changed(hwnd: HWND) {
         seven_window::refresh(hwnd);
     }
+    fn timers() -> &'static [(usize, u32)] {
+        &[(seven_window::ARROWS, 32)]
+    }
+    fn timer_needed(&self, id: usize) -> bool {
+        id == seven_window::ARROWS && self.form.seven_arrows_moving()
+    }
     fn timer(&mut self, id: usize) -> bool {
-        id == seven_window::READY && seven_window::take(self)
+        match id {
+            seven_window::READY => seven_window::take(self),
+            seven_window::ARROWS => self.form.seven_fade_arrows(),
+            _ => false,
+        }
     }
     fn closing(&mut self, hwnd: HWND) {
         seven_window::forget(hwnd);
@@ -6980,7 +7001,8 @@ fn tick_needed() -> bool {
     kit::windows::<FolderHost>().into_iter().any(|hwnd| {
         kit::scope::<FolderHost, _>(hwnd, || {
             kit::with::<FolderHost, _>(|h| {
-                h.form.slow_rename_waiting() || (h.form.tree_shown && (h.form.tree.has_wanted() || !h.reread.is_empty() || h.settle.is_some()))
+                h.form.slow_rename_waiting() || h.form.seven_tree_pending()
+                    || (h.form.tree_shown && (h.form.tree.has_wanted() || !h.reread.is_empty() || h.settle.is_some()))
             })
         })
         .unwrap_or(true)

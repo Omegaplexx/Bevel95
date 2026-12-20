@@ -184,6 +184,7 @@ fn track(hwnd: HWND, b: B, keys: bool) -> Option<(B, bool)> {
         Action::Run(cmd) if cmd.runs_after_menu(|| reselect(&held)) => run(hwnd, cmd, ended.keyboard),
         Action::Run(_) => {}
         Action::PinMenu => kit::update::<FolderHost>(|h| h.form.seven_pin_menu()),
+        Action::ToggleNavigation => kit::update::<FolderHost>(|h| h.form.seven_toggle_pane()),
         Action::Organize => return Some((B::Organize, ended.keyboard)),
         Action::Views => return Some((B::Arrow, ended.keyboard)),
     }

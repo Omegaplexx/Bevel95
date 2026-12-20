@@ -93,6 +93,44 @@ pub(super) fn children(h: &mut FolderHost, id: &str, rows: Option<Vec<NodeSpec>>
     h.form.seven_children(id, folders);
 }
 
+pub(super) const ARROWS: usize = 0x752;
+
+/// Called only by the existing tree reader, off the window thread. Known
+/// folders can be redirected to a server. The list of targets is read once
+/// per pane, and no drive is queried until its section is opened.
+pub(super) fn pane_rows(era: Era, id: &str) -> Option<Vec<NodeSpec>> {
+    use bevel_core::folder::seven::navigation::{LINKS, NET, PC, TARGETS};
+    use windows_sys::Win32::UI::Shell::{
+        FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Links, FOLDERID_Music, FOLDERID_Pictures,
+        FOLDERID_PublicDocuments, FOLDERID_PublicMusic, FOLDERID_PublicPictures, FOLDERID_PublicVideos, FOLDERID_Videos,
+    };
+    if id == LINKS {
+        let folders = [
+            FOLDERID_Links, FOLDERID_Downloads, FOLDERID_Documents, FOLDERID_Music, FOLDERID_Pictures,
+            FOLDERID_Videos, FOLDERID_PublicDocuments, FOLDERID_PublicMusic, FOLDERID_PublicPictures, FOLDERID_PublicVideos,
+        ];
+        return Some(TARGETS.into_iter().zip(folders).filter_map(|(key, guid)| {
+            let path = shell::known_folder(&guid)?;
+            Some(NodeSpec { id: path.to_string_lossy().into_owned(), name: key.into(),
+                kind: NodeKind::PlaceFolder, has_rows: false, hidden: false })
+        }).collect());
+    }
+    if !matches!(id, PC | NET) {
+        return tree_rows(era, id);
+    }
+    let snapshot = read_my_computer(era, true);
+    // Network can show known mappings without running network discovery.
+    // Its links have distinct ids from the same drives under Computer.
+    Some(snapshot.items.into_iter().filter_map(|item| {
+        let Picture::Art(Art::Drive(kind)) = item.picture else { return None };
+        if id == NET && kind != DriveKind::Network { return None; }
+        if matches!(kind, DriveKind::Floppy | DriveKind::Floppy525 | DriveKind::CdRom | DriveKind::Removable)
+            && !snapshot.spaces.contains_key(&item.id) { return None; }
+        let path = if id == NET { format!("::7-share:{}", item.id) } else { item.id };
+        Some(NodeSpec { id: path, name: item.name, kind: NodeKind::Drive(kind), has_rows: id == PC, hidden: false })
+    }).collect())
+}
+
 // One worker for the process. Keep at most the latest request per live window,
 // and deliver only a matching generation, including when an HWND is reused.
 pub(super) const READY: usize = 0x751;
