@@ -6664,6 +6664,22 @@ fn palette_theme(era: Era, depth: Depth, style: theme::BarStyle, palettes: &[Opt
     }
 }
 
+/// Commit the sheet's colours before notifying other processes. If saving failed, leave
+/// the pending choice in the sheet so the person can retry or cancel.
+pub fn save_appearance(era: Era, palette: bevel_core::appearance::Palette) -> bool {
+    let key = bevel_core::appearance::key(era);
+    let custom = (palette != bevel_core::appearance::Palette::standard(era)).then_some(palette);
+    let path = data_dir().join("settings.txt");
+    if let Err(e) = change_settings(&path, |text| match custom {
+        Some(p) => config::with_setting(text, key, &p.setting()),
+        None => config::without_setting(text, key),
+    }) {
+        log(&format!("display: could not save {key}: {e}"));
+        return false;
+    }
+    with_app(|app| app.appearance[era as usize] = custom).is_some()
+}
+
 /// Asks the bar for colour mode `depth` the way the Colors menu does (`WM_BAR_COLORS`, posted):
 /// Display Properties' Settings tab (2026-12-12).
 pub fn post_colors(depth: Depth) {
@@ -6682,7 +6698,10 @@ fn set_colors(bar: HWND, depth: Depth) {
     if xp_refuses("the Colors choice") {
         return;
     }
-    let Some(era) = with_app(|app| (app.colors != depth).then_some(app.era)).flatten() else {
+    let Some((next, depth_changed)) = with_app(|app| {
+        let next = palette_theme(app.era, depth, app.bar_style, &app.appearance);
+        (app.colors != depth || app.theme.colors != next.colors).then_some((next, app.colors != depth))
+    }).flatten() else {
         return;
     };
     // A dialog open in the old colors goes away, as for a new look, and so does a question of
@@ -6691,10 +6710,12 @@ fn set_colors(bar: HWND, depth: Depth) {
     bevel_winkit::confirm::close_asked();
     with_app(|app| {
         app.colors = depth;
-        app.theme = palette_theme(era, depth, app.bar_style, &app.appearance);
+        app.theme = next;
         app.layout = None;
     });
-    save_setting("colors", depth.setting());
+    if depth_changed {
+        save_setting("colors", depth.setting());
+    }
     log(&format!("colors: {}", depth.title()));
     sync_desktop();
     reposition(bar);

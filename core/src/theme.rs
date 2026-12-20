@@ -1114,6 +1114,7 @@ pub const WIN2000_256: Theme = Theme {
     depth: Depth::TwoFiftySix,
     colors: Colors {
         face: rgb(0xD4D0C8),
+        menu: rgb(0xD4D0C8),
         light: rgb(0xD4D0C8),
         tip_face: rgb(0xFFFFE1),
         desktop: rgb(0x3A6EA5),

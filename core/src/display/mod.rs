@@ -14,6 +14,7 @@
 //! "The whole screen" is the classic desktop's own area in the look's 1x pixels, which Bevel95
 //! enlarges like everything else.
 
+pub mod appearance;
 pub mod effects;
 pub mod form;
 pub mod items;

@@ -344,6 +344,7 @@ pub fn pictures_came() {
 /// The window, while it is open (one at a time).
 pub struct DisplayHost {
     form: DisplayWindow,
+    custom_colors: [u32; 16],
 }
 
 impl Hosted for DisplayHost {
@@ -495,6 +496,7 @@ pub fn open() {
     if let Some((colors, size)) =
         with_app(|app| (app.bar_style == bevel_core::theme::BarStyle::Classic).then_some((app.colors, (app.monitor.right - app.monitor.left, app.monitor.bottom - app.monitor.top)))).flatten()
     {
+        props.set_appearance(with_app(|app| app.appearance[era as usize]).flatten());
         props.set_colors(colors);
         props.screen_size = size;
     }
@@ -509,7 +511,7 @@ pub fn open() {
         })
         .unwrap_or((0, 0))
     };
-    if kit::open(DisplayHost { form }, place).is_some() {
+    if kit::open(DisplayHost { form, custom_colors: [0x00ff_ffff; 16] }, place).is_some() {
         log("opened Display Properties");
         // The look's own picture, for the monitor: read anew if it could not be read before (the
         // drive is there now) or was let go once the desktop had made its picture (a large one).
@@ -588,7 +590,15 @@ fn drop_test() -> bool {
 
 /// OK and Apply: the Background page's choice (when it changed) and the Effects page's icons
 /// changed since the last Apply (handed to the desktop's thread, which keeps them in desktop.txt).
-fn apply() {
+fn apply() -> bool {
+    let palette = kit::with::<DisplayHost, _>(|h| {
+        let p = &h.form.props;
+        (p.appearance.shown != p.appearance.applied).then_some((p.era, p.appearance.shown))
+    }).flatten();
+    if let Some((era, chosen)) = palette && !bar::save_appearance(era, chosen) {
+        crate::confirm_window::message("Display Properties", "The colors could not be saved. Check settings.txt and try again.");
+        return false;
+    }
     let mut applied = None;
     let mut icons = (Vec::new(), Vec::new());
     let mut colors = None;
@@ -598,6 +608,10 @@ fn apply() {
         }
         icons = h.form.props.apply_icons();
         colors = h.form.props.apply_colors();
+        if let Some((_, chosen)) = palette {
+            h.form.props.appearance.applied = chosen;
+            colors = Some(h.form.props.colors);
+        }
     });
     // The Settings tab's colour mode: through the bar's own message, as the Bevel95 menu's Colors
     // (`bar::set_colors`: saved as `colors`, everything drawn anew). Posted, so that the window is
@@ -617,6 +631,40 @@ fn apply() {
     }
     crate::desktop::change_own_icons(true, back);
     crate::desktop::change_own_icons(false, off);
+    true
+}
+
+/// The common colour dialog supports the full RGB range, including an exact numeric entry.
+/// No form or bar borrow can span its modal message loop.
+fn pick_color(i: usize) {
+    use windows_sys::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW, CommDlgExtendedError};
+    let Some(owner) = kit::hwnd::<DisplayHost>() else { return };
+    let Some((role, old, mut custom)) = kit::with::<DisplayHost, _>(|h| {
+        let a = &h.form.props.appearance;
+        a.role(i).map(|role| (role, a.shown.get(role), h.custom_colors))
+    }).flatten() else { return };
+    // A COLORREF is 00BBGGRR, while a framebuffer pixel is AARRGGBB.
+    let swap = |v: u32| v.swap_bytes() >> 8;
+    let mut dialog = CHOOSECOLORW {
+        lStructSize: size_of::<CHOOSECOLORW>() as u32,
+        hwndOwner: owner,
+        rgbResult: swap(old),
+        lpCustColors: custom.as_mut_ptr(),
+        Flags: CC_RGBINIT | CC_FULLOPEN,
+        ..Default::default()
+    };
+    // SAFETY: Display Properties owns the modal dialog. The structure and all sixteen custom
+    // colours live until ChooseColorW returns. No hook, template or callback.
+    if unsafe { ChooseColorW(&mut dialog) } == 0 {
+        // SAFETY: queried on this thread immediately after the common dialog returned.
+        let error = unsafe { CommDlgExtendedError() };
+        if error != 0 { log(&format!("display: ChooseColorW error {error}")); }
+    } else if kit::hwnd::<DisplayHost>() == Some(owner) {
+        kit::update::<DisplayHost>(|h| {
+            h.custom_colors = custom;
+            h.form.props.appearance.shown.set(role, swap(dialog.rgbResult));
+        });
+    }
 }
 
 fn activate(part: Part) {
@@ -626,10 +674,13 @@ fn activate(part: Part) {
     }
     match part {
         Part::Ok => {
-            apply();
-            close();
+            if apply() { close(); }
         }
-        Part::Apply => apply(),
+        Part::Apply => { apply(); }
+        Part::Swatch(i) => pick_color(i),
+        Part::ResetScheme => kit::update::<DisplayHost>(|h| {
+            h.form.props.appearance.shown = bevel_core::appearance::Palette::standard(h.form.props.era);
+        }),
         Part::Cancel | Part::TitleClose => close(),
         Part::TitleHelp => crate::window_list::launch("https://support.microsoft.com/windows"),
         Part::PatternButton => open_pattern(),

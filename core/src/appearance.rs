@@ -193,6 +193,7 @@ mod tests {
             for depth in Depth::ALL {
                 let base = theme_in(era, depth);
                 assert_eq!(p.theme(base).colors, base.colors);
+                assert_eq!(base.colors.face, base.colors.menu);
             }
             p.set(Menu, 0xabcdef);
             p.set(Face, 0x123456);
