@@ -72,6 +72,84 @@ pub fn shares(width: i32, height: i32, shown: &[Rect], corners: &[Pixel]) -> Vec
     out
 }
 
+/// What of a window's Aero frame, as last painted whole, shows the frame alone (2026-12-20, the
+/// person moving Windows 7's Explorer: "deadly slow ... the window moves with a low frame rate"):
+/// the frame pixels nothing was laid over afterwards (no caption button, glow, field, letters, open
+/// list), by their places in the frame's list (`sharp_frame`'s order), and the rectangles of the
+/// picture (final pixels) that hold them, one for each side of the window that has any. While the
+/// window moves, a new glass changes only these (`refill`): the rest of the picture is kept as it
+/// is, and the window is painted whole again once it stops.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Band {
+    pub w: i32,
+    pub h: i32,
+    pub scale: Scale,
+    pub origin: (i32, i32),
+    pub total: (i32, i32),
+    pub note: Option<FrameNote>,
+    pub which: Vec<u32>,
+    pub rects: Vec<Rect>,
+}
+
+/// The `Band` of a window `w` x `h` (1x) in `glass`'s frame at `scale` (as `of`), its frame's pixels
+/// `corners` (`of`'s, laid), once the whole picture `big` is laid: None where no glass shows
+/// (Basic's and Vista's frames, size 1, nothing of the frame left alone).
+#[allow(clippy::too_many_arguments)]
+pub fn band(glass: &Glass, w: i32, h: i32, scale: Scale, origin: (i32, i32), total: (i32, i32), note: Option<&FrameNote>, corners: &[Pixel], big: &Framebuffer) -> Option<Band> {
+    if glass.basic || scale.quarters() <= 4 || corners.is_empty() {
+        return None;
+    }
+    let inside = aero_controls::frame_inside(glass, w, h, note);
+    let (ix0, iy0) = (scale.at(origin.0 + inside.x), scale.at(origin.1 + inside.y));
+    let iy1 = scale.at(origin.1 + inside.bottom());
+    // (top, bottom, left, right: the smallest rectangle round each side's pixels)
+    let mut sides = [(i32::MAX, i32::MAX, i32::MIN, i32::MIN); 4];
+    let mut which = Vec::new();
+    for (i, &(x, y, c, share)) in corners.iter().enumerate() {
+        if share == 0 || x < 0 || y < 0 || x >= big.width || y >= big.height || big.get(x, y) != c {
+            continue;
+        }
+        which.push(i as u32);
+        let side = if y < iy0 {
+            0
+        } else if y >= iy1 {
+            1
+        } else if x < ix0 {
+            2
+        } else {
+            3
+        };
+        let s = &mut sides[side];
+        *s = (s.0.min(x), s.1.min(y), s.2.max(x), s.3.max(y));
+    }
+    if which.is_empty() {
+        return None;
+    }
+    let rects = sides.iter().filter(|s| s.0 != i32::MAX).map(|&(x0, y0, x1, y1)| Rect::new(x0, y0, x1 - x0 + 1, y1 - y0 + 1)).collect();
+    Some(Band { w, h, scale, origin, total, note: note.cloned(), which, rects })
+}
+
+/// The pixels of `band` over the new glass `glass` (the window moved: its glass read again), as
+/// the layered window takes them: (x, y) in the picture's final pixels and the colour premultiplied
+/// by its share: the same pixels of the window painted whole over that glass (but where a part was
+/// laid over the frame so faintly that the first glass's pixel stayed as it was: one level off at
+/// most; the whole painting once the window stops puts it right). Empty for Basic's glass.
+pub fn refill(band: &Band, glass: &Glass) -> Vec<(i32, i32, u32)> {
+    if glass.basic {
+        return Vec::new();
+    }
+    let end = |o: i32, n: i32, all: i32| if o + n >= all { band.scale.len(all) } else { band.scale.at(o + n) };
+    let ends = (end(band.origin.0, band.w, band.total.0), end(band.origin.1, band.h, band.total.1));
+    aero_controls::sharp_frame_some(glass, band.w, band.h, band.scale, band.origin, ends, band.note.as_ref(), &band.which)
+        .into_iter()
+        .map(|(x, y, c, a)| {
+            let a = u32::from(a);
+            let ch = |s: u32| ((c >> s) & 255).min(a) << s;
+            (x, y, a << 24 | ch(16) | ch(8) | ch(0))
+        })
+        .collect()
+}
+
 /// The picture over black (`big`, its colours already times their share) with its shares, laid over
 /// one colour `behind`: what the screen shows over a plain backdrop (the golden pictures).
 pub fn over(big: &Framebuffer, shares: &[u8], behind: u32) -> Framebuffer {
@@ -89,10 +167,16 @@ pub fn over(big: &Framebuffer, shares: &[u8], behind: u32) -> Framebuffer {
 /// and each pixel's share. At size 1 the 1x picture, opaque. For the tests and golden pictures (the
 /// host does the same in `bevel_winkit`'s `kit/paint.rs`).
 pub fn sharp(size: (i32, i32), scale: Scale, letters: bool, glass: &Glass, paint: impl FnOnce(&mut Framebuffer)) -> (Framebuffer, Vec<u8>) {
+    let (big, shares, _) = sharp_with_band(size, scale, letters, glass, paint);
+    (big, shares)
+}
+
+/// As `sharp`, with the `Band` of the picture (what a new glass changes while the window moves).
+pub fn sharp_with_band(size: (i32, i32), scale: Scale, letters: bool, glass: &Glass, paint: impl FnOnce(&mut Framebuffer)) -> (Framebuffer, Vec<u8>, Option<Band>) {
     if scale.quarters() <= 4 {
         let one = crate::kit_letters::sharp(size, scale, letters, paint);
         let n = one.pixels.len();
-        return (one, vec![255; n]);
+        return (one, vec![255; n], None);
     }
     let mut one = Framebuffer::new(size.0, size.1, 0xFF00_0000);
     aero_controls::take_frame_note();
@@ -108,7 +192,8 @@ pub fn sharp(size: (i32, i32), scale: Scale, letters: bool, glass: &Glass, paint
     crate::kit_letters::lay_masters_covered(&mut big, &one, &ops, &covers, scale, false, Some(&known));
     crate::kit_letters::lay_covered(&mut big, &lines, &covers, scale, size);
     let shares = shares(big.width, big.height, &[Rect::new(0, 0, big.width, big.height)], &corners);
-    (big, shares)
+    let band = band(glass, size.0, size.1, scale, (0, 0), size, note.as_ref(), &corners, &big);
+    (big, shares, band)
 }
 
 #[cfg(test)]
@@ -380,6 +465,78 @@ mod tests {
         }
         let line = &outlines(&shares, fw, fh, s.len(12))[0];
         assert!((1..line.len() - 1).any(|y| line[y - 1] == line[y] && line[y] - line[y + 1] >= 2), "{line:?}");
+    }
+
+    /// A glass of `w` x `h` with a pattern of its own (`seed`): every pixel differs from its neighbours.
+    fn patterned(w: i32, h: i32, seed: u32, basic: bool, active: bool) -> Glass {
+        let mut glass = Framebuffer::new(w, h, 0);
+        for (i, p) in glass.pixels.iter_mut().enumerate() {
+            *p = 0xFF00_0000 | ((i as u32).wrapping_add(seed).wrapping_mul(2_654_435_761) & 0x00FF_FFFF);
+        }
+        Glass { glass, at: (100 + seed as i32, 100), screen: (1920, 1080), basic, active, vista: false }
+    }
+
+    /// 2026-12-20 (the person moving Windows 7's Explorer: "deadly slow"): while a window moves, a
+    /// new glass changes only its `Band` (`refill`): every pixel of it is the one the window painted
+    /// whole over that glass would have (byte for byte but for at most one in 200, one level off,
+    /// under a part laid so faintly that it did not change the first glass's pixel); it lies wholly in
+    /// the frame (none in the client); the middle of the caption's X is not in it; and its rectangles
+    /// hold all of it. Basic's frame has none.
+    #[test]
+    fn a_new_glass_changes_only_the_frame_left_alone() {
+        use crate::dialog::{Dialog, DialogWindow};
+        use crate::seven::framed::SevenFramed;
+        aero_controls::set_upscaled(true);
+        let f = fonts();
+        let theme = &crate::theme::WIN7_DIALOGS;
+        for active in [true, false] {
+            for q in [5, 6, 8, 12] {
+                let s = Scale::from_quarters(q);
+                let window = |g: Glass| {
+                    let mut w = SevenFramed::new(DialogWindow::new(Dialog::new_seven_run(), vec!["notepad".into()]), Some(g));
+                    w.layout(&f);
+                    w.set_active(active);
+                    w
+                };
+                let (w, h) = window(patterned(1, 1, 0, false, active)).size();
+                let paint_over = |seed: u32| {
+                    let g = patterned(w, h, seed, false, active);
+                    let win = window(g.clone());
+                    let (big, shares, band) = sharp_with_band((w, h), s, true, &g, |one| aero_controls::dressed(false, || win.paint(one, theme, &f)));
+                    (big, shares, band, g)
+                };
+                let (_, _, band, _) = paint_over(0);
+                let band = band.expect("an Aero frame has glass of its own");
+                let (big2, shares2, _, g2) = paint_over(37);
+                let whole = crate::fb::premultiplied(&big2, &shares2);
+                let new = refill(&band, &g2);
+                assert_eq!(new.len(), band.which.len(), "active {active} q {q}");
+                let client = s.rect(g2.client(w, h));
+                let aside = not_the_frame_s(false, false, w, s);
+                let mut differ = 0;
+                for &(x, y, p) in &new {
+                    assert!(!client.contains(x, y), "active {active} q {q} ({x}, {y}): in the client");
+                    let x_mid = (aside[0].x + aside[0].w / 2, aside[0].y + aside[0].h / 2);
+                    assert!((x, y) != x_mid, "q {q} ({x}, {y}): the middle of the X");
+                    assert!(band.rects.iter().any(|r| r.contains(x, y)), "q {q} ({x}, {y}): outside its rectangles");
+                    let was = whole[(y * big2.width + x) as usize];
+                    if was != p {
+                        // (a part laid over the frame so faintly that it left the first glass's
+                        // pixel as it was rounds otherwise over another glass: one level at most)
+                        assert!(off(was, p) <= 1 && was >> 24 == p >> 24, "active {active} q {q} ({x}, {y}): {was:08X}, refilled {p:08X}");
+                        differ += 1;
+                    }
+                }
+                assert!(differ * 200 <= new.len(), "active {active} q {q}: {differ} of {} refilled pixels a level off", new.len());
+                assert!(new.len() > 1000, "q {q}: {}", new.len());
+                // The glass really changed there: the refill is not the old picture.
+                assert!(new.iter().filter(|&&(x, y, _)| shares2[(y * big2.width + x) as usize] == 255).count() > 500);
+            }
+        }
+        // Basic: no glass changes, no band.
+        let glass = patterned(400, 300, 1, true, true);
+        let corners = of(&glass, 400, 300, Scale::from_quarters(8), (0, 0), (400, 300), None);
+        assert!(band(&glass, 400, 300, Scale::from_quarters(8), (0, 0), (400, 300), None, &corners, &Framebuffer::new(800, 600, 0)).is_none());
     }
 
     /// Nothing at size 1: the host keeps its region there.

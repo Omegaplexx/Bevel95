@@ -518,6 +518,125 @@ fn minimized_or_hidden_windows_keep_no_pictures_and_paint_the_same_after() {
     }
 }
 
+/// A Windows 7 Explorer window (`set_seven`, Aero glass, Details) of `size` (1x) with `n` made-up
+/// files, as the folder program hosts it under the 7 look drawn from the masters.
+fn seven_explorer(scale: Scale, size: (i32, i32), n: usize) -> Host<Folder<false>> {
+    use bevel_core::aero_controls::Glass;
+    use bevel_core::desktop_icons::{Item, Picture};
+    bevel_core::aero_controls::set_upscaled(true);
+    bevel_core::aero_controls::set_smooth_letters(true, true);
+    let fonts = (bevel_core::text::segoe(12, false).clone(), bevel_core::text::segoe(12, true).clone());
+    let look = Look { theme: &bevel_core::theme::WIN7_DIALOGS, regular: fonts.0, bold: fonts.1, scale };
+    let mut glass = Framebuffer::new(size.0, size.1, 0xffb9d1ea);
+    for y in 0..size.1 {
+        for x in 0..size.0 {
+            glass.set(x, y, 0xff5090bd + ((x + y) / 13) as u32 * 0x0001_0100);
+        }
+    }
+    let pic = bevel_core::fb::Icon { width: 16, height: 16, pixels: vec![0; 256] };
+    let dir = r"D:\Home\Scratch";
+    let mut form = FolderWindow::new(Era::Win2000, "Scratch", pic.clone(), true, size);
+    form.set_seven(Some(Glass { glass, at: (122, 74), screen: (1280, 720), basic: false, vista: false, active: true }), bevel_core::folder::Place::Folder(dir.into()));
+    form.show_place("Scratch", pic.clone(), true, dir, pic);
+    form.apply_view_state(&form.view_state());
+    form.layout(&look.fonts());
+    form.set_items(
+        (0..n)
+            .map(|i| Item {
+                id: format!(r"{dir}\file {i:02}.txt"),
+                name: format!("file {i:02}.txt"),
+                picture: Picture::Own(None),
+                folder: false,
+                shortcut: false,
+                type_name: "Text Document".into(),
+                size: 1000 + 37 * i as u64,
+                modified: 133_180_704_000_000_000 + i as u64 * 864_000_000_000,
+            })
+            .collect(),
+    );
+    form.layout(&look.fonts());
+    window(TestWindow(form), look, size)
+}
+
+/// 2026-12-20: a Windows 7 Explorer window under Aero, painted whole as a layered window, keeps its
+/// frame's glass band (`kit_corners::Band`): its rectangles lie in the frame (the caption and the
+/// navigation row above the client, the sides, the bottom), never over the file list; a new glass
+/// remade there changes only pixels inside them. A Basic frame keeps none.
+#[test]
+fn a_seven_explorer_keeps_only_its_frames_glass_to_remake_while_moving() {
+    for q in [6, 8] {
+        let s = Scale::from_quarters(q);
+        let mut host = seven_explorer(s, (500, 340), 12);
+        let (_, pw, ph) = host.paint_layered().expect("a picture");
+        let band = host.buffers.band.clone().expect("Aero's frame keeps its glass band");
+        let g = host.hosted.form().frame_glass().cloned().unwrap();
+        // The file list (the client below the navigation row and the command bar): no rectangle there.
+        let list = s.rect(Rect::new(40, 120, 400, 180));
+        for r in &band.rects {
+            assert!(r.right() <= pw && r.bottom() <= ph, "q {q}: {r:?}");
+            let over = r.x < list.right() && list.x < r.right() && r.y < list.bottom() && list.y < r.bottom();
+            assert!(!over, "q {q}: {r:?} reaches the file list {list:?}");
+        }
+        let mut other = g.clone();
+        for p in other.glass.pixels.iter_mut() {
+            *p ^= 0x0030_5070;
+        }
+        let new = bevel_core::kit_corners::refill(&band, &other);
+        assert_eq!(new.len(), band.which.len());
+        assert!(new.iter().all(|&(x, y, _)| band.rects.iter().any(|r| r.contains(x, y))));
+        // Basic: none.
+        host.hosted.0.seven_glass(bevel_core::aero_controls::Glass { basic: true, ..g });
+        host.paint_layered();
+        assert!(host.buffers.band.is_none(), "q {q}: Basic keeps no band");
+    }
+}
+
+/// The cost of one whole picture of a Windows 7 Explorer window as a layered window, and of the
+/// parts it is made of (run alone in release: `--ignored --exact --nocapture`).
+#[test]
+#[ignore = "headless cost of a 7 Explorer window's whole picture"]
+fn seven_explorer_cost() {
+    use std::hint::black_box;
+    use std::time::Instant;
+    for (w, h) in [(640, 400), (1280, 680)] {
+        let mut host = seven_explorer(Scale::whole(2), (w, h), 40);
+        assert!(wants_layered(&host));
+        let mut times = Vec::new();
+        for _ in 0..9 {
+            let start = Instant::now();
+            black_box(host.paint_layered());
+            times.push(start.elapsed().as_micros());
+        }
+        times.sort_unstable();
+        let one = {
+            let form = host.hosted.form();
+            let mut fb = Framebuffer::new(w, h, 0);
+            let start = Instant::now();
+            for _ in 0..5 {
+                bevel_core::aero_controls::dressed(false, || form.paint(&mut fb, host.look.theme, &host.look.fonts()));
+            }
+            start.elapsed().as_micros() / 5
+        };
+        let band = host.buffers.band.clone().expect("a band");
+        let g = host.hosted.form().frame_glass().cloned().unwrap();
+        let mut refills = Vec::new();
+        for _ in 0..9 {
+            let start = Instant::now();
+            black_box(bevel_core::kit_corners::refill(&band, &g));
+            refills.push(start.elapsed().as_micros());
+        }
+        refills.sort_unstable();
+        println!(
+            "7 Explorer {w}x{h} at 2: whole layered picture p50 {} us (min {}, max {}); the 1x paint alone {one} us; the glass band alone ({} pixels) p50 {} us",
+            times[4],
+            times[0],
+            times[8],
+            band.which.len(),
+            refills[4]
+        );
+    }
+}
+
 #[test]
 #[ignore = "headless kit frame cost"]
 fn frame_cost() {

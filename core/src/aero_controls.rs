@@ -975,16 +975,54 @@ pub fn sharp_frame(glass: &Glass, w: i32, h: i32, scale: crate::scale::Scale, or
     if scale.quarters() <= 4 {
         return Vec::new();
     }
+    // (Explorer extends the glass down behind its navigation row. The inner bevel belongs below the
+    // row at every scale, including fractional sizes.)
+    let inside = frame_inside(glass, w, h, note);
+    if glass.basic {
+        let caption_end = scale.at(origin.1 + inside.y);
+        // (original letters: each 1x pixel's ClearType levels of the title, laid over its final pixels
+        // as at 1x; with smooth letters they are drawn after at the final size, `kit_letters`)
+        let levels = note.filter(|n| !n.letters).map(title_levels);
+        let lay_title = |x: i32, y: i32, mut c: u32, color: u32| {
+            if let Some(list) = levels.as_ref().filter(|_| y < caption_end).and_then(|l| l.get(&(scale.old(x) - origin.0, scale.old(y) - origin.1))) {
+                for &k in list {
+                    c = crate::cleartype::blend(c, color, k);
+                }
+            }
+            c
+        };
+        let color = note.map_or(TEXT, |n| n.color);
+        return basic_frame_at(glass, w, h, scale, origin, ends).iter().map(|&(x, y, c, a)| (x, y, if a == 255 { lay_title(x, y, c, color) } else { c }, a)).collect();
+    }
+    aero_frame(glass, w, h, scale, origin, ends, note, inside, None)
+}
+
+/// `sharp_frame`'s pixels numbered `which` (their places in its list) alone, over the glass `glass`:
+/// equal, byte for byte, to those of `sharp_frame` over the same glass. Aero's frame only (Basic's
+/// and Vista's have no glass that changes: empty), above size 1.
+#[allow(clippy::too_many_arguments)]
+pub fn sharp_frame_some(glass: &Glass, w: i32, h: i32, scale: crate::scale::Scale, origin: (i32, i32), ends: (i32, i32), note: Option<&FrameNote>, which: &[u32]) -> Vec<(i32, i32, u32, u8)> {
+    if scale.quarters() <= 4 || glass.basic {
+        return Vec::new();
+    }
+    aero_frame(glass, w, h, scale, origin, ends, note, frame_inside(glass, w, h, note), Some(which))
+}
+
+/// The part of a window `w` x `h` in `glass`'s frame inside its frame (`Glass::client`), Explorer's
+/// carried down to the row its note gives (`FrameNote::client_top`).
+pub fn frame_inside(glass: &Glass, w: i32, h: i32, note: Option<&FrameNote>) -> Rect {
     let mut inside = glass.client(w, h);
     if let Some(note) = note {
-        // Explorer extends the glass down behind its navigation row. The inner
-        // bevel belongs below the row at every scale, including fractional sizes.
         inside.h += inside.y - note.client_top;
         inside.y = note.client_top;
     }
+    inside
+}
+
+/// Aero's frame at the final size (`sharp_frame`), all its pixels or those numbered `which`.
+#[allow(clippy::too_many_arguments)]
+fn aero_frame(glass: &Glass, w: i32, h: i32, scale: crate::scale::Scale, origin: (i32, i32), ends: (i32, i32), note: Option<&FrameNote>, inside: Rect, which: Option<&[u32]>) -> Vec<(i32, i32, u32, u8)> {
     let caption_end = scale.at(origin.1 + inside.y);
-    // (original letters: each 1x pixel's ClearType levels of the title, laid over its final pixels as
-    // at 1x; with smooth letters they are drawn after at the final size, `kit_letters`)
     let levels = note.filter(|n| !n.letters).map(title_levels);
     let lay_title = |x: i32, y: i32, mut c: u32, color: u32| {
         if let Some(list) = levels.as_ref().filter(|_| y < caption_end).and_then(|l| l.get(&(scale.old(x) - origin.0, scale.old(y) - origin.1))) {
@@ -994,13 +1032,12 @@ pub fn sharp_frame(glass: &Glass, w: i32, h: i32, scale: crate::scale::Scale, or
         }
         c
     };
-    if glass.basic {
-        let color = note.map_or(TEXT, |n| n.color);
-        return basic_frame_at(glass, w, h, scale, origin, ends).iter().map(|&(x, y, c, a)| (x, y, if a == 255 { lay_title(x, y, c, color) } else { c }, a)).collect();
-    }
     let behind = crate::seven4::frame::Behind { glass: &glass.glass, at: glass.at, screen: glass.screen };
     let k = crate::seven4::frame::KitWindow { w, h, client: (inside.x, inside.y, inside.w, inside.h), origin, ends };
-    let pixels = crate::seven4::frame::kit_frame(k, scale, behind);
+    let pixels = match which {
+        None => crate::seven4::frame::kit_frame(k, scale, behind),
+        Some(which) => crate::seven4::frame::kit_frame_some(k, scale, behind, which),
+    };
     let f = scale.quarters() as f32 / 4.0;
     let (x0, y0) = (scale.at(origin.0), scale.at(origin.1));
     let shine = note.filter(|n| n.aero && !n.title.is_empty()).map(|n| glow_share(&n.title, n.at.0, n.at.1));

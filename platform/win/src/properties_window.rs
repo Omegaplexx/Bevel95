@@ -122,6 +122,9 @@ impl<const OWN: bool> Hosted for SheetHost<OWN> {
             _ => true,
         }
     }
+    fn glass_timer(id: usize) -> bool {
+        id == GLASS_TIMER
+    }
     fn timer(&mut self, id: usize) -> bool {
         if id == ANIM_TIMER {
             self.ticked.set(true);

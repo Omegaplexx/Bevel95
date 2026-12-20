@@ -142,6 +142,9 @@ struct Request {
     scale: Scale,
     style: Style,
     size: (i32, i32),
+    /// Asked because another window moved, showed, hid or came forward (`followed`): read at the
+    /// slow pace (`BEHIND_GAP`), and given to the window only when the glass changed.
+    behind: bool,
 }
 struct Work {
     hwnd: usize,
@@ -149,6 +152,36 @@ struct Work {
     want: Option<Request>,
     queued: bool,
     done: Option<Glass>,
+    /// What the last glass given to the window was made from (`signature`).
+    made_from: Option<u64>,
+}
+
+/// The least time between two reads asked by another window's event (the person, 2026-12-20:
+/// "windows don't often change under you ... more commonly you move a window yourself").
+const BEHIND_GAP: Duration = Duration::from_millis(250);
+/// The least time between two reads while the window itself moves (`kit::glass_gap` slows it to
+/// what the reads and the remade glass cost).
+const OWN_GAP: Duration = Duration::from_millis(50);
+
+/// The request that stands after `old` when another is asked (`new`): always the latest place, and
+/// asked by the window's own move if either was (latest wins; an own move's quick pace is kept).
+fn latest(old: Option<Request>, new: Request) -> Request {
+    Request { behind: new.behind && old.is_none_or(|o| o.behind), ..new }
+}
+
+/// Whether a read is given to the window: always for its own move or size, for another window's
+/// event only when what the glass is made from changed.
+fn worth_giving(behind: bool, before: Option<u64>, now: u64) -> bool {
+    !behind || before != Some(now)
+}
+
+/// What a glass is made from: its pixels and where the window stood.
+fn signature(g: &Glass) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    g.glass.pixels.hash(&mut h);
+    g.at.hash(&mut h);
+    h.finish()
 }
 static WORK: Mutex<Vec<Work>> = Mutex::new(Vec::new());
 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -161,10 +194,17 @@ pub(super) fn forget(hwnd: HWND) {
 }
 
 pub(super) fn refresh(hwnd: HWND) {
+    ask(hwnd, false);
+}
+
+/// Has the glass of `hwnd` read again: for its own move or size (`behind` false), or because
+/// another window changed what is behind it (`followed`).
+fn ask(hwnd: HWND, behind: bool) {
     let Some(st) = STYLE.get().filter(|s| s.aero && s.transparent) else {
         forget(hwnd);
         return;
     };
+    follow_others();
     let Some(look) = kit::look_of::<FolderHost>() else {
         return;
     };
@@ -193,11 +233,11 @@ pub(super) fn refresh(hwnd: HWND) {
         return;
     };
     let k = all.iter().position(|w| w.hwnd == id).unwrap_or_else(|| {
-        all.push(Work { hwnd: id, epoch: NEXT.fetch_add(1, Ordering::Relaxed), want: None, queued: false, done: None });
+        all.push(Work { hwnd: id, epoch: NEXT.fetch_add(1, Ordering::Relaxed), want: None, queued: false, done: None, made_from: None });
         all.len() - 1
     });
     let w = &mut all[k];
-    w.want = Some(Request { epoch: w.epoch, at, monitor: rect(monitor), style: st, scale: look.scale, size });
+    w.want = Some(latest(w.want, Request { epoch: w.epoch, at, monitor: rect(monitor), style: st, scale: look.scale, size, behind }));
     if !w.queued {
         let tx = READER.get_or_init(|| {
             let (tx, rx) = mpsc::channel();
@@ -207,6 +247,65 @@ pub(super) fn refresh(hwnd: HWND) {
             tx
         });
         w.queued = tx.send(id).is_ok();
+    }
+}
+
+thread_local! {
+    /// The window events' hooks of this thread (`follow_others`): set once, kept while it runs.
+    static FOLLOWING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Hears other programs' windows move, show, hide or come forward (as the bar's glass and Quick
+/// Search's do, `glass::follow` in the bar): each 7 window with clear glass then has its glass read at
+/// the slow pace (`BEHIND_GAP`), given to it only when it changed. Set once, on the windows' thread
+/// (which pumps messages), the first time a glass is read.
+fn follow_others() {
+    use windows_sys::Win32::UI::Accessibility::SetWinEventHook;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
+        EVENT_SYSTEM_MINIMIZESTART, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    };
+    if FOLLOWING.replace(true) {
+        return;
+    }
+    // (only the events that change what lies behind: a window shown, hidden, moved, brought forward,
+    // minimized or brought back; not focus, selection or menus: the review of 2026-12-20)
+    for (first, last) in [
+        (EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE),
+        (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+        (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+        (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
+    ] {
+        // SAFETY: a hook of this thread, which pumps messages; `heard` only asks for reads.
+        let h = unsafe { SetWinEventHook(first, last, null_mut(), Some(heard), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
+        if h.is_null() {
+            log("folders: the 7 glass could not hear other windows move; it follows only its own moves");
+        }
+    }
+}
+
+/// Another program's window moved, showed, hid or came forward: every 7 folder window with clear
+/// glass reads it again at the slow pace.
+unsafe extern "system" fn heard(
+    _: windows_sys::Win32::UI::Accessibility::HWINEVENTHOOK,
+    _: u32,
+    _: HWND,
+    object: i32,
+    child: i32,
+    _: u32,
+    _: u32,
+) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CHILDID_SELF, OBJID_WINDOW};
+    if object != OBJID_WINDOW || child != CHILDID_SELF as i32 || !STYLE.get().is_some_and(|s| s.aero && s.transparent) {
+        return;
+    }
+    for hwnd in kit::windows::<FolderHost>() {
+        // (a window that is moving reads at its own pace: an own request stays one, `latest`)
+        kit::scope::<FolderHost, _>(hwnd, || {
+            if kit::with::<FolderHost, _>(|h| h.form.is_seven()).unwrap_or(false) {
+                ask(hwnd, true);
+            }
+        });
     }
 }
 
@@ -228,9 +327,14 @@ pub(super) fn take(host: &mut FolderHost) -> bool {
 fn reader(rx: mpsc::Receiver<usize>) {
     let mut last: Option<std::time::Instant> = None;
     let mut previous = 0;
+    let mut cost = Duration::ZERO;
     while let Ok(id) = rx.recv() {
+        let for_others = WORK.lock().ok().and_then(|all| all.iter().find(|w| w.hwnd == id)?.want.map(|r| r.behind)).unwrap_or(false);
         if let Some(at) = last {
-            std::thread::sleep(Duration::from_millis(50).saturating_sub(std::time::Instant::now().duration_since(at)));
+            // (the window's own move: as often as the reads and the remade glass allow, `kit::glass_gap`;
+            // another window's event: four times a second at most)
+            let gap = if for_others { BEHIND_GAP.max(kit::glass_gap(OWN_GAP, cost)) } else { kit::glass_gap(OWN_GAP, cost) };
+            std::thread::sleep(gap.saturating_sub(std::time::Instant::now().duration_since(at)));
         }
         let Some(job) = WORK.lock().ok().and_then(|mut all| {
             let w = all.iter_mut().find(|w| w.hwnd == id)?;
@@ -255,13 +359,22 @@ fn reader(rx: mpsc::Receiver<usize>) {
             magnifier::forget_readers();
             previous = job.epoch;
         }
-        let Some(g) = behind(id as HWND, job) else {
+        let read_at = std::time::Instant::now();
+        let made = behind(id as HWND, job);
+        cost = read_at.elapsed();
+        let Some(g) = made else {
             continue;
         };
         let Ok(mut all) = WORK.lock() else {
             continue;
         };
         if let Some(w) = all.iter_mut().find(|w| w.hwnd == id && w.epoch == job.epoch) {
+            let sig = signature(&g);
+            if !worth_giving(job.behind, w.made_from, sig) {
+                // (nothing new behind a still window: the reads stop until something changes again)
+                continue;
+            }
+            w.made_from = Some(sig);
             w.done = Some(g);
             // SAFETY: a notification without pointers, consumed by this same window only.
             unsafe {
@@ -270,6 +383,7 @@ fn reader(rx: mpsc::Receiver<usize>) {
         }
     }
 }
+
 
 fn behind(hwnd: HWND, job: Request) -> Option<Glass> {
     let Request { at, monitor, scale: s, style, size: (w, h), .. } = job;
@@ -312,4 +426,40 @@ fn behind(hwnd: HWND, job: Request) -> Option<Glass> {
         basic: false,
         vista: false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(x: i32, behind: bool) -> Request {
+        let style = Style { color: Colorization::default(), aero: true, transparent: true };
+        Request { epoch: 1, at: Rect::new(x, 0, 10, 10), monitor: Rect::new(0, 0, 100, 100), scale: Scale::ONE, style, size: (10, 10), behind }
+    }
+
+    /// 2026-12-20: the latest place always wins; a request of the window's own move stays one (its
+    /// quick pace) when another window's event asks meanwhile, and the other way round.
+    #[test]
+    fn the_latest_request_wins_and_an_own_move_keeps_its_pace() {
+        let r = latest(None, request(5, true));
+        assert!(r.behind && r.at.x == 5);
+        let r = latest(Some(request(1, false)), request(7, true));
+        assert!(!r.behind && r.at.x == 7, "an own move asked before: still quick, the newest place");
+        let r = latest(Some(request(1, true)), request(9, false));
+        assert!(!r.behind && r.at.x == 9);
+        let r = latest(Some(request(1, true)), request(3, true));
+        assert!(r.behind && r.at.x == 3);
+    }
+
+    /// A read for another window's event is given only when the glass changed; an own move's always.
+    #[test]
+    fn a_still_window_takes_only_a_changed_glass() {
+        assert!(!worth_giving(true, Some(4), 4));
+        assert!(worth_giving(true, Some(4), 5));
+        assert!(worth_giving(true, None, 4));
+        assert!(worth_giving(false, Some(4), 4));
+        let g = |p: u32| Glass { glass: Framebuffer::new(2, 2, p), at: (0, 0), screen: (10, 10), basic: false, vista: false, active: true };
+        assert_eq!(signature(&g(1)), signature(&g(1)));
+        assert_ne!(signature(&g(1)), signature(&g(2)));
+    }
 }

@@ -495,15 +495,31 @@ fn kit_coefficients(k: KitWindow, scale: Scale) -> Rc<Vec<Coefficients>> {
 /// enlarged smoothly) and DWM's reflection at the screen's own pixels. The share is the field's
 /// silhouette (byte C: the window's own round, no shadow: a kit window has none).
 pub fn kit_frame(k: KitWindow, scale: Scale, behind: Behind<'_>) -> Vec<(i32, i32, u32, u8)> {
+    kit_frame_where(k, scale, behind, None)
+}
+
+/// `kit_frame`'s pixels numbered `which` (their places in its list, in its order) alone, made by the
+/// same rule from the glass `behind`: equal, byte for byte, to those of `kit_frame` over the same
+/// glass (the glass of a moving window made again only where nothing else lies over the frame:
+/// `kit_corners::Band`). A number past the list is left out.
+pub fn kit_frame_some(k: KitWindow, scale: Scale, behind: Behind<'_>, which: &[u32]) -> Vec<(i32, i32, u32, u8)> {
+    kit_frame_where(k, scale, behind, Some(which))
+}
+
+fn kit_frame_where(k: KitWindow, scale: Scale, behind: Behind<'_>, which: Option<&[u32]>) -> Vec<(i32, i32, u32, u8)> {
     let coefficients = kit_coefficients(k, scale);
     let (x0, y0) = (scale.at(k.origin.0), scale.at(k.origin.1));
     let (ww, wh) = (scale.len(k.w), scale.len(k.h));
     let (gw, gh) = (behind.glass.width, behind.glass.height);
     let xt = bilinear_taps(ww, gw.max(1), scale);
     let yt = bilinear_taps(wh, gh.max(1), scale);
-    let reflection = crate::seven::glass::window_reflection(behind.at.0 as f32 + ww as f32 / 2.0, 0.9, behind.screen.0, behind.screen.1);
-    coefficients
-        .iter()
+    let (xs, ys) = (behind.at.0 - 1..behind.at.0 + ww + 2, behind.at.1 - 1..behind.at.1 + wh + 2);
+    let reflection = crate::seven::glass::window_reflection_within(behind.at.0 as f32 + ww as f32 / 2.0, 0.9, behind.screen.0, behind.screen.1, xs, ys);
+    let chosen: Box<dyn Iterator<Item = &Coefficients>> = match which {
+        None => Box::new(coefficients.iter()),
+        Some(which) => Box::new(which.iter().filter_map(|&i| coefficients.get(i as usize))),
+    };
+    chosen
         .map(|&(u, v, c, white)| {
             let (g0, a0, g1, a1, lit, cover) = (c[1], c[2], c[3], c[4], c[5], c[6]);
             let gl = if gw <= 0 || gh <= 0 {
@@ -531,6 +547,31 @@ pub fn kit_frame(k: KitWindow, scale: Scale, behind: Behind<'_>) -> Vec<(i32, i3
 mod tests {
     use super::*;
     use crate::fb::Rect;
+
+    #[test]
+    #[ignore = "timing probe"]
+    fn kit_frame_parts_cost() {
+        let s = Scale::whole(2);
+        let k = KitWindow { w: 640, h: 400, client: (8, 90, 624, 302), origin: (0, 0), ends: (1280, 800) };
+        let glass = Framebuffer::new(640, 400, 0xFF33_6699);
+        let behind = Behind { glass: &glass, at: (300, 200), screen: (2560, 1440) };
+        let t = std::time::Instant::now();
+        let c = kit_coefficients(k, s);
+        eprintln!("coefficients {:?} ({})", t.elapsed(), c.len());
+        let t = std::time::Instant::now();
+        let c = kit_coefficients(k, s);
+        eprintln!("coefficients again {:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        let _ = crate::seven::glass::window_reflection_within(1.0, 0.9, 2560, 1440, 0..1300, 0..900);
+        eprintln!("reflection {:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        let n = kit_frame(k, s, behind).len();
+        eprintln!("kit_frame {:?} ({n})", t.elapsed());
+        let which: Vec<u32> = (0..c.len() as u32).collect();
+        let t = std::time::Instant::now();
+        let n = kit_frame_some(k, s, behind, &which).len();
+        eprintln!("kit_frame_some {:?} ({n})", t.elapsed());
+    }
 
     /// The art's sizes; the field's corner is the shadow (all background), its middle the client.
     #[test]

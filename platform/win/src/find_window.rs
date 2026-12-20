@@ -90,6 +90,9 @@ impl Hosted for FindHost {
         let n = self.form.sharp.map_or(0, |(n, _)| n);
         self.form.tick_needed(self.held, |key| crate::seven_store::may_come(&windows_file(key), n))
     }
+    fn glass_timer(id: usize) -> bool {
+        id == GLASS_TIMER
+    }
     fn timer(&mut self, id: usize) -> bool {
         if id == GLASS_TIMER {
             return kit::hwnd::<Self>().is_some_and(|hwnd| Slot::Search.take(hwnd, &mut self.form.seven));

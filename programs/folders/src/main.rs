@@ -4294,6 +4294,9 @@ impl Hosted for FolderHost {
     fn timer_needed(&self, id: usize) -> bool {
         id == seven_window::ARROWS && self.form.seven_arrows_moving()
     }
+    fn glass_timer(id: usize) -> bool {
+        id == seven_window::READY
+    }
     fn timer(&mut self, id: usize) -> bool {
         match id {
             seven_window::READY => seven_window::take(self),

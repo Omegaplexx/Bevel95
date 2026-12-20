@@ -18,6 +18,9 @@ pub(super) struct Buffers {
     /// Only a complete, plain form can serve as the base for paint_part.
     pub(super) valid: bool,
     secret: bool,
+    /// A layered window in Aero's frame, as last presented whole: what of its frame shows the glass
+    /// alone (`kit_corners::Band`), remade alone from a new glass while the window moves (`refill`).
+    pub(super) band: Option<bevel_core::kit_corners::Band>,
 }
 
 #[cfg(test)]
@@ -94,6 +97,8 @@ impl<H: Hosted> Host<H> {
     pub(super) fn release_pictures(&mut self) {
         self.buffers = Buffers::default();
         self.parts.get_mut().clear();
+        // (and the picture kept for a moving window's glass: the next presentation is whole)
+        super::drop_surface(self.hwnd);
     }
 
     /// The painter owns the pictures until the final transfer. No borrow of the window
@@ -172,6 +177,7 @@ impl<H: Hosted> Host<H> {
         layered: Option<&mut Present<'_>>,
     ) {
         buffers.valid = false;
+        buffers.band = None;
         let form = self.hosted.form();
         let (w, h) = form.size();
         let s = self.look.scale;
@@ -324,6 +330,10 @@ impl<H: Hosted> Host<H> {
             luna::lay_icons(big, &frame_icons, factor, (ox, oy));
         }
         if let Some(present) = layered {
+            // (what a new glass changes alone while the window moves: the frame nothing lies over)
+            if !secret && let Some(g) = form.frame_glass() {
+                buffers.band = bevel_core::kit_corners::band(g, w, h, s, self.origin, self.extent, note.as_ref(), &corners, big);
+            }
             // Opaque over the form and an open list reaching past it (to the picture's last screen
             // pixel where they reach the window's edge), see-through elsewhere, the corners' own shares.
             let (total_w, total_h) = (fb.width, fb.height);

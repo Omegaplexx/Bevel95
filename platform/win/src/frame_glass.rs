@@ -229,7 +229,9 @@ fn ask_glass(slot: Slot, hwnd: HWND, by_pace: bool) {
     let rect = window_rect(hwnd);
     let bar = crate::bar::BAR_HWND.load(std::sync::atomic::Ordering::SeqCst) as windows_sys::Win32::Foundation::HWND;
     let h = hwnd as usize;
-    crate::glass::read_later(bar, rect, &monitor, READ_GAP_MS, move |read| {
+    // (no quicker than the glass remade alone while the window moves allows: `kit::glass_gap`)
+    let gap = crate::kit::glass_gap(std::time::Duration::from_millis(READ_GAP_MS), std::time::Duration::ZERO).as_millis() as u64;
+    crate::glass::read_later(bar, rect, &monitor, gap, move |read| {
         // What the last glass was made from, taken out of the lock: the compare and the blur run
         // without it (the window's thread takes it too).
         let from = {
