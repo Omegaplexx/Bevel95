@@ -1210,8 +1210,15 @@ fn display_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebu
     }
     let mut p = DisplayProperties::new(era, Choice::plain());
     // The Settings tab (2026-12-12), the last tab, showing the colours drawn with.
+    p.set_appearance(None);
     p.set_colors(theme.depth);
     match which {
+        "display-appearance" => {
+            p.show_page(1);
+            p.focus = bevel_core::display::form::Part::Field(bevel_core::display::appearance::Field::Scheme);
+            let name = match era { Era::Win95 => "Brick", Era::Win98 => "Rainy Day", Era::Win2000 => "Marine" };
+            p.appearance.shown = bevel_core::appearance::schemes(era).into_iter().find(|s| s.0 == name).unwrap().1;
+        }
         // The Settings tab as it comes up: the colours' list with the keyboard, everything else
         // grayed; "-list": the list open, the pointer on 16 Colors.
         "display-settings" | "display-settings-list" => {
@@ -1252,7 +1259,7 @@ fn display_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebu
         "display-effects" | "display-effects-hidden" => {
             use bevel_core::desktop_icons::{System, own_icon_list};
             p.set_icons(own_icon_list(era, false).into_iter().map(|s| (s, true)).collect());
-            p.show_page(1);
+            p.show_page(2);
             p.focus = bevel_core::display::form::Part::IconList;
             p.show_keys = true;
             if which == "display-effects-hidden" {
@@ -2525,6 +2532,7 @@ fn scenes() -> Vec<Scene> {
         }
         for (state, caption) in [
             ("display-background", "Display Properties (the desktop's Properties), its Background page as it opens: nothing chosen, Apply grayed (only this tab for now)"),
+            ("display-appearance", "Display Properties with a classic colour scheme previewed before Apply"),
             ("display-wallpaper", "Display Properties with a wallpaper chosen: the little monitor shows it as each Windows scaled it, Apply usable"),
             ("display-pattern", "Display Properties with a pattern chosen: the monitor shows it 1:1 on the desktop color"),
             ("display-pattern-window", "The Pattern window (98, 2000: Pattern...) with a pattern chosen, its Preview, Edit Pattern... grayed for now"),

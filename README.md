@@ -88,6 +88,7 @@ Additional FAQs:
 Everything is under **Bevel95** in the taskbar's right-click menu.
 
 - **Theme and size**: Bevel95 > Settings. Size 2x suits most screens. Sizes between whole numbers (1.25x, 1.5x, ...) can be chosen too, but only whole numbers are pixel-exact.
+- **Classic colors** (95, 98 and 2000). Right-click Bevel95's desktop and choose **Properties > Appearance**. Pick a scheme, or click the preview and change the selected item's colors. **3D Objects (Taskbar)** colors both the taskbar and buttons. Choose **Apply** to keep your changes, or **Default** then **Apply** to restore that look. If Properties opens Windows Settings, clear **Open Windows' own display settings** under Bevel95 > Settings > Desktop.
 - **Classic desktop, tabs, grouping, what the Win key opens, starting with Windows**: also in Bevel95 > Settings.
 - **Switching off for a moment**: **Ctrl+Win+T**. While your normal taskbar shows, a small silver **B** near the clock (perhaps behind the little arrow) says Bevel95 still runs. Click it to switch back.
 - **Exiting**: Bevel95 > Exit, or the **Exit Bevel95 - Return to Windows 11** shortcut on your desktop ("Windows 10" on Windows 10).

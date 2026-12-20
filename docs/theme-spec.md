@@ -74,6 +74,26 @@ The names in `code` are RetroBar's resource keys. All of them were confirmed by 
 | Desktop (Bevel95's own desktop) | `#008080` (Windows 98 too) | `#3A6EA5` | the Reference PCs' desktops as first installed (compare-refs cases `vm-*-desktop-color`) | n/a |
 | Start menu banner | a picture: `#808080` with light gray lettering | a picture: dithered black-to-blue gradient, white lettering | Screenshot (see [Pictures](#pictures-banner-icons-flag)) | n/a |
 
+### Classic color schemes
+
+Display Properties > Appearance starts with the measured colors above (Windows Standard).
+The preview uses its own palette until Apply or OK. Each classic look remembers its last
+applied palette, even when the display depth changes. The desktop color shows wherever
+the wallpaper leaves the background visible. These colors belong to Bevel95's own
+controls and windows. They leave Windows, other applications and bitmap artwork alone.
+
+[The scheme tables](../core/src/appearance/schemes.rs) use the Windows 98 SE RGB values
+from [Classicy 4.7.4](https://www.npmjs.com/package/@classicy/appearance-windows98/v/4.7.4)
+for 95 and 98, with solid title bars on 95. The 2000 look uses the extended Classic values
+from [Windows System Colours Reference](https://www.quppa.net/syscol/), plus Windows
+Classic using the 98 base colors. These are color presets only. Size and font variants
+are omitted. The alternative palettes have yet to be checked against the reference PCs.
+
+Editing 3D Objects changes the taskbar, buttons and dialog surfaces together. Menu follows
+if it matched the old surface. The four bevel colors start from the new surface mixed
+towards white (25% light, 55% highlight) and black (35% shadow, 80% dark shadow).
+Each can then be adjusted independently.
+
 ## Bevels
 
 Buttons and menus have a 2px bevel: an outer ring and an inner ring. In every ring the bottom
