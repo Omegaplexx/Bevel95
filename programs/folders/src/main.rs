@@ -4385,7 +4385,10 @@ impl Hosted for FolderHost {
                     // Tabs (brief 110): switched off, the tabs behind go (the one in front stays
                     // the window); the tabs behind take the new look too, the old look's
                     // arrangement forgotten (each look stays pure); the row as now set.
-                    if TAB_SETTINGS.with(Cell::get).0 == tabs::Place::Off {
+                    // Under the 7 look the row is only hidden (Windows 7's Explorer had no tabs):
+                    // the person's tabs behind wait, unseen and untouched, and come back with the
+                    // row when the look changes again (taking them away lost every open tab).
+                    if TAB_SETTINGS.with(Cell::get).0 == tabs::Place::Off && !seven {
                         h.back.clear();
                         h.order = vec![h.tab];
                     }
