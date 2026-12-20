@@ -757,6 +757,37 @@ fn seven_large_icons_use_the_grid_for_paint_hit_and_rename() {
     assert_eq!(f.selected_ids(),ids);
 }
 
+/// The review of 2026-12-20: a re-sort while a name box is open keeps the box on the same item (by
+/// what it is, never by its place in the list); the order keeps the folders together, first while
+/// ascending; the selection and focus follow their items.
+#[test]
+fn a_re_sort_keeps_the_rename_box_selection_and_focus_on_their_items() {
+    let mut f = folder(true);
+    let id = |f: &FolderWindow, i: usize| f.view.items[i].id.clone();
+    let schedule = f.view.items.iter().position(|i| i.name == "Schedule.txt").unwrap();
+    f.view.select_only(Some(schedule));
+    let focus_id = id(&f, schedule);
+    assert!(f.begin_rename(schedule));
+    f.header_click(0); // Name, the other way round
+    let now = f.view.renaming().expect("the box stays open");
+    assert_eq!(id(&f, now), focus_id, "the box is on the same item after the re-sort");
+    assert_eq!(f.selected_ids(), vec![focus_id.clone()]);
+    f.view.cancel();
+    for col in [0, 1, 2, 3] {
+        for _ in 0..2 {
+            f.header_click(col);
+            let folders: Vec<bool> = f.view.items.iter().map(|i| i.folder).collect();
+            let first_file = folders.iter().position(|&d| !d).unwrap_or(folders.len());
+            let last_folder = folders.iter().rposition(|&d| d).unwrap_or(0);
+            assert!(
+                folders[..first_file].iter().all(|&d| d) || folders[last_folder + 1..].iter().all(|&d| !d),
+                "column {col}: folders kept together: {folders:?}"
+            );
+            assert_eq!(f.selected_ids(), vec![focus_id.clone()], "column {col}: the selection follows its item");
+        }
+    }
+}
+
 fn computer(basic:bool)->FolderWindow {
     use bevel_core::{desktop_art::Art,folder::{art::DriveKind,Space}};
     let mut f=folder(basic);
