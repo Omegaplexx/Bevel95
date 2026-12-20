@@ -8,7 +8,7 @@ use crate::{
 };
 
 const BASE: u8 = crate::aero_controls::HD.len() as u8;
-const MASTERS: [Hd; 15] = [
+const MASTERS: [Hd; 17] = [
     Hd {
         key: "seven4/folder-basic-face",
         pic: pic_exactly::<87040>("seven4/folder-basic-face", Look::Win7),
@@ -35,25 +35,25 @@ const MASTERS: [Hd; 15] = [
     },
     Hd {
         key: "seven4/folder-minimize",
-        pic: pic_exactly::<49920>("seven4/folder-minimize", Look::Win7),
-        w: 52,
+        pic: pic_exactly::<46080>("seven4/folder-minimize", Look::Win7),
+        w: 48,
         h: 60,
         states: 4,
         margins: (0, 0, 0, 0),
     },
     Hd {
         key: "seven4/folder-maximize",
-        pic: pic_exactly::<46592>("seven4/folder-maximize", Look::Win7),
-        w: 52,
+        pic: pic_exactly::<43008>("seven4/folder-maximize", Look::Win7),
+        w: 48,
         h: 56,
         states: 4,
         margins: (0, 0, 0, 0),
     },
     Hd {
         key: "seven4/folder-restore",
-        pic: pic_exactly::<65280>("seven4/folder-restore", Look::Win7),
-        w: 60,
-        h: 68,
+        pic: pic_exactly::<57344>("seven4/folder-restore", Look::Win7),
+        w: 56,
+        h: 64,
         states: 4,
         margins: (0, 0, 0, 0),
     },
@@ -129,6 +129,22 @@ const MASTERS: [Hd; 15] = [
         states: 4,
         margins: (0, 0, 0, 0),
     },
+    Hd {
+        key: "seven4/folder-aero-end",
+        pic: pic_exactly::<287232>("seven4/folder-aero-end", Look::Win7),
+        w: 204,
+        h: 88,
+        states: 4,
+        margins: (0, 0, 0, 0),
+    },
+    Hd {
+        key: "seven4/folder-aero-end-inactive",
+        pic: pic_exactly::<287232>("seven4/folder-aero-end-inactive", Look::Win7),
+        w: 204,
+        h: 88,
+        states: 4,
+        margins: (0, 0, 0, 0),
+    },
 ];
 pub(super) fn register() {
     let _ = crate::aero_controls::FOLDER_MASTERS.set(&MASTERS);
@@ -166,8 +182,8 @@ pub(super) const AERO_FACE: Row = Row {
 };
 pub(super) const MINIMIZE: Row = Row {
     name: "folder minimize",
-    bytes: pic_exactly::<3120>("seven/folder-minimize", Look::Win7),
-    width: 13,
+    bytes: pic_exactly::<2880>("seven/folder-minimize", Look::Win7),
+    width: 12,
     states: 4,
     margins: (0, 0, 0, 0),
     tile: false,
@@ -176,8 +192,8 @@ pub(super) const MINIMIZE: Row = Row {
 };
 pub(super) const MAXIMIZE: Row = Row {
     name: "folder maximize",
-    bytes: pic_exactly::<2912>("seven/folder-maximize", Look::Win7),
-    width: 13,
+    bytes: pic_exactly::<2688>("seven/folder-maximize", Look::Win7),
+    width: 12,
     states: 4,
     margins: (0, 0, 0, 0),
     tile: false,
@@ -186,13 +202,33 @@ pub(super) const MAXIMIZE: Row = Row {
 };
 pub(super) const RESTORE: Row = Row {
     name: "folder restore",
-    bytes: pic_exactly::<4080>("seven/folder-restore", Look::Win7),
-    width: 15,
+    bytes: pic_exactly::<3584>("seven/folder-restore", Look::Win7),
+    width: 14,
     states: 4,
     margins: (0, 0, 0, 0),
     tile: false,
     premultiplied: false,
     hd: BASE + 5,
+};
+pub(super) const END: Row = Row {
+    name: "folder aero-end",
+    bytes: pic_exactly::<17952>("seven/folder-aero-end", Look::Win7),
+    width: 51,
+    states: 4,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: false,
+    hd: BASE + 15,
+};
+pub(super) const END_INACTIVE: Row = Row {
+    name: "folder aero-end-inactive",
+    bytes: pic_exactly::<17952>("seven/folder-aero-end-inactive", Look::Win7),
+    width: 51,
+    states: 4,
+    margins: (0, 0, 0, 0),
+    tile: false,
+    premultiplied: false,
+    hd: BASE + 16,
 };
 pub(super) const ITEMS: Row = Row {
     name: "folder items",
@@ -221,7 +257,7 @@ pub(super) const BACK: Row = Row {
     states: 4,
     margins: (0, 0, 0, 0),
     tile: false,
-    premultiplied: true,
+    premultiplied: false,
     hd: BASE + 8,
 };
 pub(super) const FORWARD: Row = Row {
@@ -231,7 +267,7 @@ pub(super) const FORWARD: Row = Row {
     states: 4,
     margins: (0, 0, 0, 0),
     tile: false,
-    premultiplied: true,
+    premultiplied: false,
     hd: BASE + 9,
 };
 pub(super) const WELL: Row = Row {
@@ -241,7 +277,7 @@ pub(super) const WELL: Row = Row {
     states: 4,
     margins: (0, 0, 0, 0),
     tile: false,
-    premultiplied: true,
+    premultiplied: false,
     hd: BASE + 10,
 };
 pub(super) const SEARCH: Row = Row {
@@ -251,7 +287,7 @@ pub(super) const SEARCH: Row = Row {
     states: 2,
     margins: (0, 0, 0, 0),
     tile: false,
-    premultiplied: true,
+    premultiplied: false,
     hd: BASE + 11,
 };
 pub(super) const FIELD: Row = Row {

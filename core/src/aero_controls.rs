@@ -778,18 +778,19 @@ fn frame_with(fb: &mut Framebuffer, glass: &Glass, title: &str, title_x: i32, cl
 }
 
 /// Explorer extends the caption's glass down behind the navigation row.
-pub(crate) fn folder_frame(fb: &mut Framebuffer, glass: &Glass, inside: Rect, close: (Rect, bool)) {
-    draw_frame(fb, glass, "", PLAIN_TITLE_X, Some(close), inside);
+pub(crate) fn folder_frame(fb: &mut Framebuffer, glass: &Glass, inside: Rect) {
+    draw_frame(fb, glass, "", PLAIN_TITLE_X, None, inside);
 }
 
-pub(crate) fn folder_close(fb: &mut Framebuffer, glass: &Glass, r: Rect, held: bool) {
+/// Explorer supplies the face that joins Maximize. Reuse the dialog's X, glow and timing.
+pub(crate) fn folder_close(fb: &mut Framebuffer, glass: &Glass, r: Rect, held: bool, end: &Row) {
     let state = if held && is_hot(r) { 2 } else { i32::from(is_hot(r)) };
     if glass.basic {
         let n = state + 4 * i32::from(!glass.active);
         lay(fb, &BASIC_CLOSE, n, r);
         lay(fb, &BASIC_CLOSE_GLYPH, n, Rect::new(r.x + 9, r.y + 2, 13, 13));
     } else {
-        close_x(fb, if glass.active { &CLOSE } else { &CLOSE_INACTIVE }, r, state);
+        close_x(fb, end, r, state);
     }
 }
 

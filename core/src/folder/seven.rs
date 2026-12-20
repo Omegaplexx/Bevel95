@@ -664,9 +664,6 @@ fn caption_button(fb: &mut Framebuffer, s: &Seven, r: Rect, part: Part, down: bo
         draw(fb, &BASIC_FACE, face + 4 * behind + state, r);
         draw(fb, &BASIC_MARKS, 8 * button + 4 * behind + state, Rect::new(r.x + 9, r.y + 2, 13, 13));
     } else {
-        if hot {
-            draw(fb, &AERO_GLOW, 0, Rect::new(r.x - 10, r.y - 9, 49, 39));
-        }
         let base = if button == 0 { 0 } else { 4 };
         let state = state + 8 * behind + base;
         let b = Rect::new(r.x - 1, r.y, 31, 22);
@@ -681,13 +678,15 @@ fn caption_button(fb: &mut Framebuffer, s: &Seven, r: Rect, part: Part, down: bo
                 fb.set(x, y, tmp.get(x - b.x, y - b.y));
             }
         }
-        let mark = match button {
-            0 => &MINIMIZE,
-            1 => &MAXIMIZE,
-            _ => &RESTORE,
+        // The glyphs sit a little to the right of the centre of their hit
+        // boxes. DWM omits the atlas padding around the visible marks.
+        let (mark, x, y) = match button {
+            0 => (&MINIMIZE, 10, 4),
+            1 => (&MAXIMIZE, 8, 3),
+            _ => (&RESTORE, 7, 3),
         };
         let h = mark.picture().height / mark.states;
-        draw(fb, mark, state % 4, Rect::new(r.x + (r.w - mark.width) / 2, r.y + (r.h - h) / 2, mark.width, h));
+        draw(fb, mark, state % 4, Rect::new(r.x + x, r.y + y, mark.width, h));
     }
 }
 
@@ -714,10 +713,19 @@ impl FolderWindow {
             } else {
                 fb.blit(&s.glass.glass, 0, 0);
             }
-            aero::folder_close(fb, &s.glass, close, close_hot);
         } else {
-            aero::folder_frame(fb, &s.glass, l.area, (close, close_hot));
+            aero::folder_frame(fb, &s.glass, l.area);
         }
+        // The glow extends past its own button and belongs behind all three.
+        if !s.glass.basic {
+            for (p, r) in buttons.into_iter().take(2) {
+                if s.hot == Some(p) {
+                    draw(fb, &AERO_GLOW, 0, Rect::new(r.x - 10, r.y - 9, 49, 39));
+                }
+            }
+        }
+        let end = if s.glass.active { &END } else { &END_INACTIVE };
+        aero::folder_close(fb, &s.glass, close, close_hot, end);
         for (p, r) in buttons.into_iter().take(2) {
             caption_button(fb, s, r, p, self.pressed == Some(p), self.maximized);
         }
@@ -832,7 +840,11 @@ impl FolderWindow {
         } else {
             paint_edit(fb, l.input(), &s.search, self.active);
         }
-        draw(fb, &SEARCH, i32::from(!s.search.text.is_empty()), Rect::new(l.erase.x + 2, y, 16, 16));
+        if s.search.text.is_empty() {
+            draw(fb, &SEARCH, 0, Rect::new(l.erase.x + 1, y + 1, 16, 16));
+        } else {
+            draw(fb, &SEARCH, 1, Rect::new(l.erase.x + 2, y, 16, 16));
+        }
     }
 
     fn seven_files(&self, fb: &mut Framebuffer, theme: &Theme, s: &Seven) {

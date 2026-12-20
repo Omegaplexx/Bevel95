@@ -30,6 +30,8 @@ const PAIRS: &[(&str, &str)] = &[
     ("folder-basic-face", "folder-basic-face"),
     ("folder-basic-marks", "folder-basic-marks"),
     ("folder-aero-face", "folder-aero-face"),
+    ("folder-aero-end", "folder-aero-end"),
+    ("folder-aero-end-inactive", "folder-aero-end-inactive"),
     ("folder-minimize", "folder-minimize"),
     ("folder-maximize", "folder-maximize"),
     ("folder-restore", "folder-restore"),
@@ -234,8 +236,8 @@ fn the_masters_live_in_the_art_file_only() {
     let all: Vec<_> = entries().filter(|e| e.what.starts_with("seven4/")).collect();
     // 144 of the Aero delivery, 18 of the Basic one, 7 of the dialogs' 28 (2026-12-16: the 21 that
     // nothing draws yet stay in the hand-off folder).
-    // 15 more for Explorer's caption, navigation row and file icons.
-    assert_eq!(all.len(), 169 + 15);
+    // 17 more for Explorer's caption, navigation row and file icons.
+    assert_eq!(all.len(), 169 + 17);
     assert_eq!(all.iter().filter(|e| e.what.starts_with("seven4/basic/")).count(), 17);
     let dialogs: Vec<_> = all.iter().filter(|e| e.what.starts_with("seven4/dialogs/")).collect();
     assert_eq!(dialogs.len(), 7);
@@ -245,5 +247,5 @@ fn the_masters_live_in_the_art_file_only() {
         assert_eq!(e.looks, &[Look::Win7], "{}", e.what);
     }
     let total: usize = all.iter().map(|e| if let Art::Bytes(b) = e.art { b.len() } else { 0 }).sum();
-    assert_eq!(total, 16_469_912 + 2_516_736 + dialog_bytes + 2_464_448);
+    assert_eq!(total, 16_469_912 + 2_516_736 + dialog_bytes + 3_023_552);
 }

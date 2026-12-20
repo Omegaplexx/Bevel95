@@ -49,6 +49,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
     s("seven4/folder-basic-face", include_bytes!("../assets/seven4/folder-basic-face.rgba")),
     s("seven4/folder-basic-marks", include_bytes!("../assets/seven4/folder-basic-marks.rgba")),
     s("seven4/folder-aero-face", include_bytes!("../assets/seven4/folder-aero-face.rgba")),
+    s("seven4/folder-aero-end", include_bytes!("../assets/seven4/folder-aero-end.rgba")),
+    s("seven4/folder-aero-end-inactive", include_bytes!("../assets/seven4/folder-aero-end-inactive.rgba")),
     s("seven4/folder-minimize", include_bytes!("../assets/seven4/folder-minimize.rgba")),
     s("seven4/folder-maximize", include_bytes!("../assets/seven4/folder-maximize.rgba")),
     s("seven4/folder-restore", include_bytes!("../assets/seven4/folder-restore.rgba")),

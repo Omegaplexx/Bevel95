@@ -169,6 +169,48 @@ fn window_geometry_tracks_maximize_restore_and_inactive() {
 }
 
 #[test]
+fn aero_caption_keeps_the_marks_in_place_as_the_face_changes() {
+    let base = paint(&folder(false), 4);
+    // The two marks are each 12 columns wide on the Aero reference PC.
+    for (part, x, y) in [(Part::Minimize, 699, 10), (Part::Maximize, 726, 5)] {
+        let mut f = folder(false);
+        let r = f.rect(part).unwrap();
+        f.hover(r.x + 10, r.y + 8);
+        let hot = paint(&f, 4);
+        f.set_pressed(Some(part));
+        let pressed = paint(&f, 4);
+        for frame in [&base, &hot, &pressed] {
+            for i in x + 1..x + 11 {
+                assert_eq!(frame.get(i, y), 0xff535666);
+            }
+            for i in [x, x + 11] {
+                assert_eq!(frame.get(i, y + 1), 0xff535666);
+            }
+        }
+        // Even at the join the red button's opaque upper edge stays white.
+        assert_eq!(hot.get(746, 1), base.get(746, 1));
+        assert_ne!(hot.get(r.x + 5, 7), base.get(r.x + 5, 7));
+        assert_ne!(pressed.get(r.x + 5, 7), hot.get(r.x + 5, 7));
+    }
+    // The face meets Maximize on the first column, with no white inset.
+    let join = base.get(745, 6);
+    assert!((join >> 16 & 255) > (join & 255));
+}
+
+#[test]
+fn navigation_preserves_the_translucent_rim_and_recess_at_100_percent() {
+    let frame = paint(&folder(true), 4);
+    // Basic reference with both directions enabled. The rim of Back and
+    // the glass between the buttons use ExplorerFrame's straight alpha.
+    for (x, y, rgb) in [(23, 34, 0x4766a1u32), (37, 37, 0xa6bcd2), (37, 46, 0xaec5db), (37, 56, 0xc6d9ed)] {
+        let actual = frame.get(x, y);
+        for (a, b) in actual.to_le_bytes()[..3].iter().zip(rgb.to_le_bytes()) {
+            assert!(a.abs_diff(b) <= 2, "at {x},{y} got {actual:08x}");
+        }
+    }
+}
+
+#[test]
 fn address_and_search_keep_the_three_bevel_bands_and_the_gap() {
     let f = folder(true);
     let small = paint(&f, 4);
