@@ -419,6 +419,23 @@ pub fn tooltip_size(dpi: Dpi, text: &str) -> (i32, i32) {
     (width + 12, 21 + (tip_lines(text).count() as i32 - 1) * font.height)
 }
 
+/// A tooltip's 1x size `size` for `text` made wide enough for the letters drawn at `scale` (Windows
+/// 7's own sheet of the final size, at its own size: `smooth`): the box measured with the letters
+/// really drawn, never the letters made smaller to the box (the rule of 2026-12-20, "text is never
+/// squeezed"). At 1, and with the 100% letters enlarged, `size` itself.
+pub fn tooltip_widened(size: (i32, i32), dpi: Dpi, text: &str, scale: crate::scale::Scale, smooth: bool) -> (i32, i32) {
+    if !smooth || scale.quarters() <= 4 {
+        return size;
+    }
+    let (font, f) = crate::text::segoe_at(scale, dpi.segoe_px(), |p| crate::text::segoe(p, false));
+    let s = f64::from(scale.quarters()) / 4.0;
+    let widest = tip_lines(text).map(|l| f64::from(font.measure(l)) * f).fold(0.0, f64::max);
+    let font1 = dpi.letters(false);
+    let widest1 = tip_lines(text).map(|l| font1.measure(l)).max().unwrap_or(0);
+    let need = (widest / s).ceil() as i32;
+    (size.0 + (need - widest1).max(0), size.1)
+}
+
 /// The bar's own tooltips (Start, a pinned program, Show desktop, the hidden icons' arrow) are a
 /// column wider and a row lower than the clock's: 13 more than the letters and 20 high at 100%
 /// (the Windows 7 VM, 2026-12-10; other scales a pixel times the scale, PROVISIONAL).

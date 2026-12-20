@@ -178,16 +178,18 @@ pub fn paint(l: &Layout, glass: &Framebuffer, windows: &[Shown], pointer: Pointe
             picture(&mut fb, icon, r, Rect::new(0, 0, w, h));
         }
         // The title: cut as at 1x (the 100% letters in the 1x room), its ink's left on the pen and its
-        // capitals centred where the 1x capitals are, times the size; Windows 7's own letters made a
-        // little smaller where they would run past the room.
+        // capitals centred where the 1x capitals are, times the size; Windows 7's own letters at their
+        // own size, cut with "..." at the final size where they would run past the room (never made
+        // smaller: the rule of 2026-12-20).
         let end = if hot { e.close.x - scale.len(5) } else { e.close.right() };
         let room1 = ((f64::from(end - e.title_x)) / s).floor() as i32;
-        let title = font1.elide(win.title, room1);
-        let mut lf = letters_f;
-        let (wide, room) = (f64::from(font.measure(&title)) * lf, f64::from(end - e.title_x));
-        if how == Letters::Smooth && wide > room && wide > 0.0 {
-            lf *= room / wide;
-        }
+        let lf = letters_f;
+        let title = if how == Letters::Smooth {
+            let room = (f64::from(end - e.title_x) / lf).floor() as i32;
+            font.elide(win.title, room.max(0))
+        } else {
+            font1.elide(win.title, room1)
+        };
         let (ink1, ink) = (crate::seven::ink(font1, &title).0, crate::seven::ink(font, &title).0);
         let centre = f64::from(e.title_y) + s * (f64::from(top1) + f64::from(cap1) / 2.0);
         let x = (f64::from(e.title_x) + s * f64::from(ink1) - f64::from(ink) * lf).round() as i32;

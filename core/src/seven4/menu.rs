@@ -460,14 +460,7 @@ fn compose(fb: &mut Framebuffer, cover: &[u8], l: &MenuLayout, scale: Scale, o: 
 /// glass as Windows 7 draws letters there.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn letters(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, cell: (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect) {
-    letters_fit(fb, scale, how, font1, px1, italic, cell, text, color, on_glass, clip, false);
-}
-
-/// `letters`, and with `fit` Windows 7's own letters made a little smaller where they would be wider
-/// than the 1x line times the size (a box that hugs its text, as a tooltip: its margin kept).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn letters_fit(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, cell: (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect, fit: bool) {
-    letters_in(fb, scale, how, font1, px1, |p| crate::text::segoe(p, italic), cell, text, color, on_glass, clip, fit, None);
+    letters_in(fb, scale, how, font1, px1, |p| crate::text::segoe(p, italic), cell, text, color, on_glass, clip, None);
 }
 
 /// What `letters_in` drew: whether the line was cut, and the screen column after its last letter's
@@ -511,20 +504,20 @@ pub(crate) fn letters_within(fb: &mut Framebuffer, scale: Scale, how: Letters, f
 /// `letters_within`, and where the drawn line ends on the screen (`Drawn`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn letters_within_at(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, italic: bool, cell: (i32, i32), text: &str, color: u32, on_glass: bool, clip: Rect, limit: Limit) -> Drawn {
-    letters_drawn(fb, scale, how, font1, px1, |p| crate::text::segoe(p, italic), cell, text, color, on_glass, clip, false, Some(limit))
+    letters_drawn(fb, scale, how, font1, px1, |p| crate::text::segoe(p, italic), cell, text, color, on_glass, clip, Some(limit))
 }
 
 /// `letters` in Segoe UI Bold (a network's name in the network flyout).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn letters_bold(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, cell: (i32, i32), text: &str, color: u32, clip: Rect) {
-    letters_in(fb, scale, how, font1, px1, crate::text::segoe_bold, cell, text, color, false, clip, false, None);
+    letters_in(fb, scale, how, font1, px1, crate::text::segoe_bold, cell, text, color, false, clip, None);
 }
 
 /// `letters_bold` within a right limit (`letters_within`: a connected network's name before its
 /// "Connected"; an outside review of 2026-12-16).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn letters_bold_within(fb: &mut Framebuffer, scale: Scale, how: Letters, font1: &Font, px1: i32, cell: (i32, i32), text: &str, color: u32, clip: Rect, limit: Limit) -> bool {
-    letters_in(fb, scale, how, font1, px1, crate::text::segoe_bold, cell, text, color, false, clip, false, Some(limit))
+    letters_in(fb, scale, how, font1, px1, crate::text::segoe_bold, cell, text, color, false, clip, Some(limit))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -540,10 +533,9 @@ fn letters_in(
     color: u32,
     on_glass: bool,
     clip: Rect,
-    fit: bool,
     limit: Option<Limit>,
 ) -> bool {
-    letters_drawn(fb, scale, how, font1, px1, stored, cell, text, color, on_glass, clip, fit, limit).cut
+    letters_drawn(fb, scale, how, font1, px1, stored, cell, text, color, on_glass, clip, limit).cut
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -559,13 +551,12 @@ fn letters_drawn(
     color: u32,
     on_glass: bool,
     clip: Rect,
-    fit: bool,
     limit: Option<Limit>,
 ) -> Drawn {
     if text.is_empty() {
         return Drawn { cut: false, end: scale.at(x1) };
     }
-    let run = lay_line(scale, how, font1, px1, stored, (x1, y1), text, clip, fit, limit);
+    let run = lay_line(scale, how, font1, px1, stored, (x1, y1), text, clip, limit);
     draw_letters_as(fb, run.font, run.f, run.nearest, &run.shown, (run.x, run.y), color, run.clip, on_glass);
     Drawn { cut: run.cut, end: run.pen(run.shown.len()) }
 }
@@ -603,22 +594,15 @@ fn lay_line<'a>(
     (x1, y1): (i32, i32),
     text: &'a str,
     clip: Rect,
-    fit: bool,
     limit: Option<Limit>,
 ) -> Run<'a> {
     let s = f64::from(scale.quarters()) / 4.0;
+    // Windows 7's own letters: the sheet of the final size at its own size, never made smaller to a
+    // room (the rule of 2026-12-20, "text is never squeezed": the fitting form is gone; a box that
+    // hugs its text is made as wide as the letters drawn need, `popup::tooltip_widened`).
     let (font, f): (&'a Font, f64) = match how {
         Letters::Original => (font1, s),
-        Letters::Smooth => {
-            let (font, mut f) = crate::text::segoe_at(scale, px1, stored);
-            let (wide, room) = (f64::from(font.measure(text)) * f, f64::from(font1.measure(text)) * s);
-            // The fitting form (`fit`): the factor at which the line is as wide as the 1x line times
-            // the size (written as the fitting always wrote it: the same factor to the last bit).
-            if fit && wide > room && wide > 0.0 {
-                f *= room / wide;
-            }
-            (font, f)
-        }
+        Letters::Smooth => crate::text::segoe_at(scale, px1, stored),
     };
     let nearest = how == Letters::Original && scale.is_whole();
     let ink1 = crate::seven::ink(font1, text).0;
@@ -668,28 +652,20 @@ pub(super) fn bold_key_line(scale: Scale, how: Letters, dpi: crate::seven::Dpi, 
 
 fn access_line(scale: Scale, how: Letters, dpi: crate::seven::Dpi, cell: (i32, i32), text: &str, key: usize, stored: fn(i32) -> &'static Font) -> Option<Rect> {
     let (i, ch) = text.char_indices().nth(key)?;
-    let run = lay_line(scale, how, stored(dpi.segoe_px()), dpi.segoe_px(), stored, cell, text, Rect::default(), false, None);
+    let run = lay_line(scale, how, stored(dpi.segoe_px()), dpi.segoe_px(), stored, cell, text, Rect::default(), None);
     let x = run.pen(i);
     let y = run.y + (f64::from(run.font.ascent) * run.f).round() as i32 + scale.at(1);
     Some(Rect::new(x, y, (run.pen(i + ch.len_utf8()) - x).max(1), scale.at(1)))
 }
 
-/// A line of letters drawn whole on the bar, `font` enlarged `f` times (`bar::letters_for`), within
-/// `room` screen pixels: made smaller where it is wider (Windows 7's own letters only, `smooth`), but
-/// never smaller than the 1x line `w1` (its 1x width times the size) gives; a line still wider cut
-/// with "..." measured at the final size. The factor and the line.
-pub(crate) fn line_within<'a>(font: &Font, f: f64, smooth: bool, text: &'a str, w1: f64, room: i32) -> (f64, std::borrow::Cow<'a, str>) {
-    let wide = f64::from(font.measure(text)) * f;
-    let mut f = f;
-    if wide > f64::from(room) && wide > 0.0 {
-        if smooth {
-            let least = if wide > w1 { f * w1 / wide } else { f };
-            f = (f * f64::from(room) / wide).clamp(least.min(f), f);
-        }
-        if f64::from(font.measure(text)) * f > f64::from(room) {
-            let whole = text.strip_suffix("...").unwrap_or(text);
-            return (f, std::borrow::Cow::Owned(font.elide(whole, (f64::from(room) / f).floor().max(0.0) as i32)));
-        }
+/// A line of letters drawn whole on the bar, `font` at `f` (`bar::letters_for`: Windows 7's own
+/// sheet of the final size at its own size, or the 1x letters enlarged), within `room` screen
+/// pixels: never made smaller (the rule of 2026-12-20, "text is never squeezed"); a line wider than
+/// its room cut with "..." measured at the final size. The factor (always `f`) and the line.
+pub(crate) fn line_within<'a>(font: &Font, f: f64, text: &'a str, room: i32) -> (f64, std::borrow::Cow<'a, str>) {
+    if f64::from(font.measure(text)) * f > f64::from(room) {
+        let whole = text.strip_suffix("...").unwrap_or(text);
+        return (f, std::borrow::Cow::Owned(font.elide(whole, (f64::from(room) / f).floor().max(0.0) as i32)));
     }
     (f, std::borrow::Cow::Borrowed(text))
 }
@@ -985,7 +961,7 @@ fn searching(fb: &mut Framebuffer, menu: &SevenMenu, search: &ss::Search, l: &Me
                 let title = format!("{} ({})", name, gr.total);
                 let (top, cap) = sm::capitals(head);
                 let cell = (x, caps - top);
-                let run = lay_line(scale, how, head, head_px, crate::text::segoe_search_heading, cell, &title, clip, false, None);
+                let run = lay_line(scale, how, head, head_px, crate::text::segoe_search_heading, cell, &title, clip, None);
                 draw_letters_as(fb, run.font, run.f, run.nearest, &title, (run.x, run.y), ss::HEADER_TEXT, clip, false);
                 let translated = crate::language::current() != crate::language::Language::En;
                 let advance = |s: &str| {
@@ -1062,7 +1038,7 @@ fn box_text_line<'a>(menu: &SevenMenu, l: &MenuLayout, search: &'a ss::Search, r
 /// its start where Windows 7's wider letters would pass it). None for an empty line.
 fn box_run<'a>(line: &BoxLine<'a>, scale: Scale, how: Letters, clip: Rect) -> Option<Run<'a>> {
     let limit = Limit { right: line.right, whole: None, from_start: true };
-    (!line.shown.is_empty()).then(|| lay_line(scale, how, line.font, line.px1, |p| crate::text::segoe(p, false), line.cell, line.shown, clip, false, Some(limit)))
+    (!line.shown.is_empty()).then(|| lay_line(scale, how, line.font, line.px1, |p| crate::text::segoe(p, false), line.cell, line.shown, clip, Some(limit)))
 }
 
 /// The caret's places on the screen among the shown text as DRAWN at the size (an outside review of
@@ -1119,7 +1095,7 @@ mod tests {
         for q in 4..=16 {
             let scale = Scale::from_quarters(q);
             let clip = Rect::new(0, 0, scale.len(right), scale.len(36));
-            let run = lay_line(scale, Letters::Smooth, stored(px), px, stored, (x, 0), text, clip, false, Some(Limit::at(right)));
+            let run = lay_line(scale, Letters::Smooth, stored(px), px, stored, (x, 0), text, clip, Some(Limit::at(right)));
             assert_eq!((run.font.em_pixels(), run.f), ((px * q + 2) / 4, 1.0));
             let (left, ink) = crate::seven::ink(run.font, text);
             let end = run.x + (f64::from(left + ink) * run.f).ceil() as i32;
@@ -1133,7 +1109,7 @@ mod tests {
         for q in 4..=16 {
             let scale = Scale::from_quarters(q);
             let stored = crate::text::segoe_bold;
-            let run = lay_line(scale, Letters::Original, stored(12), 12, stored, (0, 0), "Network", Rect::default(), false, None);
+            let run = lay_line(scale, Letters::Original, stored(12), 12, stored, (0, 0), "Network", Rect::default(), None);
             assert_eq!((run.font.em_pixels(), run.f), (12, f64::from(q) / 4.0));
         }
     }
@@ -1303,21 +1279,19 @@ mod tests {
     }
 
     /// `line_within` (the bar's clock and language letters): a line with room keeps its factor and
-    /// text; a wider one is made smaller down to the 1x line's proportions, then cut at the final
-    /// size; the result's width never passes the room.
+    /// text; a wider one keeps its factor (never made smaller: the rule of 2026-12-20) and is cut at
+    /// the final size; the result's width never passes the room.
     #[test]
     fn a_bar_line_within_its_room() {
         let font = crate::text::segoe(24, false);
         let text = "12/16/2026";
         let wide = f64::from(font.measure(text));
-        let (f, line) = line_within(font, 1.0, true, text, wide, wide as i32 + 5);
+        let (f, line) = line_within(font, 1.0, text, wide as i32 + 5);
         assert_eq!((f, line.as_ref()), (1.0, text), "room to spare");
-        let (f, line) = line_within(font, 1.0, true, text, wide * 0.95, (wide * 0.97) as i32);
-        assert!((0.95 - 1e-9..1.0).contains(&f) && line == text, "made a little smaller ({f})");
-        for smooth in [true, false] {
-            let room = (wide * 0.6) as i32;
-            let (f, line) = line_within(font, 1.0, smooth, text, wide * 0.95, room);
-            assert!(line.ends_with("...") && f64::from(font.measure(&line)) * f <= f64::from(room), "{smooth}: cut to {line:?}");
+        for room in [(wide * 0.97) as i32, (wide * 0.6) as i32] {
+            let (f, line) = line_within(font, 1.0, text, room);
+            assert_eq!(f, 1.0, "never made smaller");
+            assert!(line.ends_with("...") && f64::from(font.measure(&line)) <= f64::from(room), "cut to {line:?}");
         }
     }
 

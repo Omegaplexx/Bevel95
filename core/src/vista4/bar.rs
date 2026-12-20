@@ -31,7 +31,7 @@ use crate::paint::{Bar, LiveIcon, PointerPart};
 use crate::quick_launch::Control;
 use crate::scale::Scale;
 use crate::seven4::bar::Letters;
-use crate::seven4::menu::{Limit, Master, lay, letters_fit, letters_within, master, picture, put};
+use crate::seven4::menu::{Limit, Master, lay, letters_within, master, picture, put};
 use crate::seven4::{Margins, Pm};
 use crate::vista;
 
@@ -269,7 +269,8 @@ pub fn upscale_with(rec: &Recorded, scale: Scale, letters: Letters, finals: &[(R
                 }
                 Letters::Original => {
                     let text = font.elide(&task.title, right - x);
-                    letters_fit(&mut fb, scale, letters, font, 12, false, (x, vista::text_y(font) + d), &text, vista::WHITE, false, clip, true);
+                    // The 100% letters enlarged, their 1x line cut at the 1x room: nothing resampled.
+                    crate::seven4::menu::letters(&mut fb, scale, letters, font, 12, false, (x, vista::text_y(font) + d), &text, vista::WHITE, false, clip);
                 }
             }
         }
@@ -302,21 +303,17 @@ pub fn upscale_with(rec: &Recorded, scale: Scale, letters: Letters, finals: &[(R
             }
         }
         if !bar.clock.is_empty() {
-            let x = l.well.right() - vista::CLOCK_RIGHT - font.measure(&bar.clock);
-            letters_fit(
-                &mut fb,
-                scale,
-                letters,
-                font,
-                12,
-                false,
-                (x, vista::text_y(font)),
-                &bar.clock,
-                vista::WHITE,
-                false,
-                clip,
-                true,
-            );
+            // Right-aligned by the letters really drawn: Windows 7's sheet of the final size is a few
+            // per cent wider than the 1x line times the size, and is never made smaller to it (the
+            // rule of 2026-12-20); its line ends where the 1x line ends, times the size.
+            let mut w = font.measure(&bar.clock);
+            if letters == Letters::Smooth {
+                let (sheet, f) = crate::text::segoe_at(scale, 12, |p| crate::text::segoe(p, false));
+                let s = f64::from(scale.quarters()) / 4.0;
+                w = w.max((f64::from(sheet.measure(&bar.clock)) * f / s).ceil() as i32);
+            }
+            let x = l.well.right() - vista::CLOCK_RIGHT - w;
+            crate::seven4::menu::letters(&mut fb, scale, letters, font, 12, false, (x, vista::text_y(font)), &bar.clock, vista::WHITE, false, clip);
         }
     }
     // The orb last: its rows below the cap's, from the bar's top.

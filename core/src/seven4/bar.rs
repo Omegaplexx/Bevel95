@@ -502,6 +502,29 @@ pub fn letters_for(scale: Scale, letters: Letters) -> (&'static Font, f64) {
     }
 }
 
+/// A line of letters as `draw_letters_as` drew it: the sheet's size and the factor it was drawn at.
+/// With Windows 7's own letters (`Letters::Smooth`) the factor is always exactly 1: no line is
+/// resampled to fit (the rule of 2026-12-20, "text is never squeezed or stretched"; the guard test
+/// `no_line_of_the_seven_and_vista_surfaces_is_resampled` in core/tests/golden.rs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LetterScale {
+    pub em: i32,
+    pub f: f64,
+    pub text: String,
+}
+
+thread_local! {
+    static LETTER_SCALES: std::cell::RefCell<Option<Vec<LetterScale>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `paint` noting every line of letters drawn at the final size on this thread (`LetterScale`).
+pub fn record_letter_scales<R>(paint: impl FnOnce() -> R) -> (R, Vec<LetterScale>) {
+    let before = LETTER_SCALES.with(|r| r.borrow_mut().replace(Vec::new()));
+    let out = paint();
+    let seen = LETTER_SCALES.with(|r| std::mem::replace(&mut *r.borrow_mut(), before)).unwrap_or_default();
+    (out, seen)
+}
+
 /// `text` in `font`'s coverage enlarged `f` times (1: as it is), the pen at (x, y) on the screen,
 /// in `color` over what is there, channel by channel (ClearType's own blend at whole levels, between
 /// two levels by share). Enlarged: bilinear in the levels, but nearest at a whole factor of the 100%
@@ -515,6 +538,13 @@ fn draw_letters(fb: &mut Framebuffer, font: &Font, f: f64, nearest: bool, text: 
 /// colour a pixel, `Font::draw_composited`'s table read between its steps).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_letters_as(fb: &mut Framebuffer, font: &Font, f: f64, nearest: bool, text: &str, (x, y): (i32, i32), color: u32, clip: Rect, composited: bool) {
+    LETTER_SCALES.with(|r| {
+        if let Some(list) = r.borrow_mut().as_mut()
+            && !text.is_empty()
+        {
+            list.push(LetterScale { em: font.em_pixels(), f, text: text.to_string() });
+        }
+    });
     let cover = font.coverage(text);
     if cover.is_empty() {
         return;
@@ -791,14 +821,13 @@ fn draw(fb: &mut Framebuffer, rec: &Recorded, scale: Scale, letters: Letters, cl
         let b = l.language;
         lay_box(fb, M::LanguageBox, LANGUAGE_BOX, 52, (6, 6, 15, 13), bar.language_box, 255, seven::language_box(l.dpi, font1, &bar.language, b), scale, clip);
         let (ink_x, ink_top) = seven::language_ink_place(l.dpi);
-        // (within the button: made smaller, then cut at the final size, where it would pass its
-        // right edge; the review of 2026-12-16)
+        // (within the button: cut at the final size, never made smaller, where it would pass its
+        // right edge; the review of 2026-12-16, the rule of 2026-12-20)
         let pen = f64::from(scale.at(b.x)) + f64::from(ink_x) * s;
         let right = scale.at(b.right());
-        let w1 = f64::from(font1.measure(&bar.language)) * s;
         // (the line's pen begins its ink's width left of the ink's place)
         let room = (f64::from(right) - pen + f64::from(seven::ink(font, &bar.language).0) * f).floor() as i32;
-        let (f, line) = super::menu::line_within(font, f, letters == Letters::Smooth, &bar.language, w1, room);
+        let (f, line) = super::menu::line_within(font, f, &bar.language, room);
         let x = pen - f64::from(seven::ink(font, &line).0) * f;
         let y = f64::from(ink_top) * s - f64::from(seven::ink_top(font, &line)) * f;
         let within = Rect::new(clip.x, clip.y, (clip.right().min(right) - clip.x).max(0), clip.h);
@@ -808,14 +837,13 @@ fn draw(fb: &mut Framebuffer, rec: &Recorded, scale: Scale, letters: Letters, cl
         draw_final(fb, icon, scale.rect(*r), clip);
     }
     // The clock's two lines: their digits' tops on the 1x rows times the size, each line centred in
-    // the clock's space on the screen, and kept within it (made smaller where wider, then cut at the
-    // final size; nothing drawn outside it: the review of 2026-12-16).
+    // the clock's space on the screen, and kept within it (cut at the final size where wider, never
+    // made smaller; nothing drawn outside it: the review of 2026-12-16, the rule of 2026-12-20).
     let (x0, x1) = (scale.at(l.clock.0), scale.at(l.clock.1 + 1));
     let (time_top, date_top) = l.dpi.clock_rows();
     let within = Rect::new(clip.x.max(x0), clip.y, (clip.right().min(x1) - clip.x.max(x0)).max(0), clip.h);
     for (text, row) in [(&bar.time, time_top), (&bar.date, date_top)] {
-        let w1 = f64::from(font1.measure(text)) * s;
-        let (f, line) = super::menu::line_within(font, f, letters == Letters::Smooth, text, w1, x1 - x0);
+        let (f, line) = super::menu::line_within(font, f, text, x1 - x0);
         let w = f64::from(font.measure(&line)) * f;
         let x = (f64::from(x0) + (f64::from(x1 - x0) - w) / 2.0).floor() as i32;
         // (the digits' top kept on the 1x row at the factor drawn)

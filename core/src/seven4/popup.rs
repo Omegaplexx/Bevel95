@@ -22,7 +22,7 @@
 use std::cell::RefCell;
 
 use super::bar::Letters;
-use super::menu::{Limit, Master, fill, letters_fit, letters_within, master, picture, put, put_to};
+use super::menu::{Limit, Master, fill, letters, letters_within, master, picture, put, put_to};
 use crate::art::Look;
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::paint::{EntryKind, Mark, Menu, MenuGlyph, MenuLayout};
@@ -303,9 +303,10 @@ fn tip_of(master: Master, text: &str, size: (i32, i32), dpi: Dpi, scale: Scale, 
     let clip = Rect::new(0, 0, fb.width, fb.height);
     put_to(&mut fb, master, 0, (4, 4, 4, 4), Rect::new(0, 0, w, h), scale, clip, (w, h));
     let x = 6;
-    // (the box hugs its text: Windows 7's own letters kept within the 1x line times the size)
+    // (the box is as wide as the letters drawn need, `seven::popup::tooltip_widened`: never the
+    // letters made smaller to it)
     for (y, line) in sp::tip_rows(font, text, h) {
-        letters_fit(&mut fb, scale, how, font, dpi.segoe_px(), false, (x, y), line, sp::TIP_TEXT, false, clip, true);
+        letters(&mut fb, scale, how, font, dpi.segoe_px(), false, (x, y), line, sp::TIP_TEXT, false, clip);
     }
     let shares = fb.pixels.iter().map(|p| (p >> 24) as u8).collect();
     (opaque(fb), shares)

@@ -4155,6 +4155,89 @@ fn seven_form_scene<F: bevel_core::kit::Form>(mut w: F, quarters: i32) -> Frameb
 /// One of Bevel95's classic kit windows (`which`) in Windows 7's frame and dialog look
 /// (`seven::framed::SevenFramed`, theme `WIN7_DIALOGS`, the 7 look's letters) at Bevel95's size
 /// `quarters` (the upscaled way above 1), Aero's or Basic's frame over one glass colour.
+/// Every line of letters of a scene drawn at the final size, by what painted it.
+fn letter_scales_of(paint: impl FnOnce() -> Framebuffer) -> Vec<bevel_core::seven4::bar::LetterScale> {
+    bevel_core::seven4::bar::record_letter_scales(paint).1
+}
+
+/// The rule of 2026-12-20 ("text is never squeezed or stretched"): with Windows 7's own letters every
+/// line on the 7 and Vista bars, Start menus, popup menus, lists, tooltips, the Jump List, the
+/// previews and the flyouts is drawn from the sheet of the final size at exactly its own size at
+/// 1, 1.25, 1.5, 1.75, 2, 2.5 and 3: no line is made smaller to fit, none enlarged. (The kit windows
+/// laid out in Tahoma, the 7 and Vista dialogs: `the_seven_dialogs_lines_are_not_resampled`.)
+#[test]
+fn no_line_of_the_seven_and_vista_surfaces_is_resampled() {
+    use bevel_core::seven4::bar::Letters;
+    let mut bad = Vec::new();
+    for q in [4, 5, 6, 7, 8, 10, 12] {
+        let scenes: Vec<(&str, Box<dyn FnOnce() -> Framebuffer>)> = vec![
+            ("7 bar", Box::new(move || seven_hd_scene(q, true, true, Letters::Smooth, None, false, false, 640))),
+            ("7 bar basic", Box::new(move || seven_hd_scene(q, false, true, Letters::Smooth, None, false, false, 640))),
+            ("7 Start menu", Box::new(move || seven_hd_menu_scene(q, true, MenuView::Normal, None))),
+            ("7 Start menu search", Box::new(move || seven_hd_menu_scene(q, true, MenuView::Search, None))),
+            ("7 All Programs", Box::new(move || seven_hd_menu_scene(q, true, MenuView::AllPrograms, None))),
+            ("7 popup", Box::new(move || seven_hd_popup_scene(q, false))),
+            ("7 popup window", Box::new(move || seven_hd_popup_scene(q, true))),
+            ("7 list", Box::new(move || seven_hd_list_scene(q))),
+            ("7 tooltip", Box::new(move || seven_hd_tooltip_scene(q))),
+            ("7 Jump List", Box::new(move || seven_hd_jump_scene(q, true))),
+            ("7 preview", Box::new(move || seven_hd_preview_scene(q))),
+            ("7 volume", Box::new(move || seven_hd_volume_scene(q, true))),
+            ("7 network", Box::new(move || seven_hd_network_scene(q, true))),
+            ("7 box", Box::new(move || seven_hd_box_scene(q, true))),
+            ("Vista bar", Box::new(move || vista_bar_scene(q, None, false))),
+            ("Vista Start menu", Box::new(move || vista_menu_scene(q))),
+            ("Vista search", Box::new(move || vista_search_scene(q))),
+            ("Vista popup", Box::new(move || vista_popup_scene(q))),
+            ("Vista list", Box::new(move || vista_list_scene(q))),
+            ("Vista tooltip", Box::new(move || vista_tooltip_scene(q))),
+        ];
+        for (name, paint) in scenes {
+            for l in letter_scales_of(paint) {
+                if q > 4 && l.f != 1.0 {
+                    bad.push(format!("{name} at {q}/4: {:?} from the {} px sheet at {}", l.text, l.em, l.f));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} lines resampled:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The 7 and Vista dialogs (Bevel95 Settings, Taskbar Properties, Run, About, the welcome, Quick
+/// Search, Date and Time, Shut Down) above size 1: their lines are laid out at 1x in Tahoma (Windows
+/// 7's dialog font, MS Shell Dlg 2, measured on the Windows 7 Reference PC) and drawn in Segoe UI's
+/// sheet of the final size, which is about a tenth wider: `kit_letters::laid_text` still makes such
+/// a line smaller to its 1x width times the size. LEFT (2026-12-20, the rule "text is never
+/// squeezed"): Windows 7 drew these dialogs in Tahoma at every size, so the faithful repair is Tahoma's
+/// own ClearType sheets at the final sizes (13 to 44 px), which are not stored yet. Ignored until
+/// then; run it to list the lines.
+#[test]
+#[ignore = "lists the 7 and Vista dialogs' lines still made smaller (Tahoma sheets at the final sizes not stored yet)"]
+fn the_seven_dialogs_lines_are_not_resampled() {
+    let mut bad = Vec::new();
+    for q in [5, 6, 7, 8, 10, 12] {
+        for basic in [false, true] {
+            let mut scenes: Vec<(String, Box<dyn FnOnce() -> Framebuffer>)> = Vec::new();
+            for which in ["run", "about", "welcome", "welcome-language", "quick-search", "datetime"] {
+                scenes.push((which.to_string(), Box::new(move || seven_framed_scene(which, q, basic))));
+            }
+            for page in 0..properties::Sheet::Bevel95.pages().len() {
+                scenes.push((format!("settings page {page}"), Box::new(move || seven_hd_sheet_scene(q, properties::Sheet::Bevel95, page, basic, None))));
+            }
+            scenes.push(("taskbar properties".into(), Box::new(move || seven_hd_sheet_scene(q, properties::Sheet::Taskbar, 0, basic, None))));
+            scenes.push(("shut down".into(), Box::new(move || seven_shut_down_scene(q, basic, false))));
+            for (name, paint) in scenes {
+                for l in letter_scales_of(paint) {
+                    if l.f != 1.0 {
+                        bad.push(format!("{name} at {q}/4 basic {basic}: {:?} at {:.3}", l.text, l.f));
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} lines resampled:\n{}", bad.len(), bad.join("\n"));
+}
+
 fn seven_framed_scene(which: &str, quarters: i32, basic: bool) -> Framebuffer {
     framed_scene(which, quarters, basic, false)
 }
@@ -5199,7 +5282,8 @@ fn vista_tooltip_scene(quarters: i32) -> Framebuffer {
     use bevel_core::seven::popup as sp;
     let scale = Scale::from_quarters(quarters);
     let text = "Show desktop";
-    let (w, h) = sp::tooltip_size_vista(text);
+    // (as the bar makes it: as wide as the letters drawn at the size need)
+    let (w, h) = sp::tooltip_widened(sp::tooltip_size_vista(text), bevel_core::seven::Dpi::P100, text, scale, true);
     let pad = scale.len(6);
     let (pw, ph) = (scale.len(w), scale.len(h));
     let mut out = Framebuffer::new(2 * pw + 3 * pad, ph + 2 * pad, 0);
@@ -5278,7 +5362,9 @@ fn seven_hd_tooltip_scene(quarters: i32) -> Framebuffer {
     let tips: Vec<(Framebuffer, Vec<u8>)> = [("Tuesday, December 15, 2026", false), ("Start", true)]
         .iter()
         .map(|&(text, bar)| {
-            let (w, h) = if bar { sp::bar_tooltip_size(dpi, text) } else { sp::tooltip_size(dpi, text) };
+            let size = if bar { sp::bar_tooltip_size(dpi, text) } else { sp::tooltip_size(dpi, text) };
+            // (as the bar makes it: as wide as the letters drawn at the size need)
+            let (w, h) = sp::tooltip_widened(size, dpi, text, scale, true);
             let mut fb = Framebuffer::new(w, h, rgb(0xFFFFFF));
             let ((), rec) = bevel_core::seven4::popup::record(|| sp::tooltip_paint(&mut fb, dpi, text, rgb(0xFFFFFF)));
             match bevel_core::seven4::popup::upscale(&rec.expect("the tooltip was recorded"), scale, bevel_core::seven4::bar::Letters::Smooth, &[]) {

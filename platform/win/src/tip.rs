@@ -76,7 +76,9 @@ fn picture(app: &crate::bar::App, text: &str, bar_tip: bool) -> (Framebuffer, Ve
     // Vista's tooltip (2026-12-09): its own picture at 100%, its see-through corners as 7's, the
     // whole enlarged by the size as its bar.
     if app.vista() {
-        let (w, h) = bevel_core::seven::popup::tooltip_size_vista(text);
+        let size = bevel_core::seven::popup::tooltip_size_vista(text);
+        let smooth = app.vista_upscaled_now() && app.vista_letters() == bevel_core::seven4::bar::Letters::Smooth;
+        let (w, h) = bevel_core::seven::popup::tooltip_widened(size, bevel_core::seven::Dpi::P100, text, app.scale, smooth);
         let paint = |fb: &mut Framebuffer| {
             let behind = fb.pixels.first().copied().unwrap_or(0xFF00_0000);
             bevel_core::seven::popup::tooltip_paint_vista(fb, text, behind);
@@ -110,12 +112,15 @@ fn picture(app: &crate::bar::App, text: &str, bar_tip: bool) -> (Framebuffer, Ve
     if app.seven_style() {
         let dpi = bevel_core::seven::Dpi::P100;
         use bevel_core::seven::popup::{bar_tooltip_size, tooltip_size};
-        let (w, h) = if bar_tip { bar_tooltip_size(dpi, text) } else { tooltip_size(dpi, text) };
+        let factor = app.bar_scale();
+        let size = if bar_tip { bar_tooltip_size(dpi, text) } else { tooltip_size(dpi, text) };
+        // As wide as the letters drawn at the size need (never the letters made smaller to the box).
+        let smooth = app.seven_upscaled_now() && app.seven_smooth_letters;
+        let (w, h) = bevel_core::seven::popup::tooltip_widened(size, dpi, text, factor, smooth);
         let paint = |fb: &mut Framebuffer| {
             let behind = fb.pixels.first().copied().unwrap_or(0xFF00_0000);
             bevel_core::seven::popup::tooltip_paint(fb, dpi, text, behind);
         };
-        let factor = app.bar_scale();
         // Above size 1 drawn from its master (2026-12-15, stage 4): the 1x painting's record drawn
         // anew at the size, its rounded corners' fractional coverage as each pixel's share.
         if app.seven_upscaled_now() && factor.quarters() > 4 {
