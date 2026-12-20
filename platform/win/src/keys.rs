@@ -524,11 +524,13 @@ mod tests {
         use bevel_core::config::WinE;
         use bevel_core::theme::BarStyle;
         let ours = crate::bar::explore_is_ours;
-        assert!(ours(WinE::Classic, BarStyle::Classic, false));
-        assert!(ours(WinE::Classic, BarStyle::Xp, true));
-        assert!(!ours(WinE::Classic, BarStyle::Xp, false), "XP with Windows' own folder windows");
-        assert!(!ours(WinE::Classic, BarStyle::Seven, true));
-        assert!(!ours(WinE::Classic, BarStyle::Vista, true));
-        assert!(!ours(WinE::Windows, BarStyle::Classic, true), "the setting off");
+        assert!(ours(WinE::Classic, BarStyle::Classic, false, false));
+        assert!(ours(WinE::Classic, BarStyle::Xp, true, false));
+        assert!(!ours(WinE::Classic, BarStyle::Xp, false, true));
+        assert!(ours(WinE::Classic, BarStyle::Seven, false, true));
+        assert!(!ours(WinE::Classic, BarStyle::Seven, true, false));
+        assert!(!ours(WinE::Windows, BarStyle::Seven, true, true));
+        assert!(!ours(WinE::Classic, BarStyle::Vista, true, true));
+        assert!(!ours(WinE::Windows, BarStyle::Classic, true, true));
     }
 }

@@ -577,6 +577,9 @@ fn toggle_pin(parsing: String, program: Program) {
 
 /// The program is Windows' File Explorer (its places are listed above its tasks).
 fn is_explorer(p: &Program) -> bool {
+    if crate::start_menu::seven_folders_now() && p.pinned.as_deref().and_then(crate::seven_store::folder_pin).is_some() {
+        return true;
+    }
     let file = p.file.clone().or_else(|| p.pinned.as_deref().and_then(crate::seven_store::program_of));
     file.is_some_and(|f| std::path::Path::new(&f).file_name().is_some_and(|n| n.eq_ignore_ascii_case("explorer.exe")))
 }
@@ -988,11 +991,20 @@ fn choose(i: usize) {
             _ if places[k].parsing.is_empty() => {}
             _ => {
                 let place = places[k].parsing.clone();
-                off_bar("jump list place", move || window_list::launch(&place));
+                let own = crate::start_menu::seven_folders_now() && is_explorer(&program);
+                off_bar("jump list place", move || {
+                    // Virtual places and files still go to the shell. A
+                    // redirected folder can be on a disconnected server.
+                    let path = std::path::Path::new(&place);
+                    if own && path.is_absolute() && path.is_dir() && crate::desktop::open_in_folder_window(&place) {
+                        return;
+                    }
+                    window_list::launch(&place);
+                });
             }
         },
         Entry::Start if program.start.is_empty() => {}
-        Entry::Start => window_list::launch(&program.start),
+        Entry::Start => crate::bar::launch_seven_slot(&program.start),
         Entry::Pin => {
             if let (Some(dir), Some(file)) = (crate::quick_launch::folder(), program.file) {
                 let to = file.clone();

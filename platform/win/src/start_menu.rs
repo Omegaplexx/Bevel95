@@ -275,6 +275,23 @@ pub fn set_xp_style(xp: bool) {
     XP_STYLE.store(xp, std::sync::atomic::Ordering::SeqCst);
 }
 
+// Vista shares much of 7's menu, but never its folder window.
+static SEVEN_STYLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SEVEN_OWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_seven_style(on: bool) {
+    SEVEN_STYLE.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+pub fn set_seven_own_folders(own: bool) {
+    SEVEN_OWN.store(own, std::sync::atomic::Ordering::SeqCst);
+}
+pub fn seven_own_folders() -> bool {
+    SEVEN_OWN.load(std::sync::atomic::Ordering::SeqCst)
+}
+pub fn seven_folders_now() -> bool {
+    SEVEN_STYLE.load(std::sync::atomic::Ordering::SeqCst) && seven_own_folders()
+}
+
 /// The Windows 3.1 look is in use (set beside `set_xp_style`): its programs list leaves out what
 /// 3.1 never had (Hearts, `programs::offered_in_31`), Quick Search included.
 static WIN31: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -296,17 +313,20 @@ fn listed_now(file: &str) -> bool {
 }
 
 /// The bar's style as this module knows it: the classic looks (and 3.1) while Bevel95's own programs
-/// are listed, XP's, else 7's or Vista's (both have no folder windows of Bevel95's).
+/// are listed. The later styles share menu entries but differ in their folder support.
 fn style_now() -> bevel_core::theme::BarStyle {
-    if own_programs_shown() { bevel_core::theme::BarStyle::Classic } else { later_style() }
+    if own_programs_shown() {
+        bevel_core::theme::BarStyle::Classic
+    } else if !XP_STYLE.load(std::sync::atomic::Ordering::SeqCst) && !SEVEN_STYLE.load(std::sync::atomic::Ordering::SeqCst) {
+        bevel_core::theme::BarStyle::Vista
+    } else {
+        later_style()
+    }
 }
 
-/// Whether folders open in Bevel95's own folder windows now (the one rule,
-/// `folder::shortcut::own_folder_windows`): the classic looks and 3.1 yes, XP while `xp_folders = own`,
-/// 7 and Vista never (the person, 2026-12-16: "For systems that don't match just open the win10/11
-/// thing for now. People really hate when themes mix.").
+/// The same choice as the bar, also available outside its message loop.
 pub fn own_folders_now() -> bool {
-    bevel_core::folder::shortcut::own_folder_windows(style_now(), xp_own_folders())
+    bevel_core::folder::shortcut::own_folder_windows(style_now(), xp_own_folders(), seven_own_folders())
 }
 
 /// Windows' own File Explorer program, by its whole path (the Windows folder's explorer.exe).
@@ -343,7 +363,7 @@ pub fn ticked_lines_not_listed(rows: &[Row]) -> Vec<String> {
 
 /// The full path to a program shipped with the running bar (`None` under XP's bar style).
 fn own_program_path(file: &str) -> Option<PathBuf> {
-    if !own_programs_shown() && (file == "folders.exe" || !listed_now(file)) {
+    if !own_programs_shown() && ((file == "folders.exe" && !seven_folders_now()) || !listed_now(file)) {
         return None;
     }
     companion_file(std::env::current_exe().ok()?.parent()?, file)
@@ -367,9 +387,11 @@ fn add_own_programs(root: &mut Folder, dir: &Path) {
     if !own_programs_shown() {
         let style = later_style();
         bevel_core::programs::add_own_programs_later(root, style, |program| {
-            // Under 7 and Vista (no folder windows of Bevel95's) Windows Explorer is Windows' own
-            // File Explorer, with the picture Windows gives it (the person, 2026-12-16).
+            // Keep a usable Explorer entry if the companion is missing.
             if program.file == "folders.exe" && style != bevel_core::theme::BarStyle::Xp {
+                if seven_folders_now() && let Some(own) = companion_file(dir, program.file) {
+                    return Some(own.display().to_string());
+                }
                 return Some(windows_explorer());
             }
             if !listed_now(program.file) {
@@ -937,16 +959,21 @@ mod tests {
         folder.items.iter().map(|i| i.target.clone()).chain(folder.folders.iter().flat_map(targets)).collect()
     }
 
-    /// Under 7 and Vista (the person, 2026-12-16) no entry of the Programs menu starts Bevel95's folder
-    /// program: Windows Explorer is Windows' own File Explorer; under XP (`xp_folders = own`) and the
-    /// classic looks it stays Bevel95's. The one rule decides it (`own_folders_now`).
+    /// The program tree follows both the active look and the Explorer preference.
     #[test]
-    fn under_seven_and_vista_windows_explorer_is_windows_own() {
+    fn vista_and_opted_out_seven_keep_windows_explorer() {
         let dir = std::env::temp_dir().join(format!("bevel95-explorer-test-{}", std::process::id()));
         fs::create_dir_all(dir.join("programs")).unwrap();
         fs::write(dir.join("programs").join("folders.exe"), b"").unwrap();
         let (own, xp, xp_own) = (own_programs_shown(), XP_STYLE.load(std::sync::atomic::Ordering::SeqCst), xp_own_folders());
-        for (shown, xp_style, expect_own) in [(false, false, false), (false, true, true), (true, false, true)] {
+        let old_seven = SEVEN_STYLE.load(std::sync::atomic::Ordering::SeqCst);
+        let old_choice = seven_own_folders();
+        for (shown, xp_style, seven, choice, expect_own) in [
+            (false,false,false,true,false), (false,false,true,false,false), (false,false,true,true,true),
+            (false,true,false,false,true), (true,false,false,false,true)
+        ] {
+            set_seven_style(seven);
+            set_seven_own_folders(choice);
             set_own_programs(shown);
             set_xp_style(xp_style);
             set_xp_own_folders(true);
@@ -964,6 +991,8 @@ mod tests {
         set_own_programs(own);
         set_xp_style(xp);
         set_xp_own_folders(xp_own);
+        set_seven_style(old_seven);
+        set_seven_own_folders(old_choice);
         let _ = fs::remove_dir_all(&dir);
     }
 

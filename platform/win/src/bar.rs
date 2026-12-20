@@ -1206,6 +1206,8 @@ pub fn run() -> u32 {
     zones::set_clock(settings.clock_zone, settings.clock_dst);
     let theme = theme::bar_theme(settings.era, settings.colors, settings.bar_style);
     start_menu::set_xp_style(settings.bar_style == theme::BarStyle::Xp);
+    start_menu::set_seven_style(settings.bar_style == theme::BarStyle::Seven);
+    start_menu::set_seven_own_folders(settings.seven_folders_own);
     start_menu::set_win31(settings.bar_style == theme::BarStyle::Win31);
     start_menu::set_own_programs(!settings.bar_style.is_later());
     start_menu::set_xp_own_folders(settings.xp_folders_own);
@@ -2563,7 +2565,7 @@ fn jump_program(x: i32, y: i32) -> Option<crate::jump_list::Program> {
             Some((g.key.clone(), g.label.clone(), g.windows.clone(), app.button_rect(index)?, icon))
         })
         .flatten()?;
-        let pinned = links.into_iter().find(|l| crate::seven_store::program_of(l).is_some_and(|p| p.eq_ignore_ascii_case(&key)));
+        let pinned = links.into_iter().find(|l| crate::seven_store::slot_program(l).is_some_and(|p| p.eq_ignore_ascii_case(&key)));
         // Read off the bar's thread: whether it is a file, its description (`jump_list::described`).
         let file = std::path::Path::new(&key).is_absolute().then(|| key.clone());
         let name = match &pinned {
@@ -3293,6 +3295,23 @@ pub fn seven_start_place(item: bevel_core::seven_start::Item) -> Option<String> 
     }
 }
 
+/// Only file system destinations have a Windows 7 window. Libraries
+/// currently go to their matching known folder. Keep shell pages native.
+pub fn seven_own_folder(item: bevel_core::seven_start::Item, place: &str) -> Option<String> {
+    use bevel_core::seven_start::{Item, Right};
+    use windows_sys::Win32::UI::Shell::{FOLDERID_Music, FOLDERID_Pictures};
+    if !start_menu::seven_folders_now() {
+        return None;
+    }
+    match item {
+        Item::Right(Right::Computer) => Some("::my-computer".into()),
+        Item::Right(Right::Music) => start_menu::known_folder(&FOLDERID_Music).map(|p| p.display().to_string()),
+        Item::Right(Right::Pictures) => start_menu::known_folder(&FOLDERID_Pictures).map(|p| p.display().to_string()),
+        Item::User | Item::Right(Right::Documents) if std::path::Path::new(place).is_absolute() => Some(place.to_owned()),
+        _ => None,
+    }
+}
+
 /// XP folder windows: the folder an entry of XP's Start menu opens in Bevel95's own XP folder window
 /// (My Computer, My Documents, My Pictures, My Music), unless `xp_folders = windows`; `None`:
 /// the entry opens as `xp_start_place` says.
@@ -3322,9 +3341,13 @@ pub fn set_seven_peek(on: bool) {
 }
 
 /// Whether Windows key + E is Bevel95's (2026-12-09): the setting says classic and the look has
-/// Bevel95's own folder windows (the classic looks; XP with `xp_folders = own`; never 7 or Vista).
-pub fn explore_is_ours(win_e: WinE, style: bevel_core::theme::BarStyle, xp_own: bool) -> bool {
-    win_e == WinE::Classic && bevel_core::folder::shortcut::own_folder_windows(style, xp_own)
+/// Bevel95's own folder windows. Shift+Win+E still passes through to Windows.
+pub fn explore_is_ours(win_e: WinE, style: bevel_core::theme::BarStyle, xp_own: bool, seven_own: bool) -> bool {
+    win_e == WinE::Classic && bevel_core::folder::shortcut::own_folder_windows(style, xp_own, seven_own)
+}
+
+fn handles_explore(app: &App) -> bool {
+    explore_is_ours(app.win_e, app.bar_style, start_menu::xp_own_folders(), start_menu::seven_own_folders())
 }
 
 /// Windows key + a number, taken by the keyboard hook (`keys::WM_WIN_NUMBER`): Windows 7's rule on
@@ -3386,7 +3409,7 @@ fn seven_number(bar: HWND, slot: usize, mods: bevel_core::win_number::Mods) {
         let id = app.seven_ids.get(slot)?.clone();
         let link = app.ql.shortcuts.iter().any(|s| s.path.display().to_string() == id).then(|| id.clone());
         let program = match &link {
-            Some(l) => crate::seven_store::program_of(l),
+            Some(l) => crate::seven_store::slot_program(l),
             None => Some(id.clone()),
         };
         let windows = program.and_then(|p| app.groups.iter().find(|g| g.key.eq_ignore_ascii_case(&p))).map(|g| g.windows.clone()).unwrap_or_default();
@@ -3427,7 +3450,7 @@ fn seven_number(bar: HWND, slot: usize, mods: bevel_core::win_number::Mods) {
             if link.is_some() && plain && !pinned_start_due(&start, std::time::Instant::now()) {
                 return;
             }
-            window_list::launch(&start);
+            launch_seven_slot(&start);
             if link.is_some() && plain && aero_now() {
                 with_app(|app| app.seven_launch = Some((start, Instant::now())));
                 crate::frame::start(bar, LAUNCH);
@@ -3488,12 +3511,21 @@ fn explore_my_computer() {
     window_list::launch("shell:MyComputerFolder");
 }
 
+/// Only a plain, confirmed Explorer pin belongs to this route. Preserve
+/// custom commands, switches and links to other programs.
+pub(crate) fn launch_seven_slot(start: &str) {
+    if start_menu::seven_folders_now() && crate::seven_store::folder_pin(start).is_some() {
+        explore_my_computer();
+    } else {
+        window_list::launch(start);
+    }
+}
+
 /// Windows Explorer under XP's style: My Documents with the Folders tree, in Bevel95's XP folder
 /// window (`folders.exe --explore`), or Windows' own Explorer with `xp_folders = windows` (or when
 /// the folder program cannot start). Nothing is read on the bar's thread.
 pub fn xp_explorer() {
     let docs = start_menu::documents_folder().map(|d| d.display().to_string());
-    // (Under 7 and Vista never Bevel95's: `own_folders_now`, the person's decision of 2026-12-16.)
     if start_menu::own_folders_now()
         && let Some(exe) = start_menu::companion_program("folders.exe")
     {
@@ -4939,7 +4971,7 @@ fn tick(bar: HWND) {
     crate::peek::guard();
     // Whether Win+E is Bevel95's now (the keyboard hook asks only this; the look, the style and the
     // setting can change at any moment).
-    if let Some(ours) = with_app(|app| explore_is_ours(app.win_e, app.bar_style, start_menu::xp_own_folders())) {
+    if let Some(ours) = with_app(|app| handles_explore(app)) {
         keys::set_explore(ours);
     }
     // Windows key + a number in every look (GitHub issue 78): which presses the look takes.
@@ -5592,7 +5624,7 @@ fn paint_bar(bar: HWND) {
             // bar when they arrive (the review of brief 114, finding 2).
             let default = vec![crate::seven_store::DEFAULT_PROGRAM.to_string()];
             crate::seven_store::want(crate::seven_store::Asker::Bar, &[links.clone(), programs.clone(), default].concat());
-            let targets: Vec<Option<String>> = links.iter().map(|l| crate::seven_store::program_of(l)).collect();
+            let targets: Vec<Option<String>> = links.iter().map(|l| crate::seven_store::slot_program(l)).collect();
             let tasks_of = bevel_core::seven_bar::pin_tasks(&targets, &programs);
             // Windows 7's launch feedback, until the program's window takes its slot or its time is up.
             let launch = app.seven_launch.as_ref().and_then(|(link, at)| {
@@ -6220,13 +6252,22 @@ fn run_command(bar: HWND, code: usize, shift: bool) {
         // Under XP's style (the owner, 2026-11-30: "I still can't launch it from quick search in
         // XP"): XP's Windows Explorer opened My Documents with Folders on (the survey, section 9),
         // in Bevel95's XP folder window, or Windows' own with `xp_folders = windows`.
-        BarCommand::Explorer if start_menu::own_programs_hidden() => xp_explorer(),
+        BarCommand::Explorer if start_menu::own_programs_hidden() => {
+            if start_menu::seven_folders_now() { explore_my_computer() } else { xp_explorer() }
+        }
         BarCommand::Explorer => match start_menu::own_program_target("folders.exe") {
             Some(target) => window_list::launch(&target),
             None => log("Quick Search: the folder windows' program is missing"),
         },
-        BarCommand::MyComputer => desktop::open_item("::my-computer".into()),
+        BarCommand::MyComputer => {
+            if start_menu::seven_folders_now() { explore_my_computer() } else { desktop::open_item("::my-computer".into()) }
+        }
         BarCommand::MyDocuments => match start_menu::documents_folder() {
+            Some(path) if start_menu::seven_folders_now() => {
+                let target = path.display().to_string();
+                if !desktop::open_in_folder_window(&target) { window_list::launch(&target); }
+            }
+            None if start_menu::seven_folders_now() => window_list::launch("shell:Personal"),
             // (as the desktop's My Documents opens: the look's rule, under XP the XP window)
             Some(d) => desktop::open_item(d.display().to_string()),
             None => log("Quick Search: My Documents has no folder"),
@@ -6251,7 +6292,9 @@ fn run_command(bar: HWND, code: usize, shift: bool) {
             crate::notify_window::open::<true>();
         }
         // (Windows 7's opened its Libraries)
-        BarCommand::OpenWindowsExplorer => window_list::launch("shell:Libraries"),
+        BarCommand::OpenWindowsExplorer => {
+            if start_menu::seven_folders_now() { explore_my_computer() } else { window_list::launch("shell:Libraries") }
+        }
         BarCommand::StartMenuProperties => properties_window::open_on(bevel_core::properties::Page::StartMenuPrograms),
         BarCommand::DesktopOn => set_desktop(true),
         BarCommand::DesktopOff => set_desktop(false),
@@ -6583,6 +6626,7 @@ fn set_era_saving(bar: HWND, era: Era, style: theme::BarStyle, save: bool) {
     crate::seven_store::set_later(style.is_later());
     crate::status::want_signal(style.is_seven_like());
     start_menu::set_xp_style(style == theme::BarStyle::Xp);
+    start_menu::set_seven_style(style == theme::BarStyle::Seven);
     start_menu::set_win31(style == theme::BarStyle::Win31);
     start_menu::set_own_programs(!style.is_later());
     // Into XP or 7: the Start menu's large pictures asked for before it opens (brief 125).
@@ -7409,7 +7453,7 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
                 give_back_mouse(bar);
                 let over = matches!(seven_extra_at(x, y), Some(SevenExtra::Pinned(l)) if l == link);
                 if over && pinned_start_due(&link, std::time::Instant::now()) {
-                    window_list::launch(&link);
+                    launch_seven_slot(&link);
                     // Windows 7's launch feedback on the slot: under Aero (Basic as main, none).
                     if aero_now() {
                         with_app(|app| app.seven_launch = Some((link, Instant::now())));
@@ -7823,7 +7867,7 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
         // Windows key + E, taken by the keyboard hook (2026-12-09): asked again here, as the look
         // may have changed since the press; an open menu of ours closes first.
         m if m == keys::WM_EXPLORE.id() => {
-            let ours_now = with_app(|app| explore_is_ours(app.win_e, app.bar_style, start_menu::xp_own_folders())).unwrap_or(false);
+            let ours_now = with_app(|app| handles_explore(app)).unwrap_or(false);
             if ours() && ours_now {
                 popup::close(false);
                 volume_popup::close(false);

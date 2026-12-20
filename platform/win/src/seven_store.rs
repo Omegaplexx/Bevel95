@@ -57,6 +57,9 @@ pub const ONE_X: i32 = 32;
 
 #[derive(Clone, Debug, Default)]
 struct Entry {
+    // A plain pin to the actual Windows Explorer. Resolve the companion
+    // alongside the link on this worker, never from a bar paint.
+    folders: Option<String>,
     /// The file's size and time of change when it was read (`None`: it could not be looked at).
     stamp: Option<(u64, u64)>,
     /// A shortcut's program file (read with its 32×32 picture).
@@ -362,6 +365,42 @@ pub fn program_of(link: &str) -> Option<String> {
     known(link, ONE_X, |e| e.program.clone()).or_else(|| pinning(link))
 }
 
+pub fn folder_pin(link: &str) -> Option<String> {
+    known(link, ONE_X, |e| e.folders.clone())
+}
+
+/// Keep the original pin and its art. Only its running window identity
+/// changes, so closing Explorer returns it to its old place on the bar.
+pub fn slot_program(link: &str) -> Option<String> {
+    if crate::start_menu::seven_folders_now() && let Some(exe) = folder_pin(link) {
+        return Some(exe);
+    }
+    program_of(link)
+}
+
+fn explorer_target(path: &str, args: Option<&str>) -> bool {
+    path.eq_ignore_ascii_case(&crate::start_menu::windows_explorer()) && args.is_some_and(|s| s.trim().is_empty())
+}
+
+fn folder_companion(link: &str, program: Option<&str>) -> Option<String> {
+    let program = program?;
+    if !std::path::Path::new(program).file_name()?.eq_ignore_ascii_case("explorer.exe")
+        || !explorer_target(program, bevel_winkit::shortcut::arguments(link).as_deref())
+    {
+        return None;
+    }
+    crate::start_menu::companion_program("folders.exe").map(|p| p.display().to_string())
+}
+
+#[test]
+fn only_a_plain_explorer_pin_is_redirected() {
+    let file = crate::start_menu::windows_explorer();
+    assert!(explorer_target(&file.to_ascii_uppercase(), Some("")));
+    assert!(!explorer_target(&file, None));
+    assert!(!explorer_target(&file, Some(r"/select,D:\Home\Note.txt")));
+    assert!(!explorer_target(r"D:\Tools\explorer.exe", Some("")));
+}
+
 /// The shell's 32×32 picture of `file`, as far as it is read yet.
 pub fn picture(file: &str) -> Option<Icon> {
     picture_at(file, ONE_X)
@@ -410,7 +449,8 @@ fn read((file, size): &Key, stamp: Option<(u64, u64)>) -> Entry {
         // at the screen's scale, 48 at 150%, and was shrunk crudely); the shell's own only for a
         // program with nothing larger.
         let icon = crate::window_list::read_icon_at(file, ONE_X).or_else(|| crate::window_list::read_big_icon(file));
-        Entry { stamp, program, icon, ..Entry::default() }
+        let folders = folder_companion(file, program.as_deref());
+        Entry { stamp, program, folders, icon, ..Entry::default() }
     } else {
         Entry { stamp, program: None, icon: crate::window_list::read_icon_at(file, *size), ..Entry::default() }
     }

@@ -1959,7 +1959,7 @@ pub fn open_item_as(id: String, asked: bevel_core::elevate::Verb) {
 /// thread of its own; anything else as `start_shortcut` and `window_list::launch` start it (on that
 /// thread: a shortcut to a folder in Bevel95's folder window when the style's folders are its own).
 pub(crate) fn start_asked(target: String, asked: bevel_core::elevate::Verb) {
-    let own = crate::bar::with_app(|app| bevel_core::folder::shortcut::own_folder_windows(app.bar_style, crate::start_menu::xp_own_folders())).unwrap_or(false);
+    let own = crate::start_menu::own_folders_now();
     let again = target.clone();
     bevel_winkit::elevate::start_or(target, asked, 0, move || {
         if own
@@ -2020,7 +2020,7 @@ pub(crate) fn open_in_folder_window(id: &str) -> bool {
 /// `target` is not a shortcut or the style's folders are Windows' own: the caller starts it as
 /// it always did.
 pub(crate) fn start_shortcut(target: &str) -> bool {
-    let own = crate::bar::with_app(|app| bevel_core::folder::shortcut::own_folder_windows(app.bar_style, crate::start_menu::xp_own_folders())).unwrap_or(false);
+    let own = crate::start_menu::own_folders_now();
     if !own || !bevel_core::folder::shortcut::is_shortcut(target) {
         return false;
     }

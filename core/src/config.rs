@@ -117,6 +117,8 @@ pub struct Config {
     /// `xp_folders = own | windows` (written by nobody; default own): under XP's bar style the
     /// desktop's and the XP Start menu's folders open Bevel95's own XP folder window, or Windows' own.
     pub xp_folders_own: bool,
+    /// Under Windows 7, use the matching Explorer unless Windows' own is preferred.
+    pub seven_folders_own: bool,
     /// `icon_style = classic | modern`: today's programs' icons in the old style in the 95, 98 and
     /// 2000 looks at True Color (`classic`, the default since 2026-11-29: the owner's choice of the
     /// study's recipe R5; `icon_style`), or as Windows draws them today (`modern`). No window sets
@@ -364,6 +366,7 @@ impl Default for Config {
             vista_upscaled: true,
             vista_smooth_letters: true,
             xp_folders_own: true,
+            seven_folders_own: true,
             icon_style: crate::icon_style::IconStyle::Classic,
         }
     }
@@ -466,8 +469,10 @@ programs = everything
 # menu.
 windows_key = find
 
+# Windows 7 folder windows. Choose own for Bevel95's Explorer or windows for File Explorer.
+seven_folders = own
 # What Windows key + E opens while Bevel95's bar shows, in the looks with Bevel95's own folder
-# windows (95, 98, 2000; XP with xp_folders = own): classic (Bevel95's Windows Explorer on My
+# windows (95, 98, 2000, XP and 7 with own folders): classic (Bevel95's Windows Explorer on My
 # Computer) or windows (Windows' own File Explorer). Shift+Win+E always opens Windows' own.
 win_e = classic
 
@@ -645,6 +650,11 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 None => warn("scaling must be even, even-light, nearest or smooth"),
             },
             // Not among the flags `flag_settings` writes: nobody writes this line.
+            "seven_folders" => match value.as_str() {
+                "own" => config.seven_folders_own = true,
+                "windows" => config.seven_folders_own = false,
+                _ => warn("seven_folders must be own or windows"),
+            },
             "xp_folders" => match value.as_str() {
                 "own" => config.xp_folders_own = true,
                 "windows" => config.xp_folders_own = false,
@@ -1235,6 +1245,11 @@ mod tests {
         let (c, w) = parse("vista_drawn = sharp\nvista_letters = big\n");
         assert!(c.vista_upscaled && c.vista_smooth_letters && w.len() == 2);
         assert!(parse("").0.xp_folders_own && !parse("xp_folders = windows\n").0.xp_folders_own);
+        let seven = parse("seven_folders = windows\n").0;
+        assert!(!seven.seven_folders_own && seven.xp_folders_own);
+        assert!(parse("").0.seven_folders_own && parse("xp_folders = windows\n").0.seven_folders_own);
+        assert!(parse("seven_folders = own\n").0.seven_folders_own);
+        assert!(parse("seven_folders = other\n").0.seven_folders_own);
         assert!(parse("xp_folders = own\n").0.xp_folders_own && parse("xp_folders = maybe\n").0.xp_folders_own);
     }
 

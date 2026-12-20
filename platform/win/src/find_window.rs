@@ -505,6 +505,12 @@ fn activate(part: Part) {
             let asked = bevel_winkit::elevate::asked_by_keys();
             if asked != bevel_core::elevate::Verb::Default {
                 crate::desktop::start_asked(target, asked);
+            } else if kind == find::Target::Folder && crate::start_menu::seven_folders_now() {
+                // The result is a shortcut. Reuse the worker which checks its
+                // arguments and target before handing it to a folder window.
+                if !crate::desktop::start_shortcut(&target) {
+                    window_list::launch(&target);
+                }
             } else {
                 window_list::launch(&target);
             }

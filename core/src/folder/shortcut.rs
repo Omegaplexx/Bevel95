@@ -13,14 +13,14 @@ pub fn is_shortcut(name: &str) -> bool {
 }
 
 /// Whether Bevel95's own folder windows open folders under `style`: always in the classic looks
-/// (95, 98, 2000); under XP's style only with `xp_folders = own` (`xp_own`); never under 7's
-/// (Windows' own Explorer, as every folder there).
-pub fn own_folder_windows(style: BarStyle, xp_own: bool) -> bool {
+/// (95, 98, 2000). XP and 7 have independent choices.
+pub fn own_folder_windows(style: BarStyle, xp_own: bool, seven_own: bool) -> bool {
     match style {
         // Under 3.1 its File Manager is Bevel95's folder window (the 95 look borrowed).
         BarStyle::Classic | BarStyle::Win31 => true,
         BarStyle::Xp => xp_own,
-        BarStyle::Seven | BarStyle::Vista => false,
+        BarStyle::Seven => seven_own,
+        BarStyle::Vista => false,
     }
 }
 
@@ -85,11 +85,14 @@ mod tests {
 
     #[test]
     fn which_styles_use_bevel95s_folder_windows() {
-        assert!(own_folder_windows(BarStyle::Classic, false), "95, 98 and 2000 always");
-        assert!(own_folder_windows(BarStyle::Xp, true), "XP with xp_folders = own");
-        assert!(!own_folder_windows(BarStyle::Xp, false), "XP with xp_folders = windows");
-        assert!(!own_folder_windows(BarStyle::Seven, true), "7: Windows' own Explorer");
-        assert!(!own_folder_windows(BarStyle::Vista, true), "Vista: Windows' own Explorer (2026-12-16)");
-        assert!(own_folder_windows(BarStyle::Win31, false), "3.1: its File Manager is Bevel95's");
+        for xp in [false,true] {
+            for seven in [false,true] {
+                assert!(own_folder_windows(BarStyle::Classic, xp, seven));
+                assert!(own_folder_windows(BarStyle::Win31, xp, seven));
+                assert_eq!(own_folder_windows(BarStyle::Xp, xp, seven), xp);
+                assert_eq!(own_folder_windows(BarStyle::Seven, xp, seven), seven);
+                assert!(!own_folder_windows(BarStyle::Vista, xp, seven));
+            }
+        }
     }
 }

@@ -2064,6 +2064,13 @@ fn choose(level: usize, index: usize) {
             }
             Some(bevel_core::seven_start::Item::Search) if seven_root(level) => return,
             Some(item) => match crate::bar::seven_start_place(item) {
+                Some(place) if let Some(folder) = crate::bar::seven_own_folder(item, &place) => {
+                    close(false);
+                    if !crate::desktop::open_in_folder_window(&folder) {
+                        window_list::launch(&place);
+                    }
+                    return;
+                }
                 Some(place) => Action::Open(place),
                 None => {
                     close(false);
