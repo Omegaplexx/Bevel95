@@ -978,8 +978,9 @@ impl App {
         use bevel_core::style_pictures;
         match self.bar_style {
             theme::BarStyle::Xp => style_pictures::xp_window(kind, n),
-            // Vista (2026-12-09): 7's pictures, borrowed (Vista's own not cut yet).
-            theme::BarStyle::Seven | theme::BarStyle::Vista => style_pictures::seven_window(kind, n),
+            // Window titles and stack rows use the small drawing at every scale.
+            theme::BarStyle::Seven => bevel_core::seven4::icons::window_row(kind, n),
+            theme::BarStyle::Vista => style_pictures::seven_window(kind, n),
             theme::BarStyle::Classic | theme::BarStyle::Win31 => window_icons::icon(self.era, kind),
         }
     }
@@ -1004,7 +1005,7 @@ impl App {
     fn group_style_picture(&self, group: &Group, side: i32) -> Option<Icon> {
         let kind = self.group_classic(group)?;
         match self.bar_style {
-            theme::BarStyle::Seven => Some(bevel_core::style_pictures::seven_window(kind, side)),
+            theme::BarStyle::Seven => Some(bevel_core::seven4::icons::window_slot(kind, side)),
             theme::BarStyle::Xp if side > 16 && bevel_core::luna::upscaled() => Some(if group.windows.len() > 1 {
                 bevel_core::style_pictures::xp_group(kind, side)
             } else {
@@ -2550,8 +2551,15 @@ fn jump_program(x: i32, y: i32) -> Option<crate::jump_list::Program> {
             let g = app.groups.get(index)?;
             // (drawn sharp: the program's own picture at the Jump List's final size, read by the store
             // ahead, `Asker::Larger`; 2026-12-15)
-            let sharp = jump_side(app).and_then(|side| app.group_style_picture(g, side).or_else(|| crate::seven_store::picture_at(&g.key, side)));
-            let icon = sharp.or_else(|| app.group_style_picture(g, 32)).or_else(|| crate::seven_store::picture(&g.key)).or_else(|| app.group_big_icon(g));
+            let row = app.group_classic(g).filter(|_| app.bar_style == theme::BarStyle::Seven).map(|kind| {
+                let side = if app.seven_upscaled_now() { app.bar_scale().len(16) } else { 16 };
+                bevel_core::seven4::icons::window_row(kind, side)
+            });
+            let icon = row
+                .or_else(|| jump_side(app).and_then(|side| crate::seven_store::picture_at(&g.key, side)))
+                .or_else(|| app.group_style_picture(g, 32))
+                .or_else(|| crate::seven_store::picture(&g.key))
+                .or_else(|| app.group_big_icon(g));
             Some((g.key.clone(), g.label.clone(), g.windows.clone(), app.button_rect(index)?, icon))
         })
         .flatten()?;

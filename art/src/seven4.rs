@@ -30,6 +30,12 @@ const fn s(what: &'static str, bytes: &'static [u8]) -> Entry {
 
 #[rustfmt::skip]
 pub(crate) const ENTRIES: &[Entry] = &[
+    // The suffix is the size of the Windows 7 design, before display scaling.
+    s("seven4/icon-explorer-32", include_bytes!("../assets/seven4/icon-explorer-32.rgba")),
+    s("seven4/icon-notepad-16", include_bytes!("../assets/seven4/icon-notepad-16.rgba")),
+    s("seven4/icon-notepad-32", include_bytes!("../assets/seven4/icon-notepad-32.rgba")),
+    s("seven4/icon-media-player-16", include_bytes!("../assets/seven4/icon-media-player-16.rgba")),
+    s("seven4/icon-media-player-32", include_bytes!("../assets/seven4/icon-media-player-32.rgba")),
     // bar-details
     s("seven4/aero-show-desktop", include_bytes!("../assets/seven4/aero-show-desktop-400-pm.rgba")),
     s("seven4/clock-box-1060", include_bytes!("../assets/seven4/clock-box-1060-400-pm.rgba")),

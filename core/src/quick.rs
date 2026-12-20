@@ -319,7 +319,20 @@ pub fn set_xp(xp: bool) {
 /// one (Run, Shut Down, the Taskbar, Windows Explorer, My Computer, Control Panel for Date/Time),
 /// Bevel95's own silver B for what is Bevel95's own.
 pub fn picture(era: Era, action: Action) -> Option<Icon> {
+    if style() == BarStyle::Seven && let Some(icon) = seven_place(action, 16) {
+        return Some(icon);
+    }
     picture_in(era, XP.load(std::sync::atomic::Ordering::Relaxed), action)
+}
+
+fn seven_place(action: Action, side: i32) -> Option<Icon> {
+    let kind = match action {
+        Action::Bar(BarCommand::Explorer) => ClassicWindow::Folder,
+        Action::Bar(BarCommand::MyComputer) => ClassicWindow::MyComputer,
+        Action::Bar(BarCommand::MyDocuments) => ClassicWindow::MyDocuments,
+        _ => return None,
+    };
+    Some(crate::seven4::icons::place_row(kind, side))
 }
 
 /// `picture` under XP's style (`xp`) or not.
@@ -395,10 +408,13 @@ pub enum Sharp {
 /// computer, the property sheets' icon; 7's serve Vista, as its Run and Shut Down Windows show
 /// them), Windows' own where the command opens Windows' own window (the Settings pages, Date and
 /// Time, Programs and Features), Bevel95's own silver B for Bevel95's own commands, else the classic
-/// picture enlarged smoothly (My Computer, My Documents, the Recycle Bin, Switch back to Windows).
+/// picture enlarged smoothly (the Recycle Bin, Switch back to Windows, Vista's My Computer and My Documents).
 /// Under XP: XP's own pictures where `xp_icons` has them, the B, else smoothly.
 pub fn sharp_picture(era: Era, style: BarStyle, action: Action, n: i32) -> Sharp {
     use BarCommand::*;
+    if style == BarStyle::Seven && let Some(icon) = seven_place(action, n) {
+        return Sharp::Own(icon);
+    }
     let smooth = || Sharp::Smooth(crate::xp4::resample(&picture_in(era, style == BarStyle::Xp, action).unwrap_or_else(|| crate::bevel_icon::icon(16)), n, n));
     let bevel = || Sharp::Own(crate::xp4::resample(&crate::bevel_icon::icon(32), n, n));
     if style == BarStyle::Xp {

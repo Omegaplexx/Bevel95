@@ -912,14 +912,25 @@ fn start_finals(kind: &Kind, menu: &mut Menu, layout: &MenuLayout, scale: Scale)
         if seven && wanted.is_empty() {
             wanted.push((seven_store::DEFAULT_PROGRAM.to_string(), side));
         }
-        let found = if seven { seven_store::picture_at_or_default(&target, side) } else { seven_store::picture_at(&target, side) };
+        // An often-used program has a 32 px slot. Keep the Windows 7 drawing
+        // here too, including after a background icon request completes.
+        let player = seven && menu.seven.is_some_and(|s| !s.vista) && is_media_player(&target);
+        let found = if player {
+            Some(bevel_core::seven4::icons::player_slot(side))
+        } else if seven {
+            seven_store::picture_at_or_default(&target, side)
+        } else {
+            seven_store::picture_at(&target, side)
+        };
         if let Some(icon) = found {
             if let Some(entry) = menu.entries.get_mut(i) {
                 entry.icon = None;
             }
             finals.push((r, icon));
         }
-        wanted.push((target, side));
+        if !player {
+            wanted.push((target, side));
+        }
     }
     seven_store::want_sized(Asker::MenuSized, &wanted);
     finals
@@ -1175,24 +1186,30 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
 
 /// Whether `target` is the PC's own Windows Media Player, as the 7 style's row starts it.
 fn is_media_player(target: &str) -> bool {
-    bevel_winkit::shell::media_player().is_some_and(|p| p.eq_ignore_ascii_case(target))
+    target.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case("wmplayer.exe"))
+        && bevel_winkit::shell::media_player().is_some_and(|p| p.eq_ignore_ascii_case(target))
 }
 
 /// Windows 7's All Programs' rows (brief 120) for the open folders `open`: each program's picture
 /// of the scale's small size `side` as far as the store has read it (else the shell's 16×16 one,
-/// centred), every folder's the shell's own folder picture; the store is asked for the ones wanted.
+/// centred). The folders use the upright 16 px picture on the Windows 7 Reference PC.
 fn seven_list_rows(tree: &Folder, open: &[Vec<usize>], era: Era, side: i32) -> Vec<bevel_core::seven::menu::ListRow> {
     use crate::seven_store::{self, Asker};
+    let seven = with_app(|app| app.bar_style == bevel_core::theme::BarStyle::Seven).unwrap_or(false);
     let mut wanted: Vec<(String, i32)> = Vec::new();
     let mut picture = |file: &str| {
         // 7's own Windows Media Player row (2026-12-03): 7's picture, not today's file's.
         if is_media_player(file) {
-            return Some(bevel_core::style_pictures::seven_media_player(side));
+            return Some(if seven { bevel_core::seven4::icons::player_row(side) } else { bevel_core::style_pictures::seven_media_player(side) });
         }
         wanted.push((file.to_string(), side));
         seven_store::picture_at(file, side).or_else(|| start_menu::file_icon(era, file))
     };
-    let folder = start_menu::programs_folder().and_then(|dir| picture(&dir.display().to_string()));
+    let folder = if seven {
+        Some(bevel_core::seven4::icons::programs_folder(side))
+    } else {
+        start_menu::programs_folder().and_then(|dir| picture(&dir.display().to_string()))
+    };
     let rows = bevel_core::seven_start::list_rows(tree, open, &mut |item| picture(&item.target), &folder);
     seven_store::want_sized(Asker::MenuSized, &wanted);
     rows
@@ -2730,12 +2747,12 @@ fn seven_search_set(level: usize, text: String) {
         start_fade(level);
         with_app(|app| app.menus.get_mut(level).map(|p| p.finals.clear()));
     }
-    let Some((tree, often, era, side, hwnd)) = with_app(|app| {
+    let Some((tree, often, era, side, hwnd, vista)) = with_app(|app| {
         let popup = app.menus.get(level)?;
         let Kind::SevenStart(often) = &popup.kind else {
             return None;
         };
-        Some((app.start_programs.clone(), often.clone(), app.era, list_side(app), popup.hwnd))
+        Some((app.start_programs.clone(), often.clone(), app.era, list_side(app), popup.hwnd, app.vista()))
     })
     .flatten() else {
         return;
@@ -2744,6 +2761,9 @@ fn seven_search_set(level: usize, text: String) {
     let programs = bevel_core::find::with_commands(bevel_core::find::listed(bevel_core::find::programs(&tree), false));
     let mut wanted = Vec::new();
     let mut picture = |file: &str| {
+        if !vista && is_media_player(file) {
+            return Some(bevel_core::seven4::icons::player_row(side));
+        }
         wanted.push((file.to_string(), side));
         crate::seven_store::picture_at(file, side).or_else(|| start_menu::file_icon(era, file))
     };

@@ -3574,6 +3574,18 @@ at each size through 60 px. The additional sheets cover the translated headings 
 The clock's digits start on the 1x rows (8, 25) times the size, each line centred in its space.
 Original Pixels keeps the 100% letters.
 
+### Windows 7 icon variants at high DPI
+
+Choose the design by its use at 100% before calculating the destination rectangle.
+The Windows 7 Basic Reference PC's All Programs view and taskbar show the flat 16 px
+Media Player in a row and the stacked 32 px player on the bar. The upright folder is
+the same small design used in Explorer. Compare imageres.dll group 1023, Notepad group 2
+and Media Player IDR_MAINFRAME at 16 and 32 px. The Explorer View menu and Organize
+icons use the Windows 7 Basic command-picker and Organize captures from 2026-12-19.
+The larger masters interpret the bevels, reflections, miniature photographs and curves.
+Keep the original design for each list, task button and title even at overlapping output
+sizes. The same rule applies to other Windows versions and to larger view settings.
+
 ## Windows 7's Shut Down Windows and Run, Vista's Start menu search (measured 2026-12-16 on the Windows 7 Reference PCs, Basic and Aero, 1024 x 768, and the Vista Reference PC, 800 x 600; `core::seven::shut_down`, `core::dialog` `seven_run_layout`, `core::vista_start` `search_layout`)
 
 **Shut Down Windows (Windows 7, Alt+F4 on the desktop)**: the window 474 x 261 at 275, 169 (across the screen's middle,
