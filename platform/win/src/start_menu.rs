@@ -959,9 +959,15 @@ mod tests {
         folder.items.iter().map(|i| i.target.clone()).chain(folder.folders.iter().flat_map(targets)).collect()
     }
 
+    /// The tests that set this module's look switches (or depend on them: the programs' tree) take
+    /// turns: they ran at once and one read the other's half-set switches (2026-12-20, a flaky
+    /// `companion_lookup...` after the 7 Explorer's own switch was added).
+    static SWITCHES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// The program tree follows both the active look and the Explorer preference.
     #[test]
     fn vista_and_opted_out_seven_keep_windows_explorer() {
+        let _turn = SWITCHES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = std::env::temp_dir().join(format!("bevel95-explorer-test-{}", std::process::id()));
         fs::create_dir_all(dir.join("programs")).unwrap();
         fs::write(dir.join("programs").join("folders.exe"), b"").unwrap();
@@ -998,6 +1004,7 @@ mod tests {
 
     #[test]
     fn companion_lookup_prefers_installed_programs_and_accepts_flat_portable_copies() {
+        let _turn = SWITCHES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let root = std::env::temp_dir().join(format!("bevel95-companion-test-{}", std::process::id()));
         let file = "minefield.exe";
         fs::create_dir_all(root.join("programs")).unwrap();
