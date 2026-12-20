@@ -82,6 +82,14 @@ impl Hosted for FindHost {
     fn timers() -> &'static [(usize, u32)] {
         &[(TIMER, TICK_MS)]
     }
+    /// Only while it has work (2026-12-20: it ran every 50 ms as long as the window was open).
+    fn timer_needed(&self, id: usize) -> bool {
+        if id != TIMER {
+            return true;
+        }
+        let n = self.form.sharp.map_or(0, |(n, _)| n);
+        self.form.tick_needed(self.held, |key| crate::seven_store::may_come(&windows_file(key), n))
+    }
     fn timer(&mut self, id: usize) -> bool {
         if id == GLASS_TIMER {
             return kit::hwnd::<Self>().is_some_and(|hwnd| Slot::Search.take(hwnd, &mut self.form.seven));

@@ -60,6 +60,7 @@ use crate::log::{log, log_win32};
 use crate::perf::{self, Metric};
 use crate::util::{point, take_focus, wide};
 
+use crate::blink;
 mod paint;
 #[cfg(test)]
 mod paint_tests;
@@ -300,6 +301,8 @@ enum Later<P> {
     Repaint,
     /// Only this part of the window (screen pixels) is painted again (`Form::take_dirty`).
     RepaintPart(RECT),
+    /// A layered window's caret blinked and nothing else changed (`blink::Blinks`).
+    Blink,
     RestartCaret,
     /// An open list came or went: the window grows or shrinks around it (`reshape`).
     Reshape,
@@ -654,6 +657,11 @@ impl<H: Hosted> Host<H> {
                 // Only what the blink changed, when the form knows it (Notepad names it as a
                 // changed part; most forms give the caret's rectangle); else the whole window.
                 let parts = form.take_dirty().or_else(|| form.caret_rect().map(|r| vec![r]));
+                // A layered window (7's and Vista's frame above size 1): only the pixels a blink
+                // changes are given to Windows, once they are known (`blink::Blinks`, 2026-12-20).
+                if is_layered(self.hwnd) {
+                    return (Some(0), vec![Later::Blink]);
+                }
                 return match parts {
                     Some(parts) => (Some(0), self.repaint_parts(&parts)),
                     None => (Some(0), vec![Later::Repaint]),
@@ -930,6 +938,9 @@ pub fn update<H: Hosted>(f: impl FnOnce(&mut H)) {
         reshape::<H>(hwnd);
         invalidate(hwnd, None);
         caret_follow::<H>(hwnd);
+        // (a change from outside the window's messages may make a resting timer needed again:
+        // Quick Search's rows read meanwhile, 2026-12-20)
+        rest_timers::<H>(hwnd);
     }
 }
 
@@ -1025,25 +1036,55 @@ fn is_layered(hwnd: HWND) -> bool {
 /// Has the window painted again: a layered one is posted a word to present its picture (once until
 /// it has), any other is invalidated (`r`, or the whole window) for a WM_PAINT.
 fn invalidate(hwnd: HWND, r: Option<&RECT>) {
+    if !post_present(hwnd, true) {
+        // SAFETY: our own window; the rectangle lives through the call.
+        unsafe { InvalidateRect(hwnd, r.map_or(null(), |r| r as *const RECT), 0) };
+    }
+}
+
+thread_local! {
+    /// Each layered kit window's caret blinks (`blink::Blinks`): what a blink changes, once known.
+    static BLINKS: RefCell<Vec<(usize, blink::Blinks)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The blink state of the layered window `hwnd` (made when first asked for).
+fn with_blinks<R>(hwnd: HWND, f: impl FnOnce(&mut blink::Blinks) -> R) -> R {
+    BLINKS.with(|b| {
+        let mut b = b.borrow_mut();
+        let i = match b.iter().position(|e| e.0 == hwnd as usize) {
+            Some(i) => i,
+            None => {
+                let mut fresh = blink::Blinks::default();
+                fresh.whole = true;
+                b.push((hwnd as usize, fresh));
+                b.len() - 1
+            }
+        };
+        f(&mut b[i].1)
+    })
+}
+
+/// A layered window `hwnd` is posted a word to present its picture again (once until it has; true),
+/// `whole`: something other than the caret's blink changed, so the presentation is whole. False for
+/// a window that is not layered (nothing done).
+fn post_present(hwnd: HWND, whole: bool) -> bool {
     let post = LAYERED.with(|l| {
         let mut l = l.borrow_mut();
         let entry = l.iter_mut().find(|e| e.0 == hwnd as usize)?;
         Some(!std::mem::replace(&mut entry.2, true))
     });
-    match post {
-        Some(true) => {
-            // SAFETY: our own window; a word without pointers.
-            if unsafe { PostMessageW(hwnd, present_message(), 0, 0) } == 0 {
-                log_win32("PostMessageW (present a layered window)");
-                LAYERED.with(|l| l.borrow_mut().iter_mut().filter(|e| e.0 == hwnd as usize).for_each(|e| e.2 = false));
-            }
-        }
-        Some(false) => {}
-        // SAFETY: our own window; the rectangle lives through the call.
-        None => unsafe {
-            InvalidateRect(hwnd, r.map_or(null(), |r| r as *const RECT), 0);
-        },
+    let Some(post) = post else { return false };
+    if whole {
+        with_blinks(hwnd, |b| b.whole = true);
     }
+    if post {
+        // SAFETY: our own window; a word without pointers.
+        if unsafe { PostMessageW(hwnd, present_message(), 0, 0) } == 0 {
+            log_win32("PostMessageW (present a layered window)");
+            LAYERED.with(|l| l.borrow_mut().iter_mut().filter(|e| e.0 == hwnd as usize).for_each(|e| e.2 = false));
+        }
+    }
+    true
 }
 
 /// Whether the window of kind `H` is to be shown as a layered window now: in Windows 7's or Vista's
@@ -1070,6 +1111,7 @@ fn set_layered(hwnd: HWND, on: bool) -> bool {
             l.push((hwnd as usize, false, false, false));
         }
     });
+    BLINKS.with(|b| b.borrow_mut().retain(|e| e.0 != hwnd as usize));
     // SAFETY: our own window; only its layered bit changes.
     unsafe {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -1082,9 +1124,11 @@ fn set_layered(hwnd: HWND, on: bool) -> bool {
 /// Forgets a destroyed window.
 fn forget_layered(hwnd: HWND) {
     LAYERED.with(|l| l.borrow_mut().retain(|e| e.0 != hwnd as usize));
+    BLINKS.with(|b| b.borrow_mut().retain(|e| e.0 != hwnd as usize));
 }
 
-/// Presents the layered window of kind `H` (`hwnd`) with its whole picture now.
+/// Presents the layered window of kind `H` (`hwnd`): after a blink of its caret alone, only the
+/// pixels the blink changes once they are known (`blink::Blinks`); otherwise its whole picture.
 fn present<H: Hosted>(hwnd: HWND) {
     let unseen = LAYERED.with(|l| {
         let mut l = l.borrow_mut();
@@ -1094,13 +1138,146 @@ fn present<H: Hosted>(hwnd: HWND) {
         })
     });
     let Some(unseen) = unseen else { return };
+    let whole = with_blinks(hwnd, |b| std::mem::take(&mut b.whole));
+    let Some((caret, keep, quarters)) = lift::<H, _>(|host| {
+        let has = host.hosted.form().has_caret();
+        (host.caret_on && has, has && !H::holds_secret(), host.look.scale.quarters())
+    }) else {
+        return;
+    };
+    if !whole && !unseen && keep && present_blink(hwnd, caret) {
+        return;
+    }
     let Some(Some((mut pixels, w, h))) = lift::<H, _>(|host| host.paint_layered()) else { return };
-    if update_layered(hwnd, &pixels, w, h, if unseen { 0 } else { 255 }) {
+    let shown = update_layered(hwnd, &pixels, w, h, if unseen { 0 } else { 255 });
+    if shown {
         LAYERED.with(|l| l.borrow_mut().iter_mut().filter(|e| e.0 == hwnd as usize).for_each(|e| e.3 = true));
     }
     if H::holds_secret() {
         pixels.fill(0);
         std::hint::black_box(&pixels);
+        return;
+    }
+    // (kept to learn what the next blink changes; a picture Windows refused teaches nothing)
+    let blink_only = !whole && !unseen;
+    with_blinks(hwnd, |b| {
+        if shown {
+            b.presented(pixels, (w, h), caret, blink_only, keep, quarters);
+        } else {
+            b.forget();
+        }
+    });
+}
+
+/// A blink of the layered window `hwnd`'s caret (now `caret`) given to Windows from what is known of
+/// it: only its rectangle (`UpdateLayeredWindowIndirect` with a dirty rectangle). False when it is
+/// not known for the window's size now, or Windows refused (then the picture is presented whole).
+fn present_blink(hwnd: HWND, caret: bool) -> bool {
+    let mut r = RECT::default();
+    // SAFETY: our own window; a rectangle that lives through the call.
+    if unsafe { GetWindowRect(hwnd, &mut r) } == 0 {
+        return false;
+    }
+    let size = (r.right - r.left, r.bottom - r.top);
+    let _present = perf::timer(Metric::Present);
+    // (copied out first: nothing is borrowed while Windows is called, which may send the window a message)
+    let known = BLINKS.with(|b| {
+        let b = b.borrow();
+        let blinks = &b.iter().find(|e| e.0 == hwnd as usize)?.1;
+        blinks.quick(size, caret).map(|(area, pixels)| (area, pixels.to_vec()))
+    });
+    let done = known.map(|(area, pixels)| area.w <= 0 || area.h <= 0 || update_layered_part(hwnd, size, area, &pixels));
+    match done {
+        Some(true) => true,
+        Some(false) => {
+            with_blinks(hwnd, blink::Blinks::forget);
+            false
+        }
+        None => false,
+    }
+}
+
+/// Gives the layered window `hwnd` (`size`, as it is now) the pixels of `area` alone (premultiplied,
+/// row by row); the rest of its picture stays as Windows holds it. False, logged, if Windows refused.
+/// (Also the bar's 7 and Vista Start menu's caret: `popup.rs`.)
+pub fn update_layered_part(hwnd: HWND, size: (i32, i32), area: blink::Area, pixels: &[u32]) -> bool {
+    use windows_sys::Win32::Foundation::{POINT, SIZE};
+    use windows_sys::Win32::Graphics::Gdi::{
+        AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
+        GetDC, ReleaseDC, SelectObject,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{UPDATELAYEREDWINDOWINFO, ULW_ALPHA, UpdateLayeredWindowIndirect};
+    let (w, h) = size;
+    if w <= 0
+        || h <= 0
+        || area.x < 0
+        || area.y < 0
+        || area.x + area.w > w
+        || area.y + area.h > h
+        || pixels.len() != (area.w * area.h) as usize
+    {
+        return false;
+    }
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h, // rows top to bottom
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // SAFETY: a DIB of the window's size (w x h 32-bit pixels), of which only `area`'s rows are written
+    // (inside it: checked above), selected into a memory DC for the one call and freed after it; the
+    // screen DC released. Windows takes only the dirty rectangle from it.
+    unsafe {
+        let screen = GetDC(null_mut());
+        let dc = CreateCompatibleDC(screen);
+        let mut bits: *mut core::ffi::c_void = null_mut();
+        let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        if bitmap.is_null() || bits.is_null() {
+            log_win32("CreateDIBSection (a caret's blink)");
+            if !bitmap.is_null() {
+                DeleteObject(bitmap);
+            }
+            DeleteDC(dc);
+            ReleaseDC(null_mut(), screen);
+            return false;
+        }
+        let dib = std::slice::from_raw_parts_mut(bits.cast::<u32>(), (w * h) as usize);
+        for (row, line) in pixels.chunks_exact(area.w as usize).enumerate() {
+            let start = ((area.y + row as i32) * w + area.x) as usize;
+            dib[start..start + line.len()].copy_from_slice(line);
+        }
+        let old = SelectObject(dc, bitmap);
+        let psize = SIZE { cx: w, cy: h };
+        let src = POINT { x: 0, y: 0 };
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+        let dirty = RECT { left: area.x, top: area.y, right: area.x + area.w, bottom: area.y + area.h };
+        let ulw = UPDATELAYEREDWINDOWINFO {
+            cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+            hdcDst: screen,
+            pptDst: null(),
+            psize: &psize,
+            hdcSrc: dc,
+            pptSrc: &src,
+            crKey: 0,
+            pblend: &blend,
+            dwFlags: ULW_ALPHA,
+            prcDirty: &dirty,
+        };
+        let ok = UpdateLayeredWindowIndirect(hwnd, &ulw) != 0;
+        if !ok {
+            log_win32("UpdateLayeredWindowIndirect (a caret's blink)");
+        }
+        SelectObject(dc, old);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(null_mut(), screen);
+        ok
     }
 }
 
@@ -1983,6 +2160,12 @@ fn carry_out<H: Hosted>(hwnd: HWND, later: Todo<H>) {
         match item {
             Later::Repaint => invalidate(hwnd, None),
             Later::RepaintPart(r) => invalidate(hwnd, Some(&r)),
+            Later::Blink => {
+                // (no longer layered meanwhile: painted whole, as before)
+                if !post_present(hwnd, false) {
+                    invalidate(hwnd, None);
+                }
+            }
             Later::Reshape => reshape::<H>(hwnd),
             Later::Shape => shape::<H>(hwnd),
             Later::RestartCaret => {

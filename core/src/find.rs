@@ -557,6 +557,19 @@ impl FindWindow {
             .collect()
     }
 
+    /// Whether the window's timer has work (2026-12-20: it ran every 50 ms for as long as Quick
+    /// Search was open, also still, for a row whose picture never came): a scroll bar button held
+    /// (or `held_ticks` to set back), a row that shows without its small picture, or a row whose
+    /// picture at the final size may still come (`may_come`, asked of each wanted file: read and not
+    /// taken yet, not read yet, or to be tried again). Otherwise the timer rests until a message or a
+    /// change makes it needed again.
+    pub fn tick_needed(&self, held_ticks: u32, may_come: impl Fn(&str) -> bool) -> bool {
+        held_ticks > 0
+            || matches!(self.pressed, Some(Part::ScrollUp | Part::ScrollDown))
+            || !self.wanted_icons().is_empty()
+            || self.wanted_finals().iter().any(|(_, key)| may_come(key))
+    }
+
     /// Program `i`'s picture at the final size, read.
     pub fn set_final(&mut self, i: usize, icon: Icon) {
         if let Some(f) = self.finals.get_mut(i) {
@@ -2005,5 +2018,29 @@ mod tests {
         // Not sharp: nothing wanted, nothing shown at the final size.
         w.set_sharp(None);
         assert!(w.wanted_finals().is_empty() && w.final_shown(a).is_none());
+    }
+
+    /// 2026-12-20: the timer rests when a still window has nothing to wait for; a held scroll button,
+    /// a row without its small picture or a picture that may still come keep it.
+    #[test]
+    fn the_timer_rests_when_nothing_may_come() {
+        let mut tree = Folder::default();
+        tree.add(&[], Item { name: "Program A".into(), target: "C:\\a.lnk".into() });
+        let mut w = FindWindow::new(Era::Win2000, programs(&tree), true);
+        let a = w.programs.iter().position(|p| p.name == "Program A").unwrap();
+        assert!(w.tick_needed(0, |_| false), "its small picture not fetched yet");
+        for i in w.wanted_icons() {
+            w.set_icon(i, None);
+        }
+        assert!(!w.tick_needed(0, |_| true), "not sharp: nothing more to fetch");
+        assert!(w.tick_needed(1, |_| false), "a held count to set back");
+        w.pressed = Some(Part::ScrollDown);
+        assert!(w.tick_needed(0, |_| false), "a scroll button held");
+        w.pressed = None;
+        w.set_sharp(Some((32, BarStyle::Seven)));
+        assert!(w.tick_needed(0, |key| key == "C:\\a.lnk"), "its picture at the size may come");
+        assert!(!w.tick_needed(0, |_| false), "every try spent: the timer rests");
+        w.set_final(a, Icon { width: 32, height: 32, pixels: vec![0xFF12_3456; 1024] });
+        assert!(!w.tick_needed(0, |key| key == "C:\\a.lnk"), "taken: nothing more");
     }
 }

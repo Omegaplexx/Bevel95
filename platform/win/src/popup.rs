@@ -214,6 +214,9 @@ pub struct Popup {
     /// 7's Start menu switching to or from All Programs: the picture it showed (and its coverage)
     /// fading into the new one since then (`seven_start::switch_fade`).
     fade: Option<(Framebuffer, Vec<u8>, std::time::Instant)>,
+    /// What the search box's caret blink changes in a layered menu (2026-12-20,
+    /// `bevel_winkit::blink`): after the first blink only that column is given to Windows.
+    blinks: bevel_winkit::blink::Blinks,
 }
 
 /// A layered Start menu is painted before ShowWindow. A classic one may get WM_PAINT
@@ -943,7 +946,7 @@ fn show_root(bar: HWND, kind: Kind, menu: Menu, style: MenuStyle, (layout, rect,
     let colors = with_app(|app| (app.monitor, app.seven_color, app.seven_transparency, scale));
     let aero = colors.and_then(|c| seven_glass(bar, hwnd, &menu, rect, c)).map(|(a, _)| a);
     let first_frame = FirstFrame { input, ..Default::default() };
-    let popup = Popup { hwnd, kind, menu, style, layout, rect, scale, parent_entry: None, previous, tracking: false, finals, layered, coverage: Vec::new(), pending: false, first_frame, aero, fade: None };
+    let popup = Popup { hwnd, kind, menu, style, layout, rect, scale, parent_entry: None, previous, tracking: false, finals, layered, coverage: Vec::new(), pending: false, first_frame, aero, fade: None, blinks: Default::default() };
     with_app(|app| app.menus.push(popup));
     if blinks {
         arm_caret(hwnd);
@@ -1572,6 +1575,7 @@ fn open_child(level: usize, index: usize, highlight_first: bool) {
         first_frame: FirstFrame::default(),
         fade: None,
         aero: None,
+        blinks: Default::default(),
     };
     // The menu below knows which of its entries is open (XP's Start menu fills All Programs then).
     let parent = with_app(|app| {
@@ -2653,7 +2657,8 @@ fn caret_tick(hwnd: HWND) {
     })
     .unwrap_or(false);
     if blinked {
-        repaint(hwnd);
+        // (the blink alone: a layered menu gives Windows only the caret's column, `present_posted`)
+        repaint_as(hwnd, false);
     } else {
         // SAFETY: our own window's timer.
         unsafe { KillTimer(hwnd, CARET_TIMER) };
@@ -3312,11 +3317,17 @@ fn paint_menu(hwnd: HWND) {
 /// the change being handled is complete (`WM_MENU_PRESENT`, posted once however many changes come
 /// meanwhile).
 fn repaint(hwnd: HWND) {
+    repaint_as(hwnd, true);
+}
+
+/// `repaint`; `whole`: something other than the search box's caret blink changed (`blinks`).
+fn repaint_as(hwnd: HWND, whole: bool) {
     let post = with_app(|app| {
         let popup = app.menus.iter_mut().find(|p| p.hwnd == hwnd)?;
         if !popup.layered {
             return Some(false);
         }
+        popup.blinks.whole |= whole;
         let first = !popup.pending;
         popup.pending = true;
         first.then_some(true)
@@ -3343,12 +3354,61 @@ fn repaint(hwnd: HWND) {
 /// shows what is behind the menu, with its soft edge, at every size and in both of XP's ways. Its
 /// window stays where it is (`Popup::rect`), so what it opens still stands against it.
 fn present(hwnd: HWND) {
-    let picture = with_app(|app| shown_picture(app, hwnd)).flatten();
-    if let Some((rect, picture, coverage)) = picture
-        && crate::layered::present(hwnd, rect, &picture, &coverage)
-    {
-        mark_first_frame(hwnd, FrameEvent::Painted);
+    present_whole(hwnd, false);
+}
+
+/// The posted presentation (`WM_MENU_PRESENT`): after a blink of the search box's caret alone, only
+/// the pixels the blink changes once they are known (`bevel_winkit::blink`, 2026-12-20: every blink
+/// drew the whole 7 Start menu from its masters again); otherwise the whole picture.
+fn present_posted(hwnd: HWND) {
+    let Some((whole, caret, size)) = with_app(|app| {
+        let popup = app.menus.iter_mut().find(|p| p.hwnd == hwnd)?;
+        Some((std::mem::take(&mut popup.blinks.whole), popup.menu.seven_caret.shown, (popup.rect.w, popup.rect.h)))
+    })
+    .flatten() else {
+        return;
+    };
+    if !whole {
+        // (copied out first: nothing is borrowed while Windows is called)
+        let known = with_app(|app| {
+            let popup = app.menus.iter_mut().find(|p| p.hwnd == hwnd)?;
+            popup.pending = false;
+            popup.blinks.quick(size, caret).map(|(area, pixels)| (area, pixels.to_vec()))
+        })
+        .flatten();
+        if let Some((area, pixels)) = known {
+            let _present = bevel_winkit::perf::timer(bevel_winkit::perf::Metric::Present);
+            if area.w <= 0 || area.h <= 0 || bevel_winkit::kit::update_layered_part(hwnd, size, area, &pixels) {
+                return;
+            }
+            with_app(|app| app.menus.iter_mut().filter(|p| p.hwnd == hwnd).for_each(|p| p.blinks.forget()));
+        }
     }
+    present_whole(hwnd, !whole);
+}
+
+/// Presents the layered menu's whole picture; `blink_only`: nothing but the search box's caret changed
+/// since the last (what the blink changes is learnt from the two).
+fn present_whole(hwnd: HWND, blink_only: bool) {
+    let picture = with_app(|app| shown_picture(app, hwnd)).flatten();
+    let Some((rect, picture, coverage)) = picture else { return };
+    if (rect.w, rect.h) != (picture.width, picture.height) {
+        return;
+    }
+    let pixels = bevel_core::fb::premultiplied(&picture, &coverage);
+    if !crate::layered::present_premultiplied(hwnd, rect, &pixels, 255) {
+        with_app(|app| app.menus.iter_mut().filter(|p| p.hwnd == hwnd).for_each(|p| p.blinks.forget()));
+        return;
+    }
+    mark_first_frame(hwnd, FrameEvent::Painted);
+    with_app(|app| {
+        if let Some(p) = app.menus.iter_mut().find(|p| p.hwnd == hwnd) {
+            // (a cross-fade under way is no still picture to learn from)
+            let keep = bevel_core::seven_start::caret_blinks(&p.menu) && p.fade.is_none();
+            let caret = p.menu.seven_caret.shown;
+            p.blinks.presented(pixels, (rect.w, rect.h), caret, blink_only && keep, keep, p.scale.quarters());
+        }
+    });
 }
 
 /// The picture a layered menu shows now (`present`), mid-way through its cross-fade if one runs.
@@ -3574,7 +3634,7 @@ pub unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
             return 0;
         }
         WM_MENU_PRESENT => {
-            present(hwnd);
+            present_posted(hwnd);
             return 0;
         }
         // 7's user picture: the pointing hand (Windows 7 on the VM).
