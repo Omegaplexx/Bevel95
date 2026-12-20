@@ -167,6 +167,33 @@ fn window_geometry_tracks_maximize_restore_and_inactive() {
         assert_eq!(f.hit(20, 47), Some(Part::Tool(Tool::Back)));
     }
 }
+
+#[test]
+fn address_and_search_keep_the_three_bevel_bands_and_the_gap() {
+    let f = folder(true);
+    let small = paint(&f, 4);
+    let double = paint(&f, 8);
+    // Basic at 800 px wide, halfway down the straight sides.
+    for (x, rgb) in [(542, 0x6e747b), (543, 0xd7e5f3), (548, 0xd7e5f3), (549, 0x6e747b)] {
+        assert_eq!(small.get(x, 45) & 0xffffff, rgb);
+    }
+    for (fb, scale) in [(&small, 1), (&double, 2)] {
+        for x in 544 * scale..548 * scale {
+            assert_eq!(fb.get(x, 45 * scale) & 0xffffff, 0xb9d1ea);
+        }
+        for x in [543, 548] {
+            assert_ne!(fb.get(x * scale, 45 * scale) & 0xffffff, 0xb9d1ea);
+        }
+    }
+    for x in [325, 620] {
+        for y in 34..37 {
+            for offset in 0..2 {
+                assert_eq!(double.get(x * 2, y * 2 + offset), small.get(x, y));
+            }
+        }
+    }
+}
+
 #[test]
 fn details_columns_use_the_native_font_when_the_cell_has_room() {
     use bevel_core::kit_letters;
@@ -193,7 +220,7 @@ fn narrow_windows_clip_the_navigation_row_at_the_frame() {
         let odd = paint(&f, 6);
         f.resize((800, 243), false);
         let wide = [4, 6, 8].map(|q| paint(&f, q));
-        for (w, search) in [(161, None), (300, None), (400, Some(313)), (480, Some(317)), (620, Some(369))] {
+        for (w, search) in [(161, None), (300, None), (400, Some(313)), (435, Some(313)), (480, Some(317)), (620, Some(369))] {
             f.resize((w, 243), false);
             assert_eq!(f.rect(Part::Seven(Hit::Search)).map(|r| r.x - 8), search);
             assert_eq!(f.hit(w - 6, 44), None);

@@ -843,6 +843,17 @@ pub(crate) fn seven_master(i: u8, state: i32, xs: [i32; 4], ys: [i32; 4]) -> std
     let widths = |e: [i32; 4]| [e[1] - e[0], e[2] - e[1], e[3] - e[2]];
     SEVEN_STORE.with(|s| {
         s.borrow_mut().get((i, state, widths(xs), widths(ys)), || {
+            // The round navigation buttons lose contrast in the last steps
+            // before 4x. Filter one state at a time on a cache miss. At 2x
+            // each pixel already averages exactly four master pixels.
+            let (w, h) = (xs[3] - xs[0], ys[3] - ys[0]);
+            if matches!(hd.key, "seven4/folder-back" | "seven4/folder-forward")
+                && w > hd.w / 2 && w < hd.w && h > hd.h / 2 && h < hd.h
+            {
+                let len = (hd.w * hd.h * 4) as usize;
+                let start = state as usize * len;
+                return crate::seven4::orb::fitted(&hd.pic.bytes()[start..start + len], (hd.w, hd.h), (w, h));
+            }
             crate::seven4::nine_slice_px(hd.pic.bytes(), hd.w, Rect::new(0, state * hd.h, hd.w, hd.h), (4 * ml, 4 * mr, 4 * mt, 4 * mb), xs, ys)
         })
     })

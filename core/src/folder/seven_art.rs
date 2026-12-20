@@ -289,3 +289,36 @@ pub(super) const ARROWS: Row = Row {
 pub(super) fn draw(fb: &mut Framebuffer, row: &Row, state: i32, r: Rect) {
     crate::aero_controls::lay(fb, row, state, r);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{aero_controls, luna_masters, scale::Scale, seven4};
+
+    #[test]
+    fn navigation_filters_one_state_at_a_time_at_the_snapped_size() {
+        register();
+        for row in [BACK, FORWARD] {
+            let hd = aero_controls::master(row.hd).unwrap();
+            let len = (hd.w * hd.h * 4) as usize;
+            for state in 0..row.states {
+                let offset = state as usize * len;
+                let src = &hd.pic.bytes()[offset..offset + len];
+                for q in [8, 11, 16] {
+                    let scale = Scale::from_quarters(q);
+                    let xs = seven4::snapped_edges(scale, 10, 27, 0, 0);
+                    let ys = seven4::snapped_edges(scale, 32, 27, 0, 0);
+                    let (w, h) = (xs[3] - xs[0], ys[3] - ys[0]);
+                    let expected = if q == 11 {
+                        assert_ne!(w, h);
+                        seven4::orb::fitted(src, (hd.w, hd.h), (w, h))
+                    } else {
+                        seven4::sample(src, hd.w, Rect::new(0, 0, hd.w, hd.h), w, h)
+                    };
+                    let got = luna_masters::seven_master(row.hd, state, xs, ys);
+                    assert!(*got == expected, "{} at {q}/4 in state {state}", row.name);
+                }
+            }
+        }
+    }
+}

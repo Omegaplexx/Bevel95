@@ -736,7 +736,8 @@ impl FolderWindow {
             };
             draw(fb, art, state, box_);
         }
-        if l.search.right() > l.area.right() {
+        // The search highlight extends one pixel past its hit target.
+        if l.search.right() >= l.area.right() {
             // Clip the master pictures and the deferred lettering too. Protect
             // just the eight pixels of frame at the end of each 1x scan line.
             let right = l.area.right();
@@ -779,13 +780,17 @@ impl FolderWindow {
         let writing = self.field.focused;
         // The title glass is laid again at the final size. Keep both fields above
         // it, in one pass, so their glyphs see the field and not the bare glass.
-        crate::kit_letters::cover(fb, l.address, false);
-        if l.search.x < l.area.right() {
-            crate::kit_letters::cover(fb, l.search, false);
+        // Each field casts a one-pixel highlight into the six-pixel gap.
+        // Keep the four clear columns and leave the hit targets unchanged.
+        let address = l.address.inset(0, 0, -1, 0);
+        let search = l.search.inset(-1, 0, -1, 0);
+        crate::kit_letters::cover(fb, address, false);
+        if search.x < l.area.right() {
+            crate::kit_letters::cover(fb, search, false);
         }
-        field_border(fb, l.address, writing);
-        if l.search.x < l.area.right() {
-            field_border(fb, l.search, s.search.focused);
+        field_border(fb, address, writing);
+        if search.x < l.area.right() {
+            field_border(fb, search, s.search.focused);
         }
         let ft = font();
         let y = l.field().y;
