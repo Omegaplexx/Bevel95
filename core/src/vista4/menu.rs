@@ -97,11 +97,6 @@ pub fn upscale(
     size: (i32, i32),
     finals: &[(Rect, Icon)],
 ) -> (Framebuffer, Vec<u8>) {
-    // (Vista's letters as before Windows 7's sheets above 24 px: `text::vista_letters`)
-    crate::text::vista_letters(true, || drawn(rec, scale, how, size, finals))
-}
-
-fn drawn(rec: &Recorded, scale: Scale, how: Letters, size: (i32, i32), finals: &[(Rect, Icon)]) -> (Framebuffer, Vec<u8>) {
     let (menu, l) = (&rec.menu, &rec.layout);
     let (w, h) = (scale.len(size.0), scale.len(size.1));
     let mut fb = Framebuffer::new(w, h, 0);

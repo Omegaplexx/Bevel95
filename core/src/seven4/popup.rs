@@ -314,16 +314,6 @@ fn tip_of(master: Master, text: &str, size: (i32, i32), dpi: Dpi, scale: Scale, 
 /// What was recorded drawn at `scale`: a menu's or list's opaque picture (`bigs` the list's large
 /// pictures), or a tooltip's picture and shares.
 pub fn upscale(rec: &Recorded, scale: Scale, how: Letters, bigs: &[Option<Icon>]) -> (Framebuffer, Option<Vec<u8>>) {
-    // (Vista's letters as before Windows 7's sheets above 24 px: `text::vista_letters`)
-    let vista = match rec {
-        Recorded::Popup { menu, .. } | Recorded::List { menu, .. } => menu.vista,
-        Recorded::VistaTip { .. } => true,
-        Recorded::Tip { .. } => false,
-    };
-    crate::text::vista_letters(vista, || drawn(rec, scale, how, bigs))
-}
-
-fn drawn(rec: &Recorded, scale: Scale, how: Letters, bigs: &[Option<Icon>]) -> (Framebuffer, Option<Vec<u8>>) {
     match rec {
         Recorded::Popup { menu, layout, dpi } => (upscale_popup(menu, layout, *dpi, scale, how), None),
         Recorded::List { menu, layout, dpi } => (upscale_list(menu, layout, *dpi, scale, how, bigs), None),
