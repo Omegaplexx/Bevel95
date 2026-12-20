@@ -4155,6 +4155,9 @@ fn seven_form_scene<F: bevel_core::kit::Form>(mut w: F, quarters: i32) -> Frameb
 /// One of Bevel95's classic kit windows (`which`) in Windows 7's frame and dialog look
 /// (`seven::framed::SevenFramed`, theme `WIN7_DIALOGS`, the 7 look's letters) at Bevel95's size
 /// `quarters` (the upscaled way above 1), Aero's or Basic's frame over one glass colour.
+/// A scene's painting, kept to be run while its letters are noted.
+type Paint = Box<dyn FnOnce() -> Framebuffer>;
+
 /// Every line of letters of a scene drawn at the final size, by what painted it.
 fn letter_scales_of(paint: impl FnOnce() -> Framebuffer) -> Vec<bevel_core::seven4::bar::LetterScale> {
     bevel_core::seven4::bar::record_letter_scales(paint).1
@@ -4170,7 +4173,7 @@ fn no_line_of_the_seven_and_vista_surfaces_is_resampled() {
     use bevel_core::seven4::bar::Letters;
     let mut bad = Vec::new();
     for q in [4, 5, 6, 7, 8, 10, 12] {
-        let scenes: Vec<(&str, Box<dyn FnOnce() -> Framebuffer>)> = vec![
+        let scenes: Vec<(&str, Paint)> = vec![
             ("7 bar", Box::new(move || seven_hd_scene(q, true, true, Letters::Smooth, None, false, false, 640))),
             ("7 bar basic", Box::new(move || seven_hd_scene(q, false, true, Letters::Smooth, None, false, false, 640))),
             ("7 Start menu", Box::new(move || seven_hd_menu_scene(q, true, MenuView::Normal, None))),
@@ -4217,7 +4220,7 @@ fn the_seven_dialogs_lines_are_not_resampled() {
     let mut bad = Vec::new();
     for q in [5, 6, 7, 8, 10, 12] {
         for basic in [false, true] {
-            let mut scenes: Vec<(String, Box<dyn FnOnce() -> Framebuffer>)> = Vec::new();
+            let mut scenes: Vec<(String, Paint)> = Vec::new();
             for which in ["run", "about", "welcome", "welcome-language", "quick-search", "datetime"] {
                 scenes.push((which.to_string(), Box::new(move || seven_framed_scene(which, q, basic))));
             }
