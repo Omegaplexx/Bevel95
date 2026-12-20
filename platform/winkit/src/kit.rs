@@ -686,6 +686,15 @@ impl<H: Hosted> Host<H> {
                 if glass_alone(H::glass_timer(wparam), is_layered(self.hwnd), is_moving(self.hwnd)) {
                     return (Some(0), vec![Later::Glass]);
                 }
+                // Any other timer's change (a default button's pulse, a control's fade) while a layered
+                // window moves is held: nothing is painted until the move ends, when the window is
+                // painted whole once (`SETTLE`) with whatever the timers changed meanwhile (2026-12-20:
+                // Bevel95 Settings' pulse painted the whole window at every step of a move).
+                if animation_held(H::glass_timer(wparam), is_layered(self.hwnd), is_moving(self.hwnd)) {
+                    self.hosted.form_mut().take_dirty();
+                    with_move(self.hwnd, |m| m.stale = true);
+                    return (Some(0), Vec::new());
+                }
                 // A form that names the parts its timer changed (Paint's Airbrush, held still)
                 // gets only those painted again, as after an event; every other form as before.
                 let dirty = self.hosted.form_mut().take_dirty();
@@ -1202,6 +1211,12 @@ fn glass_alone(glass_timer: bool, layered: bool, moving: bool) -> bool {
     glass_timer && layered && moving
 }
 
+/// Whether a timer's change other than a new glass waits for the end of the move: any such change of
+/// a layered window that moves (its pulse, its fades resume at the end, painted whole once).
+fn animation_held(glass_timer: bool, layered: bool, moving: bool) -> bool {
+    !glass_timer && layered && moving
+}
+
 /// Whether the layered window `hwnd` is moving (or held in Windows' move loop).
 fn is_moving(hwnd: HWND) -> bool {
     MOVES.with(|m| m.borrow().iter().any(|e| e.0 == hwnd as usize && (e.1.moving || e.1.in_loop)))
@@ -1355,6 +1370,24 @@ mod move_tests {
                 }
             }
         }
+    }
+
+    /// Any other timer's change (a pulse, a fade) of a layered window that moves waits for the move's
+    /// end: never at rest, never for an ordinary window, never a new glass (2026-12-20: Bevel95
+    /// Settings' default button's pulse painted the window whole during a move). A held change leaves
+    /// the window owed one whole painting at the end.
+    #[test]
+    fn an_animation_waits_while_a_layered_window_moves() {
+        for glass in [false, true] {
+            for layered in [false, true] {
+                for moving in [false, true] {
+                    assert_eq!(animation_held(glass, layered, moving), !glass && layered && moving, "{glass} {layered} {moving}");
+                    assert!(!(animation_held(glass, layered, moving) && glass_alone(glass, layered, moving)), "never both");
+                }
+            }
+        }
+        let mut m = Move { in_loop: true, moving: false, stale: true };
+        assert!(move_ended(&mut m), "a held change is painted at the end even with no move");
     }
 
     /// The end of a move: no longer moving, out of Windows' loop; painted whole after it when it moved
