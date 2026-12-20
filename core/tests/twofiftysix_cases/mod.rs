@@ -350,6 +350,7 @@ fn dialog_cases(out: &mut Vec<Case>, f95: &Fonts, f2k: &Fonts) {
             programs: bevel_core::programs::Shown::Everything,
             windows_key: bevel_core::config::WindowsKey::Find,
             win_e_classic: true,
+            seven_folders_own: true,
             quick_search_all: false,
             battery_percent: false,
             update_check: true,

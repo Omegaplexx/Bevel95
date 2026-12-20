@@ -4634,6 +4634,14 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
         save_setting("win_e", win_e.setting());
         log(&format!("Win+E now opens the {} Explorer", win_e.setting()));
     }
+    // Under the 7 look: Bevel95's Windows 7 Explorer or Windows' own (Folders page, 2026-12-20). The
+    // Start menu is built afresh at its opening, Win+E asked at the next tick, Quick Search at its
+    // opening: nothing else to tell.
+    if start_menu::seven_own_folders() != values.seven_folders_own {
+        start_menu::set_seven_own_folders(values.seven_folders_own);
+        save_setting("seven_folders", if values.seven_folders_own { "own" } else { "windows" });
+        log(&format!("under the 7 look folders now open {}", if values.seven_folders_own { "Bevel95's Windows 7 Explorer" } else { "Windows' own File Explorer" }));
+    }
     let quick_search = if values.quick_search_all { QuickSearch::Everything } else { QuickSearch::Programs };
     if with_app(|app| std::mem::replace(&mut app.quick_search, quick_search) != quick_search).unwrap_or(false) {
         save_setting("quick_search", quick_search.setting());

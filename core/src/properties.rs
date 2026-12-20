@@ -56,6 +56,10 @@ pub struct Values {
     /// Windows key + E opens Bevel95's own Windows Explorer (Bevel95 Settings, Taskbar page, in the
     /// Windows key group; `win_e = classic`, 2026-12-09); off, Windows' own File Explorer.
     pub win_e_classic: bool,
+    /// Under the 7 look folders open in Bevel95's Windows 7 Explorer (`seven_folders = own`, the
+    /// default since 2026-12-20); off, Windows' own File Explorer (Bevel95 Settings, Folders page,
+    /// shown under the 7 look only).
+    pub seven_folders_own: bool,
     /// A program's windows share one task button (Bevel95 Settings, Taskbar page).
     pub group: bool,
     /// Quick Search lists every entry of the Programs menu, not only its programs (Bevel95
@@ -181,6 +185,9 @@ pub enum Check {
     /// Bevel95 Settings, Taskbar page, in the Windows key group: Win+E opens Bevel95's own Windows
     /// Explorer (2026-12-09).
     WinE,
+    /// Bevel95 Settings, Folders page, under the 7 look only: folders open in Bevel95's Windows 7
+    /// Explorer (ticked, the default) or Windows' own File Explorer (2026-12-20).
+    SevenExplorer,
     /// Bevel95 Settings, Taskbar page: Quick Search lists documents and web pages too.
     QuickSearchAll,
     /// Bevel95 Settings, Taskbar page: the battery's percentage beside its icon.
@@ -533,6 +540,9 @@ fn check_label(check: Check) -> &'static str {
         Check::Group => "&Group similar taskbar buttons",
         // Ours (PROVISIONAL, 2026-12-09), beside the Windows key's two choices.
         Check::WinE => "Win+&E opens Explorer",
+        // Ours (PROVISIONAL, 2026-12-20), under the group's title "Windows Explorer" on the Folders
+        // page, under the 7 look only.
+        Check::SevenExplorer => "Use Bevel95's &Windows 7 Explorer",
         // Ours (PROVISIONAL), under the group's title "Quick Search".
         Check::QuickSearchAll => "Also list &documents, web pages and uninstallers",
         // Ours (PROVISIONAL), under the group's title "Notification area" (until GitHub issue 13
@@ -1109,6 +1119,8 @@ impl Properties {
             // (7 and Vista drawn exactly follow XP's rule: a quarter size asks, the box applies)
             Part::Check(Check::QuarterSizes) if self.drawn_sharp() => false,
             Part::Check(Check::Aero) => self.seven(),
+            // Shown on the Folders page under the 7 look only (2026-12-20).
+            Part::Check(Check::SevenExplorer) => self.seven(),
             // Only Aero has glass: its colour and transparency are grey under Basic (the person,
             // 2026-12-12: "Yes gray out"), and keep what they hold.
             Part::AeroList | Part::Check(Check::Transparency) => self.seven() && self.values.seven_aero,
@@ -1434,6 +1446,7 @@ fn check_value(v: &mut Values, c: Check) -> &mut bool {
         Check::Desktop => &mut v.desktop,
         Check::Group => &mut v.group,
         Check::WinE => &mut v.win_e_classic,
+        Check::SevenExplorer => &mut v.seven_folders_own,
         Check::QuickSearchAll => &mut v.quick_search_all,
         Check::BatteryPercent => &mut v.battery_percent,
         Check::UpdateCheck => &mut v.update_check,
@@ -1565,7 +1578,7 @@ fn controls(era: Era, xp: bool, page: Page) -> Vec<Part> {
             .chain([Part::DesktopIcons])
             .collect(),
         Page::Programs => Shown::ALL.iter().map(|&s| Part::Shown(s)).chain([Part::Programs]).collect(),
-        Page::Folders => vec![Part::TabsList, Part::TabsCloseList],
+        Page::Folders => vec![Part::TabsList, Part::TabsCloseList, Part::Check(Check::SevenExplorer)],
     }
 }
 
@@ -1940,6 +1953,11 @@ const TABS_CLOSE_FIELD: Rect = Rect::new(124, 111, 184, 21);
 /// The hint under the lists (the owner, 2026-11-25: the row only with two tabs or more).
 const TABS_TEXT: [&str; 3] =
     ["Bevel95's own (the old Windows had none). The row", "shows only when a window has two tabs or more.", "None takes Open in New Tab and the keys away."];
+/// Under the 7 look only (2026-12-20): the group "Windows Explorer" under the tabs' group, its one
+/// box (`Check::SevenExplorer`) and two lines saying what it changes.
+const SEVEN_EXPLORER_GROUP: Rect = Rect::new(24, 191, 296, 74);
+const SEVEN_EXPLORER_CHECK: (i32, i32) = (36, 207);
+const SEVEN_EXPLORER_TEXT: [&str; 2] = ["Start, pins, Win+E and Quick Search. Unticked:", "Windows' own File Explorer opens instead."];
 
 /// Bevel95 Settings' Programs page (ours): one group down to where the General page ends, the
 /// three option rows as the General page has its looks, and under them the list of programs,
@@ -2142,6 +2160,9 @@ pub fn layout(p: &Properties, fonts: &Fonts) -> PropertiesLayout {
             }
             parts.push((Part::TabsList, TABS_FIELD));
             parts.push((Part::TabsCloseList, TABS_CLOSE_FIELD));
+            if p.seven() {
+                parts.push(check(Part::Check(Check::SevenExplorer), SEVEN_EXPLORER_CHECK.0, SEVEN_EXPLORER_CHECK.1));
+            }
         }
     }
     for (part, x) in BUTTONS {
@@ -2676,6 +2697,11 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
                 paint_list_field(fb, theme, font, p, list, field, enabled, keys);
             }
             lines(fb, 36, TABS_CLOSE_FIELD.bottom() + 9, &TABS_TEXT);
+            if p.seven() {
+                group_box(fb, c, font, SEVEN_EXPLORER_GROUP, "Windows Explorer", false);
+                check(fb, Part::Check(Check::SevenExplorer), SEVEN_EXPLORER_CHECK.0, SEVEN_EXPLORER_CHECK.1);
+                lines(fb, SEVEN_EXPLORER_CHECK.0 + 17, SEVEN_EXPLORER_CHECK.1 + 22, &SEVEN_EXPLORER_TEXT);
+            }
         }
     }
     for (part, _) in BUTTONS {
@@ -3407,6 +3433,7 @@ mod tests {
             programs: Shown::Everything,
             windows_key: WindowsKey::Find,
             win_e_classic: true,
+            seven_folders_own: true,
             group: true,
             quick_search_all: false,
             battery_percent: false,
@@ -3639,6 +3666,36 @@ mod tests {
         let now = Values { win_e_classic: false, ..values() };
         assert!(!Sheet::Bevel95.merge(now, values()).win_e_classic);
         assert!(!Sheet::Taskbar.merge(values(), now).win_e_classic, "Taskbar Properties leaves it as in effect");
+    }
+
+    /// The way back to Windows' own File Explorer under the 7 look (2026-12-20): one box on the
+    /// Folders page, shown and usable under the 7 look only, ticked by default, its access key W, in
+    /// its own group under the tabs' group; Bevel95 Settings puts it into effect.
+    #[test]
+    fn the_folders_page_has_the_seven_explorer_box_under_seven_only() {
+        let folders = Sheet::Bevel95.pages().iter().position(|&p| p == Page::Folders).unwrap();
+        let mut classic = Properties::new(Sheet::Bevel95, Era::Win98, values());
+        classic.show_page(folders);
+        let font = crate::text::ms_sans_serif();
+        assert!(!classic.enabled(Part::Check(Check::SevenExplorer)));
+        assert!(layout(&classic, &Fonts { regular: font, bold: font }).rect(Part::Check(Check::SevenExplorer)).is_none(), "not under the classic looks");
+        assert!(!classic.tab_stops().contains(&Part::Check(Check::SevenExplorer)));
+        let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, Values { bar_style: BarStyle::Seven, ..values() });
+        p.show_page(folders);
+        assert!(p.is_checked(Check::SevenExplorer), "Bevel95's Explorer by default");
+        assert_eq!(p.access_key('w'), Some(Part::Check(Check::SevenExplorer)));
+        assert!(p.tab_stops().contains(&Part::Check(Check::SevenExplorer)));
+        let r = layout(&p, &Fonts { regular: font, bold: font }).rect(Part::Check(Check::SevenExplorer)).unwrap();
+        assert!(SEVEN_EXPLORER_GROUP.contains(r.x, r.y) && r.right() <= SEVEN_EXPLORER_GROUP.right() - 4, "{r:?} inside its group");
+        assert!(SEVEN_EXPLORER_GROUP.y > TABS_GROUP.bottom() && SEVEN_EXPLORER_GROUP.bottom() < BUTTONS_Y - 8);
+        for line in SEVEN_EXPLORER_TEXT {
+            assert!(SEVEN_EXPLORER_CHECK.0 + 17 + font.measure(line) <= SEVEN_EXPLORER_GROUP.right() - 4, "{line} fits the group");
+        }
+        assert!(p.choose(Part::Check(Check::SevenExplorer)));
+        assert!(!p.values.seven_folders_own && p.enabled(Part::Apply));
+        let now = Values { bar_style: BarStyle::Seven, seven_folders_own: false, ..values() };
+        assert!(!Sheet::Bevel95.merge(now, values()).seven_folders_own);
+        assert!(!Sheet::Taskbar.merge(values(), now).seven_folders_own, "Taskbar Properties leaves it as in effect");
     }
 
     #[test]

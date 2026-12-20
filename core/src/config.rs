@@ -117,7 +117,9 @@ pub struct Config {
     /// `xp_folders = own | windows` (written by nobody; default own): under XP's bar style the
     /// desktop's and the XP Start menu's folders open Bevel95's own XP folder window, or Windows' own.
     pub xp_folders_own: bool,
-    /// Under Windows 7, use the matching Explorer unless Windows' own is preferred.
+    /// `seven_folders = own | windows` (default own, 2026-12-20): under the 7 look folders open in
+    /// Bevel95's Windows 7 Explorer, or Windows' own File Explorer; Bevel95 Settings' Folders page
+    /// shows the box under the 7 look.
     pub seven_folders_own: bool,
     /// `icon_style = classic | modern`: today's programs' icons in the old style in the 95, 98 and
     /// 2000 looks at True Color (`classic`, the default since 2026-11-29: the owner's choice of the
@@ -649,12 +651,13 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 Some(way) => config.scaling = way,
                 None => warn("scaling must be even, even-light, nearest or smooth"),
             },
-            // Not among the flags `flag_settings` writes: nobody writes this line.
+            // Written only by Bevel95 Settings' Folders page (under the 7 look) when it changes.
             "seven_folders" => match value.as_str() {
                 "own" => config.seven_folders_own = true,
                 "windows" => config.seven_folders_own = false,
                 _ => warn("seven_folders must be own or windows"),
             },
+            // Not among the flags `flag_settings` writes: nobody writes this line.
             "xp_folders" => match value.as_str() {
                 "own" => config.xp_folders_own = true,
                 "windows" => config.xp_folders_own = false,
