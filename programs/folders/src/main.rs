@@ -5882,21 +5882,108 @@ fn go_typed(hwnd: HWND) {
 
 /// New > Folder or New > Text Document: made in the folder under Windows' own default name and
 /// selected once it shows.
+///
+/// The name is chosen and the item made on a thread of its own (2026-12-20 review: a slow network
+/// folder held the window while `new_item` asked whether each name existed and made the folder);
+/// the answer comes back by window and tab (`PENDING_NEW`, `pending_work`): under the 7 look a new
+/// folder's name box opens once its row arrives (`seven_created`), elsewhere it is selected; an item
+/// that could not be made is said on screen in the look's message box, not only in the log.
 fn new_item(dir: &Path, folder: bool) {
-    if let Some(id) = make_item(dir, folder) {
-        kit::with::<FolderHost, _>(|h| {
-            if folder && h.form.is_seven() {
-                h.select = None;
-                h.form.seven_created(id);
-            } else {
-                h.select = Some(id);
-            }
-        });
+    make_item_off_thread(dir, folder, true);
+}
+
+/// Makes the item on a thread of its own; `select`: the window that asked shows it chosen (the
+/// navigation pane's New in a folder not shown only makes it).
+fn make_item_off_thread(dir: &Path, folder: bool, select: bool) {
+    let Some(hwnd) = kit::hwnd::<FolderHost>() else { return };
+    let (w, tab, dir) = (hwnd as usize, front_tab(), dir.to_path_buf());
+    let spawned = bevel_winkit::worker::spawn("new item", move || {
+        let made = make_item(&dir, folder);
+        PENDING_NEW.lock().map(|mut p| p.push(NewItem { window: w, tab, dir, folder, select, made })).ok();
+        let hub = HUB_FOR_THREADS.load(Ordering::SeqCst);
+        // SAFETY: posting to the program's own window.
+        unsafe { PostMessageW(hub as HWND, WM_ITEMS.id(), 0, 0) };
+    });
+    if let Err(e) = spawned {
+        log(&format!("folders: could not start making a new item: {e}"));
     }
 }
 
-/// A navigation pane command can create an item outside the current list.
-fn make_item(dir: &Path, folder: bool) -> Option<String> {
+/// What a New left for the program's thread (`make_item_off_thread`).
+struct NewItem {
+    window: usize,
+    tab: u64,
+    dir: PathBuf,
+    folder: bool,
+    select: bool,
+    made: Result<String, std::io::ErrorKind>,
+}
+
+static PENDING_NEW: Mutex<Vec<NewItem>> = Mutex::new(Vec::new());
+
+/// The look's words for an item New could not make: (title, text). Windows 7: its "Destination
+/// Folder Access Denied" where access was refused; otherwise, and in the other looks, a plain
+/// "Error Creating ..." box (PROVISIONAL wording: not measured on the Reference PCs).
+fn new_failed_words(seven: bool, folder: bool, kind: std::io::ErrorKind) -> (String, String) {
+    let denied = kind == std::io::ErrorKind::PermissionDenied;
+    if seven && denied {
+        return ("Destination Folder Access Denied".into(), "You need permission to perform this action.".into());
+    }
+    let what = if folder { "folder" } else { "file" };
+    let title = if folder { "Error Creating Folder" } else { "Error Creating File" };
+    let why = if denied { "Access is denied." } else { "The disk may be full, write-protected or not ready." };
+    (title.into(), format!("Cannot create the {what}: {why}"))
+}
+
+/// Takes New's answers on the program's thread: the new item chosen (or its 7 name box) in the window
+/// and tab that asked while it still shows that folder; a failure said on screen.
+fn new_items_done() {
+    let done = PENDING_NEW.lock().map(|mut p| std::mem::take(&mut *p)).unwrap_or_default();
+    for n in done {
+        let hwnd = n.window as HWND;
+        if !kit::windows::<FolderHost>().contains(&hwnd) {
+            continue;
+        }
+        match n.made {
+            Ok(id) if n.select => {
+                kit::scope::<FolderHost, _>(hwnd, || {
+                    kit::update::<FolderHost>(|h| {
+                        if h.tab == n.tab && folder_of_shows(&h.shows).as_deref() == Some(n.dir.as_path()) {
+                            if n.folder && h.form.is_seven() {
+                                h.select = None;
+                                h.form.seven_created(id);
+                            } else {
+                                h.select = Some(id);
+                            }
+                        } else if let Some(s) = h.back.iter_mut().find(|s| s.tab == n.tab) {
+                            s.select = Some(id);
+                        }
+                    })
+                });
+            }
+            Ok(_) => {}
+            Err(kind) => {
+                let seven = kit::scope::<FolderHost, _>(hwnd, || kit::with::<FolderHost, _>(|h| h.form.is_seven())).unwrap_or(false);
+                let (title, text) = new_failed_words(seven, n.folder, kind);
+                if let Some(place) = confirm_place(hwnd) {
+                    confirm::show_message(place, &title, &text);
+                }
+            }
+        }
+    }
+}
+
+/// The folder a window shows, if it shows one of the file system's.
+fn folder_of_shows(shows: &Shows) -> Option<PathBuf> {
+    match shows {
+        Shows::Folder(p) => Some(p.clone()),
+        _ => None,
+    }
+}
+
+/// A navigation pane command can create an item outside the current list. Called on a thread of
+/// its own (`make_item_off_thread`): it asks the disk.
+fn make_item(dir: &Path, folder: bool) -> Result<String, std::io::ErrorKind> {
     let (base, extension) = if folder { ("New folder", "") } else { ("New Text Document", ".txt") };
     let name = bevel_core::desktop::new_name(base, extension, |n| dir.join(n).exists());
     let path = dir.join(&name);
@@ -5904,11 +5991,11 @@ fn make_item(dir: &Path, folder: bool) -> Option<String> {
     match made {
         Ok(()) => {
             log("folders: New made an item");
-            Some(path.to_string_lossy().into_owned())
+            Ok(path.to_string_lossy().into_owned())
         }
         Err(e) => {
             log(&format!("folders: New could not make an item: {e}"));
-            None
+            Err(e.kind())
         }
     }
 }
@@ -6056,6 +6143,7 @@ fn rename_answered(yes: bool) {
 /// What the commands' threads left to do on the program's thread: select new shortcuts, give
 /// renamed icons their new names.
 fn pending_work() {
+    new_items_done();
     let selects = PENDING_SELECT.lock().map(|mut p| std::mem::take(&mut *p)).unwrap_or_default();
     for (w, tab, path) in selects {
         let hwnd = w as HWND;
@@ -7224,6 +7312,31 @@ fn main() {
         DestroyWindow(hub);
     }
     log("folders: the last window closed; ended");
+}
+
+#[cfg(test)]
+mod new_item_tests {
+    use super::*;
+
+    /// New makes its item on a thread of its own and says on screen what it could not make; the
+    /// words name no file. A made item comes back as its whole path; a taken name gets " (2)".
+    #[test]
+    fn new_makes_off_the_window_and_says_a_failure() {
+        let (t, x) = new_failed_words(true, true, std::io::ErrorKind::PermissionDenied);
+        assert_eq!((t.as_str(), x.as_str()), ("Destination Folder Access Denied", "You need permission to perform this action."));
+        let (t, x) = new_failed_words(false, false, std::io::ErrorKind::PermissionDenied);
+        assert_eq!((t.as_str(), x.as_str()), ("Error Creating File", "Cannot create the file: Access is denied."));
+        assert_eq!(new_failed_words(true, true, std::io::ErrorKind::Other).0, "Error Creating Folder");
+        let dir = std::env::temp_dir().join(format!("bevel95-new-item-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = make_item(&dir, true).unwrap();
+        assert!(first.ends_with("New folder") && Path::new(&first).is_dir());
+        let second = make_item(&dir, true).unwrap();
+        assert!(second.ends_with("New folder (2)"));
+        assert!(make_item(&dir.join("missing"), true).is_err(), "a folder that is not there: an error, no panic");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 #[cfg(test)]

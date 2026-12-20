@@ -130,7 +130,7 @@ fn pane_command(hwnd: HWND, target: &PaneTarget, choice: Choice, keyboard: bool)
             } else if c == D::NewShortcut {
                 shortcut_wizard::new_shortcut_in(&dir);
             } else {
-                make_item(&dir, c == D::NewFolder);
+                make_item_off_thread(&dir, c == D::NewFolder, false);
             }
             if c == D::NewFolder {
                 reread_soon(Some(node.id));
