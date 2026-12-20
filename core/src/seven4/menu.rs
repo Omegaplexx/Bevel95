@@ -610,10 +610,7 @@ fn lay_line<'a>(
     let (font, f): (&'a Font, f64) = match how {
         Letters::Original => (font1, s),
         Letters::Smooth => {
-            let want = f64::from(px1) * s;
-            let base = [24, 21, 18, 15, 12].into_iter().find(|&p| f64::from(p) <= want + 1e-9).unwrap_or(12);
-            let font = stored(base);
-            let mut f = want / f64::from(base);
+            let (font, mut f) = crate::text::segoe_at(scale, px1, stored);
             let (wide, room) = (f64::from(font.measure(text)) * f, f64::from(font1.measure(text)) * s);
             // The fitting form (`fit`): the factor at which the line is as wide as the 1x line times
             // the size (written as the fitting always wrote it: the same factor to the last bit).
@@ -980,7 +977,7 @@ fn searching(fb: &mut Framebuffer, menu: &SevenMenu, search: &ss::Search, l: &Me
                 let title = format!("{} ({})", name, gr.total);
                 let (top, cap) = sm::capitals(head);
                 let cell = (x, caps - top);
-                let run = lay_line(scale, how, head, head_px, |p| crate::text::segoe(p, false), cell, &title, clip, false, None);
+                let run = lay_line(scale, how, head, head_px, crate::text::segoe_search_heading, cell, &title, clip, false, None);
                 draw_letters_as(fb, run.font, run.f, run.nearest, &title, (run.x, run.y), ss::HEADER_TEXT, clip, false);
                 let translated = crate::language::current() != crate::language::Language::En;
                 let advance = |s: &str| {
@@ -1111,13 +1108,25 @@ mod tests {
     /// Verify the actual pen and ink at 1x and every stored letter size. The
     /// exact way is the 1x image enlarged. The smooth way lays out each run anew.
     fn fits(text: &str, x: i32, right: i32, px: i32, stored: fn(i32) -> &'static Font) {
-        for q in 4..=8 {
+        for q in 4..=16 {
             let scale = Scale::from_quarters(q);
             let clip = Rect::new(0, 0, scale.len(right), scale.len(36));
             let run = lay_line(scale, Letters::Smooth, stored(px), px, stored, (x, 0), text, clip, false, Some(Limit::at(right)));
+            assert_eq!((run.font.em_pixels(), run.f), ((px * q + 2) / 4, 1.0));
             let (left, ink) = crate::seven::ink(run.font, text);
             let end = run.x + (f64::from(left + ink) * run.f).ceil() as i32;
             assert!(!run.cut && ink > 0 && end <= scale.at(right), "{text:?}, size {scale}, ends at {end}, limit {}", scale.at(right));
+        }
+    }
+
+    #[test]
+    fn connected_network_has_native_bold_text() {
+        fits("Network", 2, 130, 12, crate::text::segoe_bold);
+        for q in 4..=16 {
+            let scale = Scale::from_quarters(q);
+            let stored = crate::text::segoe_bold;
+            let run = lay_line(scale, Letters::Original, stored(12), 12, stored, (0, 0), "Network", Rect::default(), false, None);
+            assert_eq!((run.font.em_pixels(), run.f), (12, f64::from(q) / 4.0));
         }
     }
 
@@ -1166,7 +1175,7 @@ mod tests {
                         fits(&menu.shut_down, sm::shut_text_x(&menu, l.shut_down), l.shut_down.right() - 3, 12, regular);
                         fits(tr(ss::MORE), MORE_X + MORE_TEXT_X, g.width - MORE_X, 12, regular);
                         for kind in kinds {
-                            fits(&format!("{} (9999)", kind.title()), HEADER_TEXT_X, g.width - LINE_END - LINE_GAP, 15, regular);
+                            fits(&format!("{} (9999)", kind.title()), HEADER_TEXT_X, g.width - LINE_END - LINE_GAP, 15, crate::text::segoe_search_heading);
                         }
                     }
                     assert_eq!(l.shut_down.right(), if menu.vista { l.lock.x } else { l.shut_down_arrow.x });

@@ -3565,10 +3565,15 @@ its fade between states blended (the default button's pulse included); under Win
 close button of Connect to a Network from Basic's masters (the property sheets keep the classic look under Basic, as
 before). A window that holds a secret (the Wi-Fi key box) keeps no picture and wipes its buffers.
 
-Letters (`seven_letters = smooth`): Segoe UI 9 pt at 3 px a quarter (15, 18, 21, 24 px stored for 1.25 to 2);
-above 2 the 24 px letters' ClearType levels enlarged bilinearly by 3 x quarters / 24 (PROVISIONAL until those
-sizes are captured); the clock's digits' tops on the 1x rows (8, 25) times the size, each line centred in the
-clock's space on the screen.
+With `seven_letters = smooth`, Segoe UI 9 pt uses a native sheet every quarter from 12 through 48 px.
+Windows 7 Basic on the Reference PC drew the additional sheets on 2026-12-20 with GDI ClearType,
+white on black and black on white. Each channel's coverage must agree in both captures. Regular has
+468 characters. Italic and bold have printable ASCII and use the normal fallback for other scripts.
+Start search group headings keep the existing 15 px layout, rounded to the nearest whole em pixel
+at each size through 60 px. The additional sheets cover the translated headings and counts.
+The clock's digits start on the 1x rows (8, 25) times the size, each line centred in its space.
+Original Pixels keeps the 100% letters.
+
 ## Windows 7's Shut Down Windows and Run, Vista's Start menu search (measured 2026-12-16 on the Windows 7 Reference PCs, Basic and Aero, 1024 x 768, and the Vista Reference PC, 800 x 600; `core::seven::shut_down`, `core::dialog` `seven_run_layout`, `core::vista_start` `search_layout`)
 
 **Shut Down Windows (Windows 7, Alt+F4 on the desktop)**: the window 474 x 261 at 275, 169 (across the screen's middle,

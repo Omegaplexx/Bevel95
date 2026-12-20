@@ -8,8 +8,8 @@
 //! letters every line of ClearType letters the window's 1x painting draws (`text::Font`'s smooth
 //! drawing: the 7 look's Tahoma and Segoe UI) is noted here instead of drawn (`record`), at its place
 //! in the window, and drawn again over the enlarged picture as Windows 7's own Segoe UI at the final
-//! size from the stored sheets (9 pt = 12 px at 100%: 15, 18, 21, 24 px for 1.25 to 2; above 2 the
-//! 24 px sheet enlarged, `seven4::bar::letters_for`), its ink's left and capitals' top on the 1x
+//! size from the stored sheets (9 pt = 12 px at 100%, 3 px per quarter through 400%),
+//! its ink's left and capitals' top on the 1x
 //! ones times the size, bold and italic as drawn, on glass as Windows 7 draws letters there. A line
 //! whose Segoe UI would be wider than its 1x line times the size is made smaller to that width (the
 //! fitting form: the window's layout was made for its 1x letters), never cut. With original letters
@@ -623,12 +623,9 @@ pub(crate) fn carried(from: &Framebuffer, to: &Framebuffer, part: Rect, x: i32, 
     });
 }
 
-/// Regular and italic Segoe UI have a native sheet for every quarter through 400%.
-/// Bold still tops out at 24 px. Only magnify the part the stored sheet cannot supply.
+/// Regular, italic and bold have a native sheet for every quarter through 400%.
 fn sheet(scale: Scale, bold: bool, italic: bool) -> (&'static Font, f64) {
-    let px = 3 * scale.quarters();
-    let font = if bold { crate::text::segoe_bold(px) } else { crate::text::segoe(px, italic) };
-    (font, f64::from(px) / f64::from(font.em_pixels()))
+    crate::text::segoe_at(scale, 12, |px| if bold { crate::text::segoe_bold(px) } else { crate::text::segoe(px, italic) })
 }
 
 /// Where `op` is drawn at `scale`: the stored sheet, its factor (made smaller where the line would be
@@ -804,7 +801,20 @@ mod tests {
         }
     }
 
-    /// At 1.25, 1.5 and 2 the stored sheet is drawn at its own size where the line fits (never
+    #[test]
+    fn native_styles_at_every_quarter() {
+        for q in 4..=16 {
+            let scale = Scale::from_quarters(q);
+            for (bold, italic) in [(false, false), (true, false), (false, true)] {
+                let (font, f) = sheet(scale, bold, italic);
+                assert_eq!((font.em_pixels(), f), (3 * q, 1.0));
+                assert_eq!(font.name.contains("Bold"), bold);
+                assert_eq!(font.name.contains("Italic"), italic);
+            }
+        }
+    }
+
+    /// At every quarter the stored sheet is drawn at its own size where the line fits (never
     /// enlarged); bold lines take Segoe UI Bold; a line never ends past its 1x line times the size.
     #[test]
     fn a_line_is_segoe_at_the_final_size_within_its_room() {
@@ -815,13 +825,11 @@ mod tests {
                 font.draw(&mut fb, 10, 3, text, 0xFF00_0000);
             });
             let op = &noted[0];
-            for q in [5, 6, 8, 12] {
+            for q in 5..=16 {
                 let scale = Scale::from_quarters(q);
                 let (sheet, f, (x, _)) = laid(op, scale);
-                assert!(f <= 1.0 + 1e-9 || q > 8, "{text} at {q}: {f}");
-                if q <= 8 {
-                    assert_eq!(sheet.em_pixels(), 3 * q, "the sheet of the final size");
-                }
+                assert!(f <= 1.0 + 1e-9, "{text} at {q}: {f}");
+                assert_eq!(sheet.em_pixels(), 3 * q, "the sheet of the final size");
                 let end = f64::from(x) + f64::from(sheet.measure(text)) * f;
                 let room = f64::from(scale.quarters()) / 4.0 * f64::from(op.at.0 + op.width);
                 assert!(end <= room + 2.0, "{text} at {q}: ends at {end}, room {room}");

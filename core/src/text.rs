@@ -127,24 +127,64 @@ pub fn segoe(px: i32, italic: bool) -> &'static Font {
     })
 }
 
-const STORED_BOLD: [(i32, crate::art::Pic); 5] = [
+const STORED_BOLD: [(i32, crate::art::Pic); 13] = [
     (12, crate::art::pic("letters/segoe-ui-bold-12px-cleartype", crate::art::ANY)),
     (15, crate::art::pic("letters/segoe-ui-bold-15px-cleartype", crate::art::ANY)),
     (18, crate::art::pic("letters/segoe-ui-bold-18px-cleartype", crate::art::ANY)),
     (21, crate::art::pic("letters/segoe-ui-bold-21px-cleartype", crate::art::ANY)),
     (24, crate::art::pic("letters/segoe-ui-bold-24px-cleartype", crate::art::ANY)),
+    (27, crate::art::pic("letters/segoe-ui-bold-27px-cleartype", crate::art::ANY)),
+    (30, crate::art::pic("letters/segoe-ui-bold-30px-cleartype", crate::art::ANY)),
+    (33, crate::art::pic("letters/segoe-ui-bold-33px-cleartype", crate::art::ANY)),
+    (36, crate::art::pic("letters/segoe-ui-bold-36px-cleartype", crate::art::ANY)),
+    (39, crate::art::pic("letters/segoe-ui-bold-39px-cleartype", crate::art::ANY)),
+    (42, crate::art::pic("letters/segoe-ui-bold-42px-cleartype", crate::art::ANY)),
+    (45, crate::art::pic("letters/segoe-ui-bold-45px-cleartype", crate::art::ANY)),
+    (48, crate::art::pic("letters/segoe-ui-bold-48px-cleartype", crate::art::ANY)),
 ];
 
-/// Windows 7's Segoe UI Bold with ClearType at `px` (as `segoe`: 12..24, the nearest lower size),
+/// Windows 7's Segoe UI Bold with ClearType at `px` (as `segoe`: 12..48, the nearest lower size),
 /// printable ASCII only: drawn by the contributor's Windows 7 VM itself (GDI, CreateFont weight 700, white on
-/// black; 2026-12-09) and stored with their coverage levels as the regular ones.
+/// black, 2026-12-09 and 2026-12-20) and stored with their coverage levels as the regular ones.
 pub fn segoe_bold(px: i32) -> &'static Font {
-    static READ: [std::sync::OnceLock<Font>; 5] = [const { std::sync::OnceLock::new() }; 5];
+    static READ: [std::sync::OnceLock<Font>; STORED_BOLD.len()] = [const { std::sync::OnceLock::new() }; STORED_BOLD.len()];
     let k = STORED_BOLD.iter().rposition(|&(p, _)| p <= px.max(12)).expect("12 px is stored");
     READ[k].get_or_init(|| match Font::from_stored_smooth(&STORED_BOLD[k].1, "Segoe UI Bold") {
         Ok(font) => Font { em: EmPx(STORED_BOLD[k].0), bold: true, ..font },
         Err(e) => panic!("Bevel95's built-in letters cannot be read (a mistake in the program): {e}"),
     })
+}
+
+/// Windows 7's Start search headings. Keep the existing 15 px layout, rounded
+/// to whole em pixels. The 15, 30 and 45 px sizes already have full sheets.
+/// The other sizes cover the seven headings and counts only. The same GDI
+/// capture as the bold sheets (Windows 7 Reference PC, 2026-12-20).
+pub(crate) fn segoe_search_heading(px: i32) -> &'static Font {
+    const HEADINGS: [(i32, crate::art::Pic); 10] = [
+        (19, crate::art::pic("letters/segoe-ui-header-19px-cleartype", crate::art::ANY)),
+        (23, crate::art::pic("letters/segoe-ui-header-23px-cleartype", crate::art::ANY)),
+        (26, crate::art::pic("letters/segoe-ui-header-26px-cleartype", crate::art::ANY)),
+        (34, crate::art::pic("letters/segoe-ui-header-34px-cleartype", crate::art::ANY)),
+        (38, crate::art::pic("letters/segoe-ui-header-38px-cleartype", crate::art::ANY)),
+        (41, crate::art::pic("letters/segoe-ui-header-41px-cleartype", crate::art::ANY)),
+        (49, crate::art::pic("letters/segoe-ui-header-49px-cleartype", crate::art::ANY)),
+        (53, crate::art::pic("letters/segoe-ui-header-53px-cleartype", crate::art::ANY)),
+        (56, crate::art::pic("letters/segoe-ui-header-56px-cleartype", crate::art::ANY)),
+        (60, crate::art::pic("letters/segoe-ui-header-60px-cleartype", crate::art::ANY)),
+    ];
+    static READ: [std::sync::OnceLock<Font>; HEADINGS.len()] = [const { std::sync::OnceLock::new() }; HEADINGS.len()];
+    let Some(k) = HEADINGS.iter().position(|&(p, _)| p == px) else { return segoe(px, false) };
+    READ[k].get_or_init(|| {
+        let font = Font::from_stored_smooth(&HEADINGS[k].1, "Segoe UI").expect("Windows 7 search heading");
+        Font { em: EmPx(px), ..font }
+    })
+}
+
+/// Pick once, at the final pixel size. Only scale the ink if a sheet is missing.
+pub(crate) fn segoe_at(scale: crate::scale::Scale, px1: i32, stored: impl Fn(i32) -> &'static Font) -> (&'static Font, f64) {
+    let px = (px1 * scale.quarters() + 2) / 4;
+    let font = stored(px);
+    (font, f64::from(px) / f64::from(font.em_pixels()))
 }
 
 /// Windows 7's caption letters: Segoe UI 9 pt with ClearType as the contributor's Windows 7 VM's GDI draws it

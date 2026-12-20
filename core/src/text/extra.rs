@@ -630,7 +630,7 @@ mod tests {
     #[test]
     fn the_extra_letters_keep_the_sheets_size_and_weight() {
         use super::super::{segoe, segoe_bold, segoe_caption, tahoma_cleartype};
-        for px in [12, 15, 18, 21, 24] {
+        for px in (12..=48).step_by(3) {
             assert_eq!(segoe_bold(px).want().em, px);
             assert!(segoe_bold(px).want().bold);
             assert_eq!(segoe(px, true).want().em, px);

@@ -3698,7 +3698,7 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         scenes.push(Scene {
             section,
             name: format!("win7-hd-aero-{label}"),
-            caption: "7 bar with Aero drawn from Bevel95's own masters (2026-12-15): the 100% layout times the size, the glass the 100% glass enlarged smoothly, the parts sampled at the size, the letters Windows 7's own at the size (above 2 the 24 px ones enlarged); a stack of three, a pinned program, two notification icons behind the arrow",
+            caption: "7 bar with Aero drawn from Bevel95's own masters (2026-12-15): the 100% layout times the size, the glass the 100% glass enlarged smoothly, the parts sampled at the size, the letters Windows 7's own at the size; a stack of three, a pinned program, two notification icons behind the arrow",
             image: seven_hd_scene(q, true, true, Letters::Smooth, None, false, false, 640),
         });
     }
