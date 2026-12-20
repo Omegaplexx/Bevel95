@@ -147,6 +147,10 @@ const TEST_MOVE: usize = 256;
 const TEST_NEW_TAB: usize = 257;
 const TEST_TAB_NEXT: usize = 258;
 const TEST_TAB_CLOSE: usize = 259;
+/// Windows 7's command bar (2026-12-20): Organize's menu, the view button's slider menu, the menu
+/// bar shown with File's menu open (as Alt and Down open it), New folder. Only in a test folder's
+/// window (`test_allowed`); the menus are closed by the keys the test posts.
+const TEST_SEVEN: usize = 260;
 const TEST_MOVE_BY: (i32, i32) = (171, 173);
 const SLOW_READING_MS: u64 = 1500;
 static SLOW_READING: AtomicBool = AtomicBool::new(false);
@@ -6739,6 +6743,18 @@ fn test_command(window: HWND, l: u64) {
             }
             TEST_TAB_NEXT => step_tab(window, true),
             TEST_TAB_CLOSE => FolderHost::activate(Part::TabClose),
+            c if (TEST_SEVEN..TEST_SEVEN + 4).contains(&c) => {
+                use bevel_core::folder::seven::{Hit, commands::Button as B};
+                let b = [B::Organize, B::View, B::Title(0), B::NewFolder][c - TEST_SEVEN];
+                if kit::with::<FolderHost, _>(|h| h.form.is_seven()).unwrap_or(false) {
+                    if b == B::Title(0) {
+                        kit::update::<FolderHost>(|h| h.form.seven_menu_focus(Some(0)));
+                    }
+                    FolderHost::activate(Part::Seven(Hit::Button(b)));
+                } else {
+                    log("folders: a test's Windows 7 command outside the 7 look");
+                }
+            }
             TEST_MOVE => {
                 let before = saved_text();
                 kit::update::<FolderHost>(|h| {
@@ -7409,6 +7425,8 @@ mod tests {
             TEST_FOLDER_OPTIONS,
             TEST_SLOW_READING,
             TEST_MOVE,
+            TEST_SEVEN,
+            TEST_SEVEN + 3,
         ];
         let ordinary = Shows::Folder(std::path::PathBuf::from(r"C:\Some folder"));
         for code in 0..=300usize {
