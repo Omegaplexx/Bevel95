@@ -54,6 +54,13 @@ fn reads_now(run: u32, by_pace: bool) -> bool {
     run < RUN_MOST || by_pace
 }
 
+/// The run after another window's event: at least `RUN_MOST`, so its reads wait for the pace's
+/// timer (a few a second at most); only the window's own move (`Slot::moving`: `run` 0) reads at the
+/// quick pace, each time its place changed.
+fn behind_run(run: u32) -> u32 {
+    run.max(RUN_MOST)
+}
+
 #[derive(Clone, Copy)]
 pub enum Slot {
     Taskbar,
@@ -269,11 +276,15 @@ fn ask_glass(slot: Slot, hwnd: HWND, by_pace: bool) {
     });
 }
 
+/// Another window moved, showed, hid or came forward (the bar's hook): what lies behind a still
+/// window changed, at low priority (the person, 2026-12-20: "windows don't often change under you
+/// ... more commonly you move a window yourself"): its reads go at the slow pace only
+/// (`behind_run`), never at the quick pace of the window's own move.
 fn screen_changed() {
     for m in &READS {
         let h = {
             let mut r = m.lock().unwrap_or_else(|e| e.into_inner());
-            r.run = 0;
+            r.run = behind_run(r.run);
             r.hwnd
         };
         if h != 0 {
@@ -381,6 +392,17 @@ mod tests {
         assert!(!reads_now(RUN_MOST, false), "a long run: wait for the pace's timer");
         assert!(reads_now(RUN_MOST + 40, true), "the pace's timer reads");
         assert!(PACE_MS >= 4 * READ_GAP_MS as u32, "the slow pace is at most a quarter of the quick one");
+    }
+
+    /// 2026-12-20, the person's rule: only the window's own move reads at the quick pace; another
+    /// window's event (something changed behind a still window) reads at the slow pace only.
+    #[test]
+    fn only_the_windows_own_move_reads_quickly() {
+        for run in [0, 3, RUN_MOST, RUN_MOST + 5] {
+            assert!(!reads_now(behind_run(run), false), "behind (run {run}): wait for the pace");
+            assert!(reads_now(behind_run(run), true), "the pace's timer reads");
+        }
+        assert!(reads_now(0, false), "the own move (run 0): at once");
     }
 
     /// What a sheet's glass is made from: a change under the middle of its client (a video playing
