@@ -3055,7 +3055,7 @@ impl Desktop {
             own.fill(at, theme.colors.menu_highlight);
             theme.colors.menu_highlight_text
         } else {
-            0xFF00_0000
+            theme.colors.window_text
         };
         draw_lines(&mut own, font, &lines, at, ink);
         let words = Rect::new(label.x, label.y, label.w, label.h);

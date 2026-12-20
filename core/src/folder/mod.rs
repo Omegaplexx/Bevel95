@@ -2073,12 +2073,12 @@ impl FolderWindow {
             }
         }
         if let WebArea::Banner(b) = area {
-            web::paint_banner(fb, fonts, b, &self.place_name);
+            web::paint_banner(fb, &theme.colors, fonts, b, &self.place_name);
         }
         if self.barricaded() {
             let r = self.inside();
             let words = (area == WebArea::None).then(|| web::lay_out_words(self.era, fonts, r.w, &self.web));
-            web::paint_brand(fb, self.era, fonts, r, words.as_ref());
+            web::paint_brand(fb, theme, fonts, r, words.as_ref());
         }
     }
 

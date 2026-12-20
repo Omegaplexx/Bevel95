@@ -112,6 +112,13 @@ if it matched the old surface. The four bevel colors start from the new surface 
 towards white (25% light, 55% highlight) and black (35% shadow, 80% dark shadow).
 Each can then be adjusted independently.
 
+The 98 and 2000 Explorer information panel, its compact banner and its warning page
+use Window and Window Text. In True Color the corner and logo artwork fade to Window
+by replacing the common white component of each pixel. Indexed modes replace only
+solid white. The drive chart uses the window background for free space and the 3D
+surface for used space, falling back to Window Text if the two fills coincide.
+Windows Standard retains the measured 98 chart color and the original artwork.
+
 ## Bevels
 
 Buttons and menus have a 2px bevel: an outer ring and an inner ring. In every ring the bottom

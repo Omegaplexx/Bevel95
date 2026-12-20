@@ -1,4 +1,4 @@
-//! The web view panel of Windows 98's and 2000's folder windows: the white strip at the left of a
+//! The web view panel of Windows 98's and 2000's folder windows: the information strip at the left of a
 //! folder's contents with a picture in its corner, the folder's 32×32 picture, its name in large
 //! letters, a colored line, and what is selected (a file's type, date and size; several items'
 //! count, total size and names; a drive's capacity with a pie chart). In the real systems it was a
@@ -30,10 +30,9 @@ use crate::fb::{Framebuffer, Icon, Rect};
 use crate::folder::art::DriveKind;
 use crate::folder::{Space, status};
 use crate::text::Font;
-use crate::theme::{Era, Theme};
+use crate::theme::{Colors, Era, Theme};
 
 const WHITE: u32 = 0xFFFF_FFFF;
-const BLACK: u32 = 0xFF00_0000;
 const LINK: u32 = 0xFF00_00FF;
 const WARNING: u32 = 0xFFFF_0000;
 /// Rows from one text line to the next (8pt text, 10pt or the menu font's line height).
@@ -877,35 +876,69 @@ fn line_98(fb: &mut Framebuffer, x: i32, y: i32, w: i32) {
     }
 }
 
+// The decorative GIFs fade to white. Treat the white component as transparent
+// against custom window colours, including the near-white pixels behind the title.
+// On an indexed screen keep the picture's palette and replace only solid white.
+fn paper(pixel: u32, theme: &Theme) -> u32 {
+    let window = theme.colors.window;
+    if pixel == WHITE {
+        return window;
+    }
+    if window == WHITE || theme.depth.reduced() {
+        return pixel;
+    }
+    let [_, r, g, b] = pixel.to_be_bytes().map(u32::from);
+    let white = r.min(g).min(b);
+    let channel = |value: u32, shift: u32| value - white + (white * ((window >> shift) & 255) + 127) / 255;
+    crate::theme::rgb(channel(r, 16) << 16 | channel(g, 8) << 8 | channel(b, 0))
+}
+
+fn ink(style: Style, c: &Colors) -> u32 {
+    let accent = match style {
+        Style::Link(_) => LINK,
+        Style::Warning => WARNING,
+        _ => return c.window_text,
+    };
+    // Keep the template's accents on light paper. Use Window Text when the accent
+    // would disappear (for example the red warning on Hotdog Stand's red window).
+    let brightness = |p: u32| {
+        let [_, r, g, b] = p.to_be_bytes().map(u32::from);
+        (299 * r + 587 * g + 114 * b) / 1000
+    };
+    if brightness(accent).abs_diff(brightness(c.window)) < 96 { c.window_text } else { accent }
+}
+
+fn used_color(c: &Colors) -> u32 {
+    if c.face == c.window { c.window_text } else { c.face }
+}
+
 /// Paints the laid-out panel into `fb` (as big as the panel) scrolled up by `scroll`.
 pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &WebFonts, laid: &Laid, art: Option<&Icon>, scroll: i32, hot: Option<Link>) {
     let _ = hot;
     let era = theme.era;
     let sixteen = theme.depth.reduced();
     let m = metrics(era);
-    fb.fill(Rect::new(0, 0, fb.width, fb.height), WHITE);
+    let c = &theme.colors;
+    fb.fill(Rect::new(0, 0, fb.width, fb.height), c.window);
     let true_line = crate::colors256::true_line(theme);
-    if crate::colors256::is_256(theme) {
-        // 256 colors: the picture as each PC showed it there (98's watercolor and 2000's corner
-        // picture, dithered in the browser's halftone colors).
-        fb.blit(corner_picture_256(era), 0, -scroll);
-    } else if sixteen {
-        // 16 colors: 98 shows no watercolor at all (the Reference PC); 2000's picture by its rule.
-        if era == Era::Win2000 {
-            let mut pic = corner_picture(era).clone();
-            for p in &mut pic.pixels {
-                *p = crate::colors16::convert(era, *p);
+    // The 256-colour captures already contain the browser's dithering. At 16
+    // colours 98 omits the watercolor and 2000 converts the corner picture.
+    let indexed = crate::colors256::is_256(theme);
+    if indexed || !sixteen || era == Era::Win2000 {
+        let corner = if indexed { corner_picture_256(era) } else { corner_picture(era) };
+        for y in scroll.max(0)..corner.height.min(fb.height.saturating_add(scroll)) {
+            for x in 0..corner.width.min(fb.width) {
+                let p = corner.get(x, y);
+                let p = if sixteen && !indexed { crate::colors16::convert(era, p) } else { p };
+                fb.set(x, y - scroll, paper(p, theme));
             }
-            fb.blit(&pic, 0, -scroll);
         }
-    } else {
-        fb.blit(corner_picture(era), 0, -scroll);
     }
     if let Some(icon) = art {
         crate::colors16::draw_picture(fb, theme, icon, m.icon.0, m.icon.1 - scroll);
     }
     for (k, line) in laid.title.iter().enumerate() {
-        fonts.title.draw(fb, m.left, laid.title_top + k as i32 * m.title_pitch - scroll, line, BLACK);
+        fonts.title.draw(fb, m.left, laid.title_top + k as i32 * m.title_pitch - scroll, line, c.window_text);
     }
     let room = fb.width - SCROLL_W;
     if era == Era::Win2000 {
@@ -929,54 +962,54 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &WebFonts, laid: &Laid,
         match d {
             Drawn::Text { x, y, text, style } => {
                 let font = font_of(era, fonts, *style);
-                let color = match style {
-                    Style::Link(_) => LINK,
-                    Style::Warning => WARNING,
-                    _ => BLACK,
-                };
+                let color = ink(*style, c);
                 let w = font.draw(fb, *x, *y - scroll, text, color);
                 if matches!(style, Style::Link(_)) {
-                    fb.hline(*x, *y - scroll + 12, w, LINK);
+                    fb.hline(*x, *y - scroll + 12, w, color);
                 }
             }
             Drawn::Legend { x, y, used } => {
-                let fill = match (era, used) {
-                    (_, false) => WHITE,
-                    (Era::Win2000, true) => 0xFFD4_D0C8,
-                    _ => 0xFFC0_C0C0,
-                };
+                let fill = if *used { used_color(c) } else { c.window };
                 let r = Rect::new(*x, *y - scroll, 12, 12);
-                fb.fill(r, crate::colors16::line(theme, fill));
-                fb.frame(r, BLACK, BLACK);
+                fb.fill(r, fill);
+                fb.frame(r, c.window_text, c.window_text);
             }
             Drawn::Pie { x, y, space } => {
                 let (w, h, depth) = if era == Era::Win2000 { PIE_2000 } else { PIE_98 };
-                let used_color = if era == Era::Win2000 { 0xFFD4_D0C8 } else { 0xFFDF_DFDF };
+                // 98's standard chart uses 3D Light, even though its legend uses Face.
+                let fill = if era == Era::Win98 && c.captions.is_none() { c.light } else { used_color(c) };
                 let used = space.capacity.saturating_sub(space.free);
                 let per_1000 = if space.capacity == 0 { 0 } else { (u128::from(used) * 1000 / u128::from(space.capacity)) as u32 };
-                pie(fb, Rect::new(*x, *y - scroll, w, h), depth, per_1000, crate::colors16::line(theme, used_color));
+                pie(fb, Rect::new(*x, *y - scroll, w, h), depth, per_1000, fill, c);
             }
             Drawn::Button { rect, link } => {
-                // 2000's push button in the page: a white face (the page's), the face color and
-                // white on the top and left, gray and dark gray on the bottom and right, the label
-                // centered.
+                // 2000's page buttons have the page background inside the bevel.
                 let r = Rect::new(rect.x, rect.y - scroll, rect.w, rect.h);
-                let face = crate::colors16::line(theme, 0xFFD4_D0C8);
-                fb.fill(r, WHITE);
-                fb.frame(r, face, crate::colors16::line(theme, 0xFF40_4040));
-                fb.frame(Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2), WHITE, crate::colors16::line(theme, 0xFF80_8080));
+                fb.fill(r, c.window);
+                fb.frame(r, c.face, c.dark_shadow);
+                fb.frame(r.inset(1, 1, 1, 1), c.window, c.shadow);
                 let label = link.label();
                 let tw = fonts.body.measure(label);
-                fonts.body.draw(fb, r.x + (r.w - tw) / 2, r.y + 2, label, BLACK);
+                fonts.body.draw(fb, r.x + (r.w - tw) / 2, r.y + 2, label, c.window_text);
             }
             Drawn::Note { rect, lines } => {
                 let r = Rect::new(rect.x, rect.y - scroll, rect.w, rect.h);
-                crate::colors16::fill(fb, theme, r, 0xFFFF_FFE1);
+                if c.captions.is_some() {
+                    fb.fill(r, c.tip_face);
+                } else {
+                    crate::colors16::fill(fb, theme, r, 0xFFFF_FFE1);
+                }
                 // At 256 colors the browser's halftone gray nearest D3D3D3 (2000's PC: D7D7D7).
-                let edge = if crate::colors256::is_256(theme) { 0xFFD7_D7D7 } else { crate::colors16::line(theme, 0xFFD3_D3D3) };
+                let edge = if c.captions.is_some() {
+                    c.shadow
+                } else if indexed {
+                    0xFFD7_D7D7
+                } else {
+                    crate::colors16::line(theme, 0xFFD3_D3D3)
+                };
                 fb.frame(r, edge, edge);
                 for (k, l) in lines.iter().enumerate() {
-                    fonts.body.draw(fb, r.x + 1, r.y + 1 + k as i32 * PITCH, l, BLACK);
+                    fonts.body.draw(fb, r.x + 1, r.y + 1 + k as i32 * PITCH, l, c.tip_text);
                 }
             }
         }
@@ -1007,9 +1040,9 @@ fn in_ellipse(x: i32, y: i32, w: i32, h: i32) -> bool {
 }
 
 /// The drive's pie chart (shell32's 3-D pie, as the panels drew it): the top an ellipse, its used
-/// part from nine o'clock clockwise in `used_color`, the free part white, the side below it in the
-/// used color, outlined in black. `per_1000`: the used share.
-fn pie(fb: &mut Framebuffer, r: Rect, depth: i32, per_1000: u32, used_color: u32) {
+/// part from nine o'clock clockwise in `used_color`, the free part in the window colour, the side below it in the
+/// used color, outlined in Window Text. `per_1000`: the used share.
+fn pie(fb: &mut Framebuffer, r: Rect, depth: i32, per_1000: u32, used_color: u32, c: &Colors) {
     let w = r.w;
     let h = r.h - depth;
     let rx = w / 2;
@@ -1063,7 +1096,7 @@ fn pie(fb: &mut Framebuffer, r: Rect, depth: i32, per_1000: u32, used_color: u32
             }
             let a = angle(f64::from(x - cx), f64::from(y - cy));
             let used = pct > 0 && a <= end_angle;
-            fb.set(r.x + x, r.y + y, if used { used_color } else { WHITE });
+            fb.set(r.x + x, r.y + y, if used { used_color } else { c.window });
         }
     }
     // Outlines: the top's rim, the side's lower rim and edges, the two radii of the used part.
@@ -1073,30 +1106,30 @@ fn pie(fb: &mut Framebuffer, r: Rect, depth: i32, per_1000: u32, used_color: u32
             let top = edge(x, y, &|a, b| inside(a, b));
             let low = y - depth >= cy && edge(x, y - depth, &|a, b| inside(a, b)) && !inside(x, y);
             if top || low {
-                fb.set(r.x + x, r.y + y, BLACK);
+                fb.set(r.x + x, r.y + y, c.window_text);
             }
         }
     }
     for y in cy..=cy + depth {
-        fb.set(r.x, r.y + y, BLACK);
-        fb.set(r.x + 2 * rx - 1, r.y + y, BLACK);
+        fb.set(r.x, r.y + y, c.window_text);
+        fb.set(r.x + 2 * rx - 1, r.y + y, c.window_text);
     }
     if pct > 0 && pct < 1000 {
-        line(fb, r.x + cx, r.y + cy, r.x, r.y + cy);
-        line(fb, r.x + cx, r.y + cy, r.x + cx + ex as i32, r.y + cy + ey as i32);
+        line(fb, r.x + cx, r.y + cy, r.x, r.y + cy, c.window_text);
+        line(fb, r.x + cx, r.y + cy, r.x + cx + ex as i32, r.y + cy + ey as i32, c.window_text);
         if pct > 500 {
-            fb.vline(r.x + cx + ex as i32, r.y + cy + ey as i32, depth + 1, BLACK);
+            fb.vline(r.x + cx + ex as i32, r.y + cy + ey as i32, depth + 1, c.window_text);
         }
     }
 }
 
-/// A one-pixel black line (Bresenham, both ends drawn).
-fn line(fb: &mut Framebuffer, x0: i32, y0: i32, x1: i32, y1: i32) {
+/// A one-pixel line (Bresenham, both ends drawn).
+fn line(fb: &mut Framebuffer, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) {
     let (dx, dy) = ((x1 - x0).abs(), -(y1 - y0).abs());
     let (sx, sy) = (if x0 < x1 { 1 } else { -1 }, if y0 < y1 { 1 } else { -1 });
     let (mut x, mut y, mut err) = (x0, y0, dx + dy);
     loop {
-        fb.set(x, y, BLACK);
+        fb.set(x, y, color);
         if x == x1 && y == y1 {
             break;
         }
@@ -1125,15 +1158,17 @@ pub fn link_rects(era: Era, fonts: &WebFonts, laid: &Laid) -> Vec<(Rect, Link)> 
 }
 
 /// Paints 98's band above the icons (the panel did not fit): the title in bold Verdana.
-pub fn paint_banner(fb: &mut Framebuffer, fonts: &WebFonts, r: Rect, title: &str) {
-    fb.fill(r, WHITE);
-    fonts.title.draw(fb, r.x + 18, r.y + 3, title.trim(), BLACK);
+pub fn paint_banner(fb: &mut Framebuffer, c: &Colors, fonts: &WebFonts, r: Rect, title: &str) {
+    fb.fill(r, c.window);
+    fonts.title.draw(fb, r.x + 18, r.y + 3, title.trim(), c.window_text);
 }
 
 /// Paints the warning page's right side (or, where the panel does not fit, the whole contents with
-/// the warning's words): white, the logo at the bottom right.
-pub fn paint_brand(fb: &mut Framebuffer, era: Era, fonts: &WebFonts, r: Rect, words: Option<&WebWords>) {
-    fb.fill(r, WHITE);
+/// the warning's words): window colour, the logo at the bottom right.
+pub fn paint_brand(fb: &mut Framebuffer, theme: &Theme, fonts: &WebFonts, r: Rect, words: Option<&WebWords>) {
+    let c = &theme.colors;
+    let era = theme.era;
+    fb.fill(r, c.window);
     let logo = logo_picture(era);
     // 98's at the area's bottom right; 2000's a row lower (its last row hidden), as captured.
     let below = i32::from(era == Era::Win2000);
@@ -1146,7 +1181,7 @@ pub fn paint_brand(fb: &mut Framebuffer, era: Era, fonts: &WebFonts, r: Rect, wo
         for x in 0..logo.width {
             let sx = lx + x;
             if sx >= r.x && sx < r.right() {
-                fb.set(sx, sy, logo.get(x, y));
+                fb.set(sx, sy, paper(logo.get(x, y), theme));
             }
         }
     }
@@ -1154,14 +1189,10 @@ pub fn paint_brand(fb: &mut Framebuffer, era: Era, fonts: &WebFonts, r: Rect, wo
         for d in &words.drawn {
             if let Drawn::Text { x, y, text, style } = d {
                 let font = font_of(era, fonts, *style);
-                let color = match style {
-                    Style::Link(_) => LINK,
-                    Style::Warning => WARNING,
-                    _ => BLACK,
-                };
+                let color = ink(*style, c);
                 let w = font.draw(fb, r.x + x, r.y + y, text, color);
                 if matches!(style, Style::Link(_)) {
-                    fb.hline(r.x + x, r.y + y + 12, w, LINK);
+                    fb.hline(r.x + x, r.y + y + 12, w, color);
                 }
             }
         }
@@ -1264,6 +1295,59 @@ mod tests {
             what: What::File,
             attributes: Some(0x20),
             origin: String::new(),
+        }
+    }
+
+    #[test]
+    fn the_drive_panel_and_its_chart_follow_the_folder_palette() {
+        use crate::appearance::{Palette, Role};
+        for era in [Era::Win98, Era::Win2000] {
+            let f = fonts(era);
+            let mut p = Palette::standard(era);
+            p.set(Role::Window, 0x172536);
+            p.set(Role::WindowText, 0xfedcba);
+            p.set(Role::Face, 0x98abcd);
+            let t = p.theme(crate::theme::theme(era));
+            let c = &t.colors;
+            assert_eq!(paper(WHITE, &t), c.window);
+            assert_eq!(paper(0xff00_00ff, &t), 0xff00_00ff);
+            assert_ne!(paper(0xfffe_feff, &t), 0xfffe_feff);
+            let space = Space { free: 50, capacity: 100 };
+            let web = Web { kind: Kind::Drive, space: Some(space), on: true, ..Web::default() };
+            let drive = Info { what: What::Drive(DriveKind::Fixed, Some(space)), ..file("Disk", 0) };
+            let mut laid = if era == Era::Win2000 {
+                lay_out(era, &f, 200, "Disk", &web, &[], 0, false)
+            } else {
+                lay_out(era, &f, 200, "My Computer", &Web::default(), &[drive], 1, true)
+            };
+            let mut fb = Framebuffer::new(200, 640, 0);
+            paint(&mut fb, &t, &f, &laid, None, 0, None);
+            assert_eq!(fb.get(199, 639), c.window);
+            assert!(fb.pixels.contains(&c.window_text));
+            let mut checks = 0;
+            for d in &laid.drawn {
+                match *d {
+                    Drawn::Legend { x, y, used } => {
+                        assert_eq!(fb.get(x, y), c.window_text);
+                        assert_eq!(fb.get(x + 4, y + 4), if used { c.face } else { c.window });
+                        checks += 1;
+                    }
+                    Drawn::Pie { x, y, .. } => {
+                        let (w, h, depth) = if era == Era::Win2000 { PIE_2000 } else { PIE_98 };
+                        let pixels: Vec<_> = (0..h - depth).map(|k| fb.get(x + w / 2, y + k)).collect();
+                        assert!(pixels.contains(&c.face) && pixels.contains(&c.window) && pixels.contains(&c.window_text));
+                        checks += 1;
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(checks, 3, "{era:?}");
+            laid.drawn.clear();
+            paint(&mut fb, &t, &f, &laid, None, 300, None);
+            assert!(fb.pixels.iter().all(|&pixel| pixel == c.window));
+            let rect = Rect::new(0, 0, 200, 32);
+            paint_banner(&mut fb, c, &f, rect, "Drive");
+            assert!(fb.pixels.contains(&c.window_text) && !fb.pixels.contains(&WHITE));
         }
     }
 

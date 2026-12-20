@@ -1021,7 +1021,7 @@ impl Desktop {
                 pic.fill(at, with(theme.colors.menu_highlight));
                 with(theme.colors.menu_highlight_text)
             } else {
-                with(0xFF00_0000)
+                with(theme.colors.window_text)
             };
             if self.mode.small() {
                 let text = self.small_label(font, i, cell).0;

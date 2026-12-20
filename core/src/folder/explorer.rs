@@ -409,7 +409,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, era: Era, ch: &
     }
     // The menu titles, cut off before the throbber.
     let font = fonts.regular;
-    let mut band = Framebuffer::new((t.x - 2 - ch.menu_band.x).max(0), ch.menu_band.h, c.face);
+    let mut band = Framebuffer::new((t.x - 2 - ch.menu_band.x).max(0), ch.menu_band.h, c.menu);
     for (i, (label, rect)) in titles.iter().zip(&ch.titles).enumerate() {
         let look = if s.chosen_title == Some(i) {
             Flat::Pressed
@@ -422,7 +422,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, era: Era, ch: &
         flat_edge(&mut band, theme, local, look);
         let shift = i32::from(look == Flat::Pressed);
         let keys = s.show_keys || era == Era::Win98;
-        font.draw_label(&mut band, (local.x + TITLE_PAD + shift, local.y + 3 + shift), label, i32::MAX, c.text, keys);
+        font.draw_label(&mut band, (local.x + TITLE_PAD + shift, local.y + 3 + shift), label, i32::MAX, c.menu_text, keys);
     }
     fb.blit(&band, ch.menu_band.x, ch.menu_band.y);
     // The toolbar, cut off at the band's end (98: 4 pixels before it, where its Properties was
@@ -657,7 +657,7 @@ pub fn list_rect(ch: &Chrome, rows: usize) -> Rect {
 pub fn paint_list(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, frame: Rect, rows: &[ListRow], hot: Option<usize>) {
     let c = &theme.colors;
     fb.fill(frame, c.window);
-    fb.frame(frame, c.text, c.text);
+    fb.frame(frame, c.window_text, c.window_text);
     for (i, row) in rows.iter().enumerate() {
         let y = frame.y + 1 + i as i32 * LIST_ROW_H;
         let x = frame.x + 4 + 10 * row.level;
