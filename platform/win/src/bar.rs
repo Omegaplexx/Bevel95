@@ -291,7 +291,8 @@ pub static WM_TEST_ICON_CHOICE: Private = Private::new("Bevel95.Bar.TestIconChoi
 /// the bar's surfaces, not the two windows; since 2026-12-16: 4 with `lparam` above 0 at that many
 /// pixels left of the bar's right end, 10 the open bar menu's Bevel95 submenu, 11 a Jump List of a
 /// made-up program with `lparam` made-up items, 12 the previews showing slid on to the slot holding
-/// window `lparam`; 13 the Start menu, as a click on Start opens it). Registered by name; it can only open or close
+/// window `lparam`; 13 the Start menu, as a click on Start opens it; since 2026-12-21: 14 a classic
+/// Start menu Settings or Find entry carried out, `TEST_TARGETS[lparam]`). Registered by name; it can only open or close
 /// Bevel95's own surfaces, as a click would: nothing it opens acts on anything of the person's
 /// until the person clicks in it (checked 2026-12-15, stage 9's small item).
 /// Since 2026-12-16 (the reviews of the 7 and Vista HD work) only for live tests: the bar answers it,
@@ -374,6 +375,14 @@ fn register_messages() {
     keys::WM_WIN_NUMBER.id();
 }
 
+/// `WM_TEST_OPEN` 14's entries by `lparam`: Settings' Control Panel, Printers, Network and Dial-up
+/// Connections, Folder Options, Windows Update; Find's Files or Folders. (Not the entries that start
+/// the person's web browser or carry out anything.)
+const TEST_TARGETS: [bevel_core::start::Target; 6] = {
+    use bevel_core::start::Target;
+    [Target::ControlPanel, Target::Printers, Target::Network, Target::FolderOptions, Target::WindowsUpdate, Target::FindFiles]
+};
+
 /// `WM_TEST_OPEN`: one of the bar's surfaces opened as its click would open it (live tests).
 fn test_open(bar: HWND, what: usize, lparam: LPARAM) {
     let placed = with_app(|app| app.placed).unwrap_or_default();
@@ -392,7 +401,12 @@ fn test_open(bar: HWND, what: usize, lparam: LPARAM) {
                 crate::preview::show(index);
             }
         }
-        8 => properties_window::open_settings_on(bevel_core::properties::Page::Theme),
+        // (since 2026-12-21 `lparam` 1 the General page, 2 the Taskbar page; else Theme as before)
+        8 => properties_window::open_settings_on(match lparam {
+            1 => bevel_core::properties::Page::Bevel95,
+            2 => bevel_core::properties::Page::OwnTaskbar,
+            _ => bevel_core::properties::Page::Theme,
+        }),
         9 => properties_window::open_on(bevel_core::properties::Page::TaskbarOptions),
         1 => crate::tray_box::open(bar),
         2 => {
@@ -408,6 +422,16 @@ fn test_open(bar: HWND, what: usize, lparam: LPARAM) {
         }
         10 => popup::test_open_own_submenu(),
         13 => popup::open_start(bar, false),
+        // (2026-12-21, GitHub issue 86) One of the classic Start menu's Settings or Find entries
+        // carried out as its click carries it out (`start_menu::open_target`), `lparam` naming it
+        // (`TEST_TARGETS`): each opens only a window of Windows' own.
+        14 => match TEST_TARGETS.get(lparam as usize) {
+            Some(&target) => {
+                log(&format!("test messages: the Start menu's {target:?} entry carried out"));
+                start_menu::open_target(target);
+            }
+            None => log("test messages: no such Start menu entry"),
+        },
         // The previews showing slide on to the slot holding window `lparam` (as the pointer resting
         // there makes them).
         12 => {

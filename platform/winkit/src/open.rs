@@ -66,10 +66,16 @@ pub struct Open<'a> {
 }
 
 impl<'a> Open<'a> {
-    /// `target` with the verb "open", its folder by Explorer's rules, shown normally, not waited for,
-    /// quiet.
+    /// `target` with its default command (no verb: what Explorer's double-click and Start menu
+    /// do), its folder by Explorer's rules, shown normally, not waited for, quiet.
+    ///
+    /// Never the verb "open" by default (GitHub issue 86, 2026-12-21): a type whose default command
+    /// is not called "open" then fails with "no program is associated" (SE_ERR_NOASSOC, 31). Windows'
+    /// Control Panel files (.cpl: "cplopen") are such a type, so Settings > Network and Dial-up
+    /// Connections (ncpa.cpl) failed; a picture whose program registered another default (Start >
+    /// Documents, through its shortcut) too.
     pub fn new(target: &'a str) -> Self {
-        Open { target, args: None, verb: Some("open"), folder: Folder::Decide, show: SW_SHOWNORMAL, wait: false, owner: std::ptr::null_mut(), quiet: true }
+        Open { target, args: None, verb: None, folder: Folder::Decide, show: SW_SHOWNORMAL, wait: false, owner: std::ptr::null_mut(), quiet: true }
     }
 }
 
@@ -180,5 +186,38 @@ fn pointer_screen() -> windows_sys::Win32::Foundation::HANDLE {
     unsafe {
         windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut at);
         MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY) as _
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The command Windows would run for files of type `ext` with `verb` (`None`: the default one),
+    /// as ShellExecuteEx looks it up; `None` when there is none. Only reads.
+    fn command_for(ext: &str, verb: Option<&str>) -> Option<String> {
+        use windows_sys::Win32::UI::Shell::{ASSOCF_NOTRUNCATE, ASSOCSTR_COMMAND, AssocQueryStringW};
+        let ext = wide(ext);
+        let verb = verb.map(wide);
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        // SAFETY: null-terminated strings and a buffer of the length passed.
+        let hr = unsafe {
+            AssocQueryStringW(ASSOCF_NOTRUNCATE, ASSOCSTR_COMMAND, ext.as_ptr(), verb.as_ref().map_or(null(), |v| v.as_ptr()), buf.as_mut_ptr(), &mut len)
+        };
+        (hr == 0).then(|| String::from_utf16_lossy(&buf[..(len as usize).saturating_sub(1)]))
+    }
+
+    /// GitHub issue 86 (2026-12-21): every start takes the item's default command, never the verb
+    /// "open" unless a caller asks for it. Windows' Control Panel files are a type on every Windows
+    /// 10 and 11 whose default command is not called "open" ("cplopen"): asked for "open" there is
+    /// no program, asked for the default there is control.exe. A shortcut in Recent to a picture
+    /// whose program registered its default under another name failed the same way.
+    #[test]
+    fn a_start_takes_the_default_command_not_open() {
+        assert_eq!(Open::new("C:\\Windows\\System32\\ncpa.cpl").verb, None);
+        assert_eq!(command_for(".cpl", Some("open")), None, "a type without an \"open\" command");
+        let default = command_for(".cpl", None).expect("the Control Panel file type has a default command");
+        assert!(default.to_ascii_lowercase().contains("control.exe"), "{default}");
     }
 }

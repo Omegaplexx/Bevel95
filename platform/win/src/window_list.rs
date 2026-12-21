@@ -865,18 +865,55 @@ pub fn all_minimized(windows: &[u64]) -> bool {
     !windows.is_empty() && windows.iter().all(|&w| unsafe { IsIconic(w as HWND) } != 0)
 }
 
-/// Starts another copy of a program (middle-click on its button), a Windows page or a web
-/// address (a failure is logged).
+/// Starts another copy of a program (middle-click on its button), a Start menu entry, a Windows
+/// page or a web address: with its default command, on a worker thread of its own, waited for
+/// there, and a failure shown in Windows' own message box (and logged).
+///
+/// Since 2026-12-21 (GitHub issue 86: Settings > Printers "crashed Bevel95" in the 2000 look on
+/// Windows 10, a .cpl entry and a recent picture failed): never on the bar's thread. ShellExecute
+/// can take seconds (a Settings page, a printer's folder, a place on a network) and runs Windows'
+/// own code and boxes there; on the bar's thread it held the bar and ran the bar's messages inside
+/// Windows' wait. On a worker the bar goes on whatever happens, and a failure shows Windows' box,
+/// never silence.
 pub fn launch(path: &str) {
-    start(path);
+    let start = Owned { args: crate::log::flag_for(std::path::Path::new(path)).map(str::to_string), ..Owned::new(path) };
+    start.off_thread();
 }
 
-/// One of Windows' own programs with Bevel95's own arguments. A failure logs the program's kind
-/// only, never the arguments (the fifth round, item 7: no part of any argument in the log).
+/// One of Windows' own programs with Bevel95's own arguments, as `launch`. A failure logs the
+/// program's kind only, never the arguments (the fifth round, item 7: no part of any argument in
+/// the log).
 pub fn launch_with(program: &str, params: &str) {
-    let start = Open { args: Some(params), ..Open::new(program) };
-    if let Err(e) = bevel_winkit::open::open(&start) {
-        log(&format!("could not start {} with arguments (ShellExecuteEx error {e})", crate::log::typed_kind(program)));
+    let start = Owned { args: Some(params.to_string()), with_arguments: true, ..Owned::new(program) };
+    start.off_thread();
+}
+
+/// `launch`'s start, owned so that it can go to its thread.
+struct Owned {
+    target: String,
+    args: Option<String>,
+    /// The log names "with arguments" (`launch_with`).
+    with_arguments: bool,
+}
+
+impl Owned {
+    fn new(target: &str) -> Self {
+        Owned { target: target.to_string(), args: None, with_arguments: false }
+    }
+
+    fn off_thread(self) {
+        let kind = crate::log::typed_kind(&self.target);
+        let spawned = bevel_winkit::worker::spawn("start", move || {
+            bevel_winkit::com::init();
+            let start = Open { args: self.args.as_deref(), wait: true, quiet: false, ..Open::new(&self.target) };
+            if let Err(e) = bevel_winkit::open::open(&start) {
+                let with = if self.with_arguments { " with arguments" } else { "" };
+                log(&format!("could not start {}{with} (ShellExecuteEx error {e})", crate::log::typed_kind(&self.target)));
+            }
+        });
+        if let Err(e) = spawned {
+            log(&format!("could not start a thread to start {kind}: {e}"));
+        }
     }
 }
 
