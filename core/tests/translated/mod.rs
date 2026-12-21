@@ -217,6 +217,52 @@ fn the_rest_of_the_japanese_power_dialog_is_unchanged() {
     }
 }
 
+/// The rule of 2026-12-20 ("text is never squeezed or stretched") in every language Bevel95 speaks
+/// (2026-12-21, after the 7 and Vista dialogs got Tahoma's own sheets at every final size): no
+/// line of the 7 and Vista dialogs (Shut Down, Run, About, Bevel95 Settings' first page, Taskbar
+/// Properties), of the 7 bar or of the 7 Start menu is resampled at a quarter or a whole size. The
+/// characters the stored sheets lack are measured (`with_metrics`), as Windows would fetch them.
+#[test]
+fn no_translated_line_of_the_seven_and_vista_surfaces_is_resampled() {
+    use bevel_core::text::extra::fixtures::with_metrics;
+    let (tahoma, tahoma_bold) = stored(&WIN2000);
+    let later = Fonts { regular: &tahoma, bold: &tahoma_bold };
+    let mut bad = Vec::new();
+    for lang in Language::TRANSLATED {
+        with_metrics(lang, || {
+            for q in [6, 8, 10] {
+                let scenes: Vec<(&str, Paint)> = vec![
+                    ("7 shut down", Box::new(move || shut_down_scene(q, false, false, false, false))),
+                    ("Vista shut down", Box::new(move || shut_down_scene(q, true, true, false, false))),
+                    ("7 run", Box::new(move || framed_scene("run", q, false, false))),
+                    ("7 about", Box::new(move || framed_scene("about", q, false, false))),
+                    ("7 settings", Box::new(move || sheet_scene(q, properties::Sheet::Bevel95, 0, false, false, None))),
+                    ("Vista taskbar properties", Box::new(move || sheet_scene(q, properties::Sheet::Taskbar, 0, true, true, None))),
+                    ("7 bar", Box::new(move || seven_hd_scene(q, true, true, Letters::Smooth, None, false, false, 640))),
+                ];
+                let menu_lines = bevel_core::seven4::bar::record_letter_scales(|| seven_menu("Anna", &later, Scale::from_quarters(q))).1;
+                let mut seen = menu_lines.len();
+                for (name, paint) in scenes {
+                    let lines = letter_scales_of(paint);
+                    seen += lines.len();
+                    for l in lines {
+                        if l.f != 1.0 {
+                            bad.push(format!("{} {name} at {q}/4: {:?} at {:.3}", lang.code(), l.text, l.f));
+                        }
+                    }
+                }
+                for l in menu_lines {
+                    if l.f != 1.0 {
+                        bad.push(format!("{} 7 Start menu at {q}/4: {:?} at {:.3}", lang.code(), l.text, l.f));
+                    }
+                }
+                assert!(seen > 50, "{} at {q}/4: only {seen} lines drawn at the final size", lang.code());
+            }
+        });
+    }
+    assert!(bad.is_empty(), "{} lines resampled:\n{}", bad.len(), bad.join("\n"));
+}
+
 #[test]
 fn translated_golden_images_match() {
     let images = Language::TRANSLATED.into_iter().flat_map(|lang| letters::language_fixture(lang, || pictures(lang)));
