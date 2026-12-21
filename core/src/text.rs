@@ -157,7 +157,7 @@ pub fn segoe_bold(px: i32) -> &'static Font {
 
 /// Windows 7's Start search headings. Keep the existing 15 px layout, rounded
 /// to whole em pixels. The 15, 30 and 45 px sizes already have full sheets.
-/// The other sizes cover the seven headings and counts only. The same GDI
+/// The other sizes cover Start search, Computer and their counts. The same GDI
 /// capture as the bold sheets (Windows 7 Reference PC, 2026-12-20).
 pub(crate) fn segoe_search_heading(px: i32) -> &'static Font {
     const HEADINGS: [(i32, crate::art::Pic); 10] = [
@@ -214,6 +214,98 @@ pub fn tahoma_cleartype(bold: bool) -> &'static Font {
             Err(e) => panic!("Bevel95's built-in letters cannot be read (a mistake in the program): {e}"),
         }
     })
+}
+
+/// GDI ClearType on the two reference systems, both polarities. The 11 px base
+/// has a distinct pair of sheets per quarter. Larger zooms keep the last
+/// available whole sheet. No resampling or substitution of Segoe UI.
+pub(crate) fn dialog_sheet(scale: crate::scale::Scale, bold: bool, vista: bool) -> &'static Font {
+    use std::sync::OnceLock;
+    type Pair = [crate::art::Pic; 2];
+    const SHEETS: [(i32, Pair); 12] = [
+        (14, [
+            crate::art::pic("letters/tahoma-14px-cleartype", crate::art::ANY),
+            crate::art::pic("letters/tahoma-14px-bold-cleartype", crate::art::ANY),
+        ]),
+        (17, [
+            crate::art::pic("letters/tahoma-17px-cleartype", crate::art::ANY),
+            crate::art::pic("letters/tahoma-17px-bold-cleartype", crate::art::ANY),
+        ]),
+        (19, [
+            crate::art::pic("letters/tahoma-19px-cleartype", crate::art::ANY),
+            crate::art::pic("letters/tahoma-19px-bold-cleartype", crate::art::ANY),
+        ]),
+        (22, [
+            crate::art::pic("letters/tahoma-22px-cleartype", crate::art::ANY),
+            crate::art::pic("letters/tahoma-22px-bold-cleartype", crate::art::ANY),
+        ]),
+        (25, [
+            crate::art::pic("letters/tahoma-25px-cleartype", crate::art::ANY),
+            crate::art::pic("letters/tahoma-25px-bold-cleartype", crate::art::ANY),
+        ]),
+        (28, [
+            crate::art::pic("letters/tahoma-28px-cleartype", crate::art::ANY),
+            crate::art::pic("letters/tahoma-28px-bold-cleartype", crate::art::ANY),
+        ]),
+        (30, [
+            crate::art::pic("letters/tahoma-30px-cleartype", crate::art::ANY),
+            crate::art::pic("letters/tahoma-30px-bold-cleartype", crate::art::ANY),
+        ]),
+        (33, [
+            crate::art::pic("letters/tahoma-33px-cleartype", crate::art::ANY),
+            crate::art::pic("letters/tahoma-33px-bold-cleartype", crate::art::ANY),
+        ]),
+        (36, [
+            crate::art::pic("letters/tahoma-36px-cleartype", crate::art::ANY),
+            crate::art::pic("letters/tahoma-36px-bold-cleartype", crate::art::ANY),
+        ]),
+        (39, [
+            crate::art::pic("letters/tahoma-39px-cleartype", crate::art::ANY),
+            crate::art::pic("letters/tahoma-39px-bold-cleartype", crate::art::ANY),
+        ]),
+        (41, [
+            crate::art::pic("letters/tahoma-41px-cleartype", crate::art::ANY),
+            crate::art::pic("letters/tahoma-41px-bold-cleartype", crate::art::ANY),
+        ]),
+        (44, [
+            crate::art::pic("letters/tahoma-44px-cleartype", crate::art::ANY),
+            crate::art::pic("letters/tahoma-44px-bold-cleartype", crate::art::ANY),
+        ]),
+    ];
+    // Only ļ (14 px) and ŗ (17, 19 and 33 px) differ. The small sheets
+    // include the required '?' fallback. All their other metrics agree.
+    const VISTA: [(i32, crate::art::Pic); 4] = [
+        (14, crate::art::pic("letters/vista-tahoma-14px-bold-cleartype-extra", crate::art::ANY)),
+        (17, crate::art::pic("letters/vista-tahoma-17px-bold-cleartype-extra", crate::art::ANY)),
+        (19, crate::art::pic("letters/vista-tahoma-19px-bold-cleartype-extra", crate::art::ANY)),
+        (33, crate::art::pic("letters/vista-tahoma-33px-bold-cleartype-extra", crate::art::ANY)),
+    ];
+    static READ: [[OnceLock<Font>; 2]; SHEETS.len()] = [const { [const { OnceLock::new() }; 2] }; SHEETS.len()];
+    static CHANGED: [OnceLock<Font>; VISTA.len()] = [const { OnceLock::new() }; VISTA.len()];
+    if scale.quarters() <= 4 {
+        return tahoma_cleartype(bold);
+    }
+    let k = (scale.quarters().min(16) - 5) as usize;
+    let weight = usize::from(bold);
+    let px = SHEETS[k].0;
+    let font = READ[k][weight].get_or_init(|| {
+        let name = if bold { "Tahoma Bold" } else { "Tahoma" };
+        let font = Font::from_stored_smooth(&SHEETS[k].1[weight], name).expect("dialog sheet");
+        Font { em: EmPx(px), dialog: true, bold, ..font }
+    });
+    if vista && bold && let Some(i) = VISTA.iter().position(|(em, _)| *em == px) {
+        return CHANGED[i].get_or_init(|| {
+            let extra = Font::from_stored_smooth(&VISTA[i].1, "Tahoma Bold").expect("Vista dialog letters");
+            let mut changed = font.clone();
+            for (g, levels) in extra.glyphs.into_iter().zip(extra.levels) {
+                let j = changed.glyphs.binary_search_by_key(&g.ch, |l| l.ch).expect("shared alphabet");
+                changed.glyphs[j] = g;
+                changed.levels[j] = levels;
+            }
+            changed
+        });
+    }
+    font
 }
 
 /// Windows XP's caption letters (Luna's title bars, XP folder windows): Trebuchet MS bold 10 pt (13 px)

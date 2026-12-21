@@ -4206,33 +4206,25 @@ fn no_line_of_the_seven_and_vista_surfaces_is_resampled() {
     assert!(bad.is_empty(), "{} lines resampled:\n{}", bad.len(), bad.join("\n"));
 }
 
-/// The 7 and Vista dialogs (Bevel95 Settings, Taskbar Properties, Run, About, the welcome, Quick
-/// Search, Date and Time, Shut Down) above size 1: their lines are laid out at 1x in Tahoma (Windows
-/// 7's dialog font, MS Shell Dlg 2, measured on the Windows 7 Reference PC) and drawn in Segoe UI's
-/// sheet of the final size, which is about a tenth wider: `kit_letters::laid_text` still makes such
-/// a line smaller to its 1x width times the size. LEFT (2026-12-20, the rule "text is never
-/// squeezed"): Windows 7 drew these dialogs in Tahoma at every size, so the faithful repair is Tahoma's
-/// own ClearType sheets at the final sizes (13 to 44 px), which are not stored yet. Ignored until
-/// then; run it to list the lines.
+/// All dialog lines use native sheets, including fields and bold labels.
 #[test]
-#[ignore = "lists the 7 and Vista dialogs' lines still made smaller (Tahoma sheets at the final sizes not stored yet)"]
 fn the_seven_dialogs_lines_are_not_resampled() {
     let mut bad = Vec::new();
-    for q in [5, 6, 7, 8, 10, 12] {
-        for basic in [false, true] {
+    for q in [5, 6, 7, 8, 10, 12, 16] {
+        for (basic, vista) in [(false, false), (true, false), (true, true)] {
             let mut scenes: Vec<(String, Paint)> = Vec::new();
             for which in ["run", "about", "welcome", "welcome-language", "quick-search", "datetime"] {
-                scenes.push((which.to_string(), Box::new(move || seven_framed_scene(which, q, basic))));
+                scenes.push((which.to_string(), Box::new(move || framed_scene(which, q, basic, vista))));
             }
             for page in 0..properties::Sheet::Bevel95.pages().len() {
-                scenes.push((format!("settings page {page}"), Box::new(move || seven_hd_sheet_scene(q, properties::Sheet::Bevel95, page, basic, None))));
+                scenes.push((format!("settings page {page}"), Box::new(move || sheet_scene(q, properties::Sheet::Bevel95, page, basic, vista, None))));
             }
-            scenes.push(("taskbar properties".into(), Box::new(move || seven_hd_sheet_scene(q, properties::Sheet::Taskbar, 0, basic, None))));
-            scenes.push(("shut down".into(), Box::new(move || seven_shut_down_scene(q, basic, false))));
+            scenes.push(("taskbar properties".into(), Box::new(move || sheet_scene(q, properties::Sheet::Taskbar, 0, basic, vista, None))));
+            scenes.push(("shut down".into(), Box::new(move || shut_down_scene(q, basic, vista, false, false))));
             for (name, paint) in scenes {
                 for l in letter_scales_of(paint) {
                     if l.f != 1.0 {
-                        bad.push(format!("{name} at {q}/4 basic {basic}: {:?} at {:.3}", l.text, l.f));
+                        bad.push(format!("{name} at {q}/4 basic {basic} vista {vista}: {:?} at {:.3}", l.text, l.f));
                     }
                 }
             }

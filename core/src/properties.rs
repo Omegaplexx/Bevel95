@@ -2422,7 +2422,14 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
     // The tabs not chosen, the page's frame (raised like a button), then the chosen tab over
     // the frame's top line, so that it runs into the page.
     let tab_text = |fb: &mut Framebuffer, i: usize, top: i32| {
-        font.draw(fb, l.tabs[i].x + TAB_PAD, top + 3, page_title(era, p.sheet.pages()[i]), c.text);
+        let t = l.tabs[i];
+        let title = page_title(era, p.sheet.pages()[i]);
+        if crate::kit_letters::notes(font) && font.name.starts_with("Tahoma") {
+            let room = Rect::new(t.x + 2, top + 3, (t.w - 4).max(0), font.height);
+            crate::kit_letters::centered_cell(fb, font, room, title, c.text, None);
+        } else {
+            font.draw(fb, t.x + TAB_PAD, top + 3, title, c.text);
+        }
     };
     for (i, &t) in l.tabs.iter().enumerate() {
         if i != p.page {

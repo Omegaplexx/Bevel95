@@ -7,16 +7,10 @@
 //! The rule is the bar's and the Start menu's (`seven_letters` / `vista_letters`): with smooth
 //! letters every line of ClearType letters the window's 1x painting draws (`text::Font`'s smooth
 //! drawing: the 7 look's Tahoma and Segoe UI) is noted here instead of drawn (`record`), at its place
-//! in the window, and drawn again over the enlarged picture as Windows 7's own Segoe UI at the final
-//! size from the stored sheets (9 pt = 12 px at 100%, 3 px per quarter through 400%),
-//! its ink's left and capitals' top on the 1x
-//! ones times the size, bold and italic as drawn, on glass as Windows 7 draws letters there. A line
-//! drawn at 1x in Segoe UI (the Explorer's) or in a column is never made smaller (since 2026-12-20:
-//! a Details list's dates showed crisp and soft row by row, each resampled or not to its 1x width
-//! times the size); a column's line that does not fit its column is cut with "..." (`laid_text`).
-//! A line laid out in Tahoma whose Segoe UI would be wider than its 1x line times the size is still
-//! made smaller to that width (the fitting form: those windows' layout was made for Tahoma). With original letters
-//! nothing is noted and the 1x letters are enlarged as before. At size 1 nothing of this runs.
+//! in the window, and drawn again with that same face at the final size. Dialogs
+//! use Tahoma, Explorer and the captions use Segoe UI. Positions snap to whole
+//! pixels. Only lines with explicit bounds are shortened, by an ellipsis.
+//! At 1x or with original letters, nothing is noted.
 
 use std::cell::RefCell;
 
@@ -65,9 +59,11 @@ pub struct LetterOp {
     /// A column's line (`cell`: a Details list's cell, a header): `width` is the column's room, and
     /// a line that does not fit it at the final size is cut there with "..." (`laid_text`).
     column: bool,
-    /// Drawn at 1x in Windows 7's own Segoe UI (the Explorer's lines): its sheets at the final size
-    /// are only a few per cent wider, and the line is never made smaller (`laid_text`).
-    segoe: bool,
+    /// Keep the face and look chosen at paint time, including edit fields.
+    tahoma: bool,
+    vista: bool,
+    centered: bool,
+    access_key: Option<usize>,
     /// A small RGBA master to sample into the snapped box, rather than an already sized shell icon.
     sample_picture: bool,
     stock: Option<Stock>,
@@ -370,7 +366,10 @@ fn picture_op(fb: &Framebuffer, Rect { x, y, w, h }: Rect, big: &crate::fb::Icon
         field: None,
         picture: Some((big.clone(), h)),
         column: false,
-        segoe: false,
+        tahoma: false,
+        vista: false,
+        centered: false,
+        access_key: None,
         sample_picture,
         stock,
         group_title: false,
@@ -426,6 +425,22 @@ pub(crate) fn group_title(fb: &mut Framebuffer, x: i32, y: i32, text: &str, colo
     }
 }
 
+/// Centre a label in a fixed box. Keep the full string until the final
+/// sheet is known so a second truncation cannot lose the dots.
+pub(crate) fn centered_cell(fb: &mut Framebuffer, font: &Font, room: Rect, text: &str, color: u32, access_key: Option<usize>) {
+    if notes(font) && note_line(fb, font, room.x, room.y, text, color, 0, false, Some(room.w)) {
+        NOTED.with(|ops| {
+            if let Some(op) = ops.borrow_mut().as_mut().and_then(|v| v.last_mut()) {
+                op.centered = true;
+                op.access_key = access_key;
+            }
+        });
+        return;
+    }
+    let shown = font.elide(text, room.w);
+    font.draw(fb, room.x + (room.w - font.measure(&shown)) / 2, room.y, &shown, color);
+}
+
 /// A label in a fixed column has the whole cell available. Noted whole: drawn again at the final
 /// size from the sheet of that size and cut there with "..." where it does not fit the cell
 /// (`laid_text`; 2026-12-20, the person's Details list: some dates crisp, some soft, as each was
@@ -465,7 +480,10 @@ fn note_line(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &str, color: u
         field: None,
         picture: None,
         column: room.is_some(),
-        segoe: name.starts_with("Segoe UI"),
+        tahoma: name.starts_with("Tahoma"),
+        vista: crate::aero_controls::vista(),
+        centered: false,
+        access_key: None,
         sample_picture: false,
         stock: None,
         group_title: false,
@@ -511,7 +529,10 @@ pub(crate) fn note_field(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &s
         field: Some(field),
         picture: None,
         column: false,
-        segoe: false,
+        tahoma: name.starts_with("Tahoma"),
+        vista: crate::aero_controls::vista(),
+        centered: false,
+        access_key: None,
         sample_picture: false,
         stock: None,
         group_title: false,
@@ -529,7 +550,8 @@ pub(crate) fn note_field(fb: &Framebuffer, font: &Font, x: i32, y: i32, text: &s
 /// size) and the cell's top, and the caret's column on the screen.
 pub fn laid_field(op: &LetterOp, field: &FieldLine, scale: Scale) -> (&'static Font, f64, (i32, i32), i32) {
     let s = f64::from(scale.quarters()) / 4.0;
-    let (font, f) = sheet(scale, op.bold, op.italic);
+    let font = op_sheet(op, scale);
+    let f = 1.0;
     let measure = |t: &str| f64::from(font.measure(t)) * f;
     let room = s * f64::from(field.width);
     let total = measure(&op.text);
@@ -617,7 +639,10 @@ fn note_focus_as(fb: &Framebuffer, r: Rect, xor: u32, dots: Option<(u32, bool)>)
         field: None,
         picture: None,
         column: false,
-        segoe: false,
+        tahoma: false,
+        vista: false,
+        centered: false,
+        access_key: None,
         sample_picture: false,
         stock: None,
         group_title: false,
@@ -723,44 +748,44 @@ pub fn laid(op: &LetterOp, scale: Scale) -> (&'static Font, f64, (i32, i32)) {
     (font, f, at)
 }
 
-/// `op`'s sheet: Computer's group headings at their 15 px base, every other line at 12.
-fn op_sheet(op: &LetterOp, scale: Scale) -> (&'static Font, f64) {
-    if op.group_title {
-        return crate::text::segoe_at(scale, 15, |px| crate::text::segoe(px, false));
+/// Use the same face as the layout, at its native size. The 15 px group
+/// titles use the heading alphabet, including the drive group names.
+fn op_sheet(op: &LetterOp, scale: Scale) -> &'static Font {
+    if op.tahoma {
+        return crate::text::dialog_sheet(scale, op.bold, op.vista);
     }
-    sheet(scale, op.bold, op.italic)
+    if op.group_title {
+        let px = (15 * scale.quarters().min(16) + 2) / 4;
+        return crate::text::segoe_search_heading(px);
+    }
+    sheet(scale, op.bold, op.italic).0
 }
 
-/// `laid`, and what of the line is drawn. A line drawn at 1x in Windows 7's own Segoe UI (the
-/// Explorer's) and a column's line (`cell`) are the sheet of the final size at its own size, never
-/// made smaller (2026-12-20, the person's Details list: dates crisp in some rows and soft in others,
-/// each made smaller or not as its digits were wider or not than its 1x width times the size; the
-/// bar's labels had the same fault on 2026-12-16), laid at whole screen pixels; a column's line that
-/// does not fit its column at that size is cut there with "..." measured at that size. A line laid
-/// out at 1x in Tahoma (the 7 dialogs' kit windows: Segoe UI at the final size is about a tenth wider)
-/// keeps the fitting form: made smaller to its 1x width times the size, else it would run into its
-/// button's or tab's edge (left: those windows' layout at Segoe UI's widths).
+/// A recorded advance locates ink. Only an explicit cell width constrains
+/// a line. Never derive a scale factor from the width of the string.
 pub fn laid_text(op: &LetterOp, scale: Scale) -> (&'static Font, f64, (i32, i32), std::borrow::Cow<'_, str>) {
+    use std::borrow::Cow;
     let s = f64::from(scale.quarters()) / 4.0;
-    let (font, mut f) = op_sheet(op, scale);
-    if !(op.column || op.segoe) {
-        let (wide, room) = (f64::from(font.measure(&op.text)) * f, f64::from(op.width) * s);
-        if wide > room && wide > 0.0 {
-            f *= room / wide;
+    let font = op_sheet(op, scale);
+    let ink = crate::seven::ink(font, &op.text).0;
+    let top = crate::seven::menu::capitals(font).0;
+    let y = (s * f64::from(op.at.1 + op.caps_top)).round() as i32 - top;
+    let mut x = (s * f64::from(op.at.0 + op.ink_left)).round() as i32 - ink;
+    let mut text = Cow::Borrowed(op.text.as_str());
+    if op.column {
+        if op.centered {
+            x = scale.at(op.at.0);
+        }
+        let right = (s * f64::from(op.at.0 + op.width)).floor() as i32;
+        let room = (right - x).max(0);
+        if font.measure(&op.text) > room {
+            text = Cow::Owned(font.elide(&op.text, room));
+        }
+        if op.centered {
+            x += (room - font.measure(&text)) / 2;
         }
     }
-    let ink = f64::from(crate::seven::ink(font, &op.text).0);
-    let top = f64::from(crate::seven::menu::capitals(font).0);
-    let x = (s * f64::from(op.at.0 + op.ink_left) - ink * f).round() as i32;
-    let y = (s * f64::from(op.at.1 + op.caps_top) - top * f).round() as i32;
-    let right = (s * f64::from(op.at.0 + op.width)).floor() as i32;
-    let text = if op.column && f64::from(x) + f64::from(font.measure(&op.text)) * f > f64::from(right) {
-        let whole = op.text.strip_suffix("...").unwrap_or(&op.text);
-        std::borrow::Cow::Owned(font.elide(whole, ((f64::from(right - x)) / f).floor().max(0.0) as i32))
-    } else {
-        std::borrow::Cow::Borrowed(op.text.as_str())
-    };
-    (font, f, (x, y), text)
+    (font, 1.0, (x, y), text)
 }
 
 /// Draws every noted line over `big` (the window's picture at `scale`), each within its clip.
@@ -793,6 +818,11 @@ pub fn lay(big: &mut Framebuffer, ops: &[LetterOp], scale: Scale) {
         }
         let (font, f, at, text) = laid_text(op, scale);
         crate::seven4::bar::draw_letters_as(big, font, f, false, &text, at, op.color, clip, op.composited);
+        if let Some(k) = op.access_key && text == op.text && let Some((byte, ch)) = text.char_indices().nth(k) {
+            let x = at.0 + font.measure(&text[..byte]);
+            let line = Rect::new(x, at.1 + font.height - 1, font.glyph(ch).advance, 1);
+            big.fill(crate::luna_masters::meet(line, clip), op.color);
+        }
     }
 }
 
@@ -944,34 +974,42 @@ mod tests {
         }
     }
 
-    /// At every quarter a line drawn at 1x in Segoe UI is the stored sheet of the final size at its own
-    /// size (never enlarged, never made smaller: 2026-12-20, the person's Details list, dates crisp in
-    /// one row and soft in the next), never cut. A line laid out in Tahoma keeps the fitting form:
-    /// never past its 1x line times the size.
     #[test]
-    fn a_segoe_line_is_never_resampled_and_a_tahoma_line_fits_its_room() {
-        for (font, segoe) in [(crate::text::segoe(12, false), true), (crate::text::tahoma_cleartype(false), false)] {
-            for text in ["OK", "Cancel", "What do you want the computer to do?", "Closes all open programs, shuts down Windows"] {
-                let ((), noted) = record(true, || {
-                    let mut fb = Framebuffer::new(400, 20, 0);
-                    font.draw(&mut fb, 10, 3, text, 0xFF00_0000);
-                });
-                let op = &noted[0];
+    fn every_dialog_weight_and_computer_heading_uses_native_ink() {
+        for vista in [false, true] {
+            for bold in [false, true] {
+                let font = crate::text::tahoma_cleartype(bold);
+                let mut fb = Framebuffer::new(400, 50, 0);
+                let ((), lines) = record(true, || crate::aero_controls::dressed(vista, || {
+                    font.draw(&mut fb, 10, 3, "Shut Down Windows", 0xff000000);
+                    group_title(&mut fb, 10, 25, "Devices with Removable Storage (2)", 0xff000000);
+                }));
                 for q in 5..=16 {
-                    let scale = Scale::from_quarters(q);
-                    let (sheet, f, (x, _), shown) = laid_text(op, scale);
-                    assert_eq!(sheet.em_pixels(), 3 * q, "the sheet of the final size");
-                    assert_eq!(shown, text, "a line that is not a column's is never cut");
-                    if segoe {
-                        assert_eq!(f, 1.0, "{text} at {q}");
-                    } else {
-                        assert!(f <= 1.0 + 1e-9, "{text} at {q}: {f}");
-                        let end = f64::from(x) + f64::from(sheet.measure(text)) * f;
-                        let room = f64::from(q) / 4.0 * f64::from(op.at.0 + op.width);
-                        assert!(end <= room + 2.0, "{text} at {q}: ends at {end}, room {room}");
+                    for (op, em) in lines.iter().zip([11, 15]) {
+                        let (sheet, f, _, text) = laid_text(op, Scale::from_quarters(q));
+                        assert_eq!((sheet.em_pixels(), f), ((em * q + 2) / 4, 1.0));
+                        assert_eq!(text, op.text);
+                        assert_eq!(sheet.name.starts_with("Tahoma"), em == 11);
+                        assert_eq!(sheet.name.contains("Bold"), em == 11 && bold);
+                        assert!(text.chars().all(|c| sheet.glyphs().iter().any(|g| g.ch == c)));
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_long_large_icon_name_keeps_its_dots_and_is_centred() {
+        let mut fb = Framebuffer::new(122, 122, 0);
+        let room = Rect::new(10, 96, 101, 16);
+        let text = "A rather long name for a folder";
+        let ((), lines) = record(true, || centered_cell(&mut fb, crate::text::segoe(12, false), room, text, 0, None));
+        for q in 5..=16 {
+            let scale = Scale::from_quarters(q);
+            let (font, f, (x, _), shown) = laid_text(&lines[0], scale);
+            assert_eq!(f, 1.0);
+            assert!(shown.ends_with("..."));
+            assert!(x >= scale.at(room.x) && x + font.measure(&shown) <= scale.at(room.right()));
         }
     }
 

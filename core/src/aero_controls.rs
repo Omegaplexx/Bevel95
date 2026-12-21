@@ -467,9 +467,16 @@ pub fn push_button(fb: &mut Framebuffer, font: &Font, r: Rect, label: &str, defa
     // The default button at rest pulses towards its next state (PBS_DEFAULTED_ANIMATING).
     let row = if vista() { &VISTA_PUSH_BUTTON } else { &PUSH_BUTTON };
     lay_fading(fb, row, state, r, (state == 4).then_some(5));
-    let w = font.measure_label(label);
-    let at = (r.x + (r.w - w) / 2, r.y + (r.h - font.height) / 2);
-    font.draw_label(fb, at, label, i32::MAX, if enabled { TEXT } else { BUTTON_DISABLED_TEXT }, keys);
+    let color = if enabled { TEXT } else { BUTTON_DISABLED_TEXT };
+    let y = r.y + (r.h - font.height) / 2;
+    if crate::kit_letters::notes(font) && font.name.starts_with("Tahoma") {
+        let (text, key) = crate::text::split_access_key(label);
+        let room = Rect::new(r.x + 4, y, (r.w - 8).max(0), font.height);
+        crate::kit_letters::centered_cell(fb, font, room, &text, color, key.filter(|_| keys));
+    } else {
+        let x = r.x + (r.w - font.measure_label(label)) / 2;
+        font.draw_label(fb, (x, y), label, i32::MAX, color, keys);
+    }
     if focused {
         focus(fb, r.inset(FOCUS_INSET, FOCUS_INSET, FOCUS_INSET, FOCUS_INSET));
     }

@@ -28,6 +28,11 @@ fn faces() -> Vec<Font> {
     // Caption and regular 12 have identical requests. Visit the shorter sheet first so we
     // measure the Russian and Polish letters only it needs.
     all.push(text::segoe_caption().clone());
+    // The translated Shut Down window is also drawn at 200%. Its linked
+    // characters use the final Tahoma metrics, including CJK fallbacks.
+    for bold in [false, true] {
+        all.push(text::dialog_sheet(crate::scale::Scale::whole(2), bold, false).clone());
+    }
     for px in [12, 15, 18, 21, 24] {
         all.extend([text::segoe(px, false), text::segoe(px, true), text::segoe_bold(px)].into_iter().cloned());
     }
