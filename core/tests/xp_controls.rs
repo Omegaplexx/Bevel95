@@ -224,6 +224,7 @@ fn sheet_page(sheet: bevel_core::properties::Sheet, page: usize) -> Framebuffer 
         quick_search_all: false,
         battery_percent: false,
         update_check: true,
+        custom_window_borders: false,
         windows_display: false,
         seven_aero: false,
         seven_color: bevel_core::seven::glass::Colorization::default(),

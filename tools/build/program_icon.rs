@@ -69,12 +69,16 @@ const SIZES: [usize; 5] = [16, 32, 48, 64, 256];
 
 fn main() {
     println!("cargo:rerun-if-changed=../../tools/build/program_icon.rs");
-    if env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
-        return;
-    }
     let program = env::var("CARGO_PKG_NAME").unwrap();
+    // restore-taskbar.exe has no bevel-winkit dependency, so its stamp comes
+    // from this build script. Compute it on every toolchain; an inherited
+    // BEVEL95_BUILD_TIME in a non-MSVC shell must not give the helper a stamp
+    // that differs from bevel95.exe built in the same Cargo invocation.
     if program == "restore-taskbar" {
         build_stamp();
+    }
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
+        return;
     }
     let (small, large) = match program.as_str() {
         // restore-taskbar.exe wears the bar's own silver B: the desktop's exit shortcut points at it
@@ -150,6 +154,7 @@ fn build_stamp() {
     println!("cargo:rustc-env=BEVEL95_BUILD={build}");
     let time = git(&["log", "-1", "--format=%ct"]).filter(|t| t.bytes().all(|b| b.is_ascii_digit()));
     println!("cargo:rustc-env=BEVEL95_BUILD_TIME={}", time.unwrap_or_else(|| "0".to_string()));
+    println!("cargo:rerun-if-changed=../../tools/build/program_icon.rs");
     if let Some(git_dir) = git(&["rev-parse", "--absolute-git-dir"]) {
         let git_dir = PathBuf::from(git_dir);
         for file in ["HEAD", "index"] {

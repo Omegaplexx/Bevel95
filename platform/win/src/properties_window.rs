@@ -66,7 +66,6 @@ impl<const OWN: bool> SheetHost<OWN> {
     fn new(form: PropertiesWindow) -> Self {
         SheetHost { form, held: 0, idle: Cell::new(0), ticked: Cell::new(false) }
     }
-
 }
 
 impl<const OWN: bool> Hosted for SheetHost<OWN> {
@@ -89,7 +88,9 @@ impl<const OWN: bool> Hosted for SheetHost<OWN> {
     }
     /// Opens as Windows 7's windows did under the 7 style (`window_anim`).
     fn created(hwnd: windows_sys::Win32::Foundation::HWND) {
-        let (seven, aero) = kit::with::<Self, _>(|h| (h.form.seven.is_some(), h.form.seven.as_ref().is_some_and(|g| !g.basic))).unwrap_or_default();
+        let (seven, aero) =
+            kit::with::<Self, _>(|h| (h.form.seven.is_some(), h.form.seven.as_ref().is_some_and(|g| !g.basic)))
+                .unwrap_or_default();
         // The picture that grows in has its frame's glass already.
         refresh_glass::<OWN>();
         crate::window_anim::opened::<Self>(hwnd, seven, aero);
@@ -204,6 +205,7 @@ pub(crate) fn current_values() -> Option<(Values, bevel_core::theme::Era)> {
             quick_search_all: app.quick_search == bevel_core::config::QuickSearch::Everything,
             battery_percent: app.battery_percent,
             update_check: crate::update_check::enabled(),
+            custom_window_borders: app.custom_window_borders,
             windows_display: app.windows_display_settings,
             seven_aero: app.seven_aero,
             seven_color: app.seven_color,
@@ -266,7 +268,11 @@ pub fn open_on(page: Page) {
     let Some(index) = Sheet::Taskbar.pages().iter().position(|&p| p == page) else {
         return;
     };
-    let window = if page == Page::StartMenuPrograms { bevel_core::dress::Window::StartMenuProperties } else { bevel_core::dress::Window::TaskbarProperties };
+    let window = if page == Page::StartMenuPrograms {
+        bevel_core::dress::Window::StartMenuProperties
+    } else {
+        bevel_core::dress::Window::TaskbarProperties
+    };
     if elsewhere(window) {
         open_on_or_instead(window);
         return;
@@ -434,7 +440,8 @@ fn follow_bar<const OWN: bool>() {
     let (new_colors, new_size) = (drawn.theme.depth != in_effect.colors, took != in_effect.scale);
     // Aero came or went (ticked in Settings, or the bar's size left or reached 100%): Windows 7's
     // frame and dialog look come or go with it.
-    let new_frame = kit::with::<SheetHost<OWN>, _>(|h| h.form.seven.is_some()).unwrap_or(false) != seven_frame().is_some();
+    let new_frame =
+        kit::with::<SheetHost<OWN>, _>(|h| h.form.seven.is_some()).unwrap_or(false) != seven_frame().is_some();
     if !new_look && !new_colors && !new_size && !new_frame {
         return;
     }
@@ -498,7 +505,11 @@ fn save_ticks(p: &Properties, in_effect: Shown) {
         let mut places: Vec<&str> = programs::ticked_places(&list.rows).collect();
         // Under Windows XP's bar style Bevel95's own programs are not listed: their lines stay
         // (the review of brief 112, finding 5).
-        let kept = if start_menu::own_programs_hidden() { start_menu::ticked_lines_not_listed(&list.rows) } else { Vec::new() };
+        let kept = if start_menu::own_programs_hidden() {
+            start_menu::ticked_lines_not_listed(&list.rows)
+        } else {
+            Vec::new()
+        };
         places.extend(kept.iter().map(String::as_str));
         let all = list.rows.iter().filter(|row| row.kind == RowKind::Item).count();
         log(&format!("programs: {} of {all} programs are ticked", places.len()));
@@ -620,4 +631,3 @@ pub fn monitor_lines_changed(strength: bevel_core::monitor_lines::Strength) {
     kit::update::<PropertiesHost>(|h| h.form.props.values.monitor_lines = strength);
     kit::update::<SettingsHost>(|h| h.form.props.values.monitor_lines = strength);
 }
-

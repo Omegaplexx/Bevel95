@@ -98,6 +98,14 @@ pub fn text() -> Option<String> {
     read_from(&place_name(), &|pid, start| publisher_is_this_copys_bar(pid, start))
 }
 
+/// A read-only external companion following a specified copy's look. The same
+/// publisher/path/start-time checks apply as for the copy's own programs.
+pub fn text_for_folder(folder: &std::path::Path) -> Option<String> {
+    let name = format!("{BASE}.{}", crate::copy::fingerprint(folder));
+    let bar = folder.join("bevel95.exe");
+    read_from(&name, &|pid, start| publisher_is_bar_at(pid, start, &bar))
+}
+
 /// This process's start time (GetProcessTimes' creation time, in 100-ns steps), 0 when unknown.
 fn own_start() -> u64 {
     // SAFETY: the pseudo handle of this process; sized out-values.
@@ -139,6 +147,10 @@ pub fn trusted(pid: u32, start: u64, own: (u32, u64), found: Option<&Publisher>,
 
 /// The real check: the process `pid` that published with start `start` is this copy's bar.
 fn publisher_is_this_copys_bar(pid: u32, start: u64) -> bool {
+    publisher_is_bar_at(pid, start, &crate::copy::bar_of_this_copy())
+}
+
+fn publisher_is_bar_at(pid: u32, start: u64, expected: &std::path::Path) -> bool {
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
     let own = (std::process::id(), own_start());
     let found = (pid != own.0).then(|| {
@@ -157,7 +169,7 @@ fn publisher_is_this_copys_bar(pid: u32, start: u64) -> bool {
             named.then(|| Publisher { start, program: crate::copy::fingerprint(std::path::Path::new(&String::from_utf16_lossy(&buf[..size as usize]))) })
         }
     });
-    let bar = crate::copy::fingerprint(&crate::copy::bar_of_this_copy());
+    let bar = crate::copy::fingerprint(expected);
     trusted(pid, start, own, found.flatten().as_ref(), &bar)
 }
 

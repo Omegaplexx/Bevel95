@@ -52,6 +52,8 @@ pub struct Config {
     /// its start and once a day; Bevel95 Settings, Taskbar page; Setup's second page). On unless
     /// switched off; its line is written only when it is changed.
     pub update_check: bool,
+    /// Draw Bevel95 frames over compatible foreign Win32 windows. Experimental; off unless chosen.
+    pub custom_window_borders: bool,
     /// Quick Launch shows (Bevel95 Settings, Taskbar page; the bar's Toolbars menu). `None`, a file
     /// without the line: the look decides (`quick_launch::on_by_default`: 98 and 2000 yes, 95 no).
     /// Its line is written only when the person changes it.
@@ -319,7 +321,13 @@ pub struct TaskbarOptions {
 
 impl Default for TaskbarOptions {
     fn default() -> TaskbarOptions {
-        TaskbarOptions { always_on_top: true, auto_hide: false, small_icons: false, show_clock: true, hide_inactive: true }
+        TaskbarOptions {
+            always_on_top: true,
+            auto_hide: false,
+            small_icons: false,
+            show_clock: true,
+            hide_inactive: true,
+        }
     }
 }
 
@@ -344,6 +352,7 @@ impl Default for Config {
             quick_search: QuickSearch::Programs,
             battery_percent: false,
             update_check: true,
+            custom_window_borders: false,
             quick_launch: None,
             pointers: None,
             windows_display_settings: false,
@@ -494,6 +503,11 @@ battery_percent = no
 # day, which sends nothing about you or this PC (yes or no).
 update_check = yes
 
+# Custom window borders: paint an opaque Bevel95 caption over compatible standard Win32 captions (yes or no).
+# The native caption remains active underneath for Windows' move, resize and Snap behavior.
+# This experimental setting is off by default.
+custom_window_borders = no
+
 # Monitor Lines: the faint dark lines of an old monitor over the screen, every second row at size
 # 2 (every third at 3, ...): off, light, medium or strong. They show only at a whole size from 2 up.
 monitor_lines = off
@@ -514,7 +528,7 @@ monitor_lines = off
 type Flag = fn(&mut Config) -> &mut bool;
 
 /// The settings-file names of the yes/no settings, with their field.
-const FLAG_KEYS: [(&str, Flag); 9] = [
+const FLAG_KEYS: [(&str, Flag); 10] = [
     ("always_on_top", |c| &mut c.options.always_on_top),
     ("auto_hide", |c| &mut c.options.auto_hide),
     ("small_icons", |c| &mut c.options.small_icons),
@@ -524,10 +538,11 @@ const FLAG_KEYS: [(&str, Flag); 9] = [
     ("desktop", |c| &mut c.desktop),
     ("group", |c| &mut c.group),
     ("scroll_programs", |c| &mut c.start.scroll_programs),
+    ("custom_window_borders", |c| &mut c.custom_window_borders),
 ];
 
 /// The settings-file lines of the yes/no settings in `config`, as (name, value) pairs.
-pub fn flag_settings(config: &Config) -> [(&'static str, &'static str); 9] {
+pub fn flag_settings(config: &Config) -> [(&'static str, &'static str); 10] {
     let mut config = *config;
     FLAG_KEYS.map(|(key, field)| (key, if *field(&mut config) { "yes" } else { "no" }))
 }
@@ -753,7 +768,9 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                                 warn(&format!("{key} {number} is not a quarter step: using {}", s.label()));
                             }
                         }
-                        None => warn(&format!("{key} must be auto or a number from 1 to 8 in quarter steps (1, 1.25, 1.5, ...)")),
+                        None => warn(&format!(
+                            "{key} must be auto or a number from 1 to 8 in quarter steps (1, 1.25, 1.5, ...)"
+                        )),
                     },
                 }
             }
@@ -819,7 +836,10 @@ mod tests {
         assert_eq!(parse(text).0.era, Era::Win98, "the last line counts");
         let changed = with_setting(text, "era", "win2000");
         assert_eq!(parse(&changed).0.era, Era::Win2000, "and is the one changed");
-        assert_eq!(changed, "# Bevel95's settings\nera = win95\nauto_hide = no # mine\nscale = 2\nera = win2000\n# the end\n");
+        assert_eq!(
+            changed,
+            "# Bevel95's settings\nera = win95\nauto_hide = no # mine\nscale = 2\nera = win2000\n# the end\n"
+        );
         let once = with_setting("era = win95\n", "era", "win98");
         assert_eq!(once, "era = win98\n");
         let added = with_setting("# only a comment\n", "era", "win98");
@@ -986,9 +1006,11 @@ mod tests {
             }
         }
         // Saving the yes/no settings never writes its line.
-        assert!(flag_settings(&Config { monitor_lines: Strength::Strong, ..Config::default() })
-            .iter()
-            .all(|(key, _)| *key != "monitor_lines"));
+        assert!(
+            flag_settings(&Config { monitor_lines: Strength::Strong, ..Config::default() })
+                .iter()
+                .all(|(key, _)| *key != "monitor_lines")
+        );
     }
 
     #[test]
@@ -1012,6 +1034,15 @@ mod tests {
         assert!(c.update_check && w.len() == 1);
         let text = with_setting(DEFAULT_FILE, "update_check", "no");
         assert_eq!(parse(&text), (Config { update_check: false, ..Config::default() }, vec![]));
+    }
+
+    #[test]
+    fn custom_window_borders_are_opt_in_and_written_as_a_flag() {
+        assert!(!parse(DEFAULT_FILE).0.custom_window_borders);
+        assert!(parse("custom_window_borders = yes\n").0.custom_window_borders);
+        assert!(!parse("custom_window_borders = no\n").0.custom_window_borders);
+        let config=Config{custom_window_borders:true,..Config::default()};
+        assert!(flag_settings(&config).contains(&("custom_window_borders","yes")));
     }
 
     #[test]
@@ -1048,9 +1079,11 @@ mod tests {
             assert_eq!(parse(&text), (Config { battery_percent: on, ..Config::default() }, vec![]));
         }
         // Saving the other yes/no settings never writes its line.
-        assert!(flag_settings(&Config { battery_percent: true, ..Config::default() })
-            .iter()
-            .all(|(key, _)| *key != "battery_percent"));
+        assert!(
+            flag_settings(&Config { battery_percent: true, ..Config::default() })
+                .iter()
+                .all(|(key, _)| *key != "battery_percent")
+        );
         let saved = with_setting("era = win98\n", "group", "no");
         assert!(!saved.contains("battery_percent"));
     }
@@ -1063,7 +1096,9 @@ mod tests {
         assert_eq!(parse("Pointers = Off  # mine\n").0.pointers, Some(false));
         let (c, w) = parse("pointers = maybe\n");
         assert!(c.pointers.is_none() && w.len() == 1);
-        assert!(!flag_settings(&Config { pointers: Some(true), ..Config::default() }).iter().any(|(k, _)| *k == "pointers"));
+        assert!(
+            !flag_settings(&Config { pointers: Some(true), ..Config::default() }).iter().any(|(k, _)| *k == "pointers")
+        );
     }
 
     #[test]
@@ -1165,7 +1200,10 @@ mod tests {
         let (c, w) = parse("windows_display_settings = sometimes\n");
         assert!(!c.windows_display_settings && w.len() == 1);
         // Saving another setting leaves its line as it is; the yes/no settings never write it.
-        assert_eq!(with_setting(text, "desktop", "yes"), "era = win2000\nwindows_display_settings = yes\ndesktop = yes\n");
+        assert_eq!(
+            with_setting(text, "desktop", "yes"),
+            "era = win2000\nwindows_display_settings = yes\ndesktop = yes\n"
+        );
         assert!(!flag_settings(&c).iter().any(|(k, _)| *k == "windows_display_settings"));
     }
     #[test]
@@ -1185,13 +1223,22 @@ mod tests {
     fn hide_inactive_icons_is_ticked_unless_the_file_says_no() {
         assert!(parse(DEFAULT_FILE).0.options.hide_inactive, "XP's default: ticked");
         assert!(!parse("hide_inactive = no\n").0.options.hide_inactive);
-        assert!(!flag_settings(&Config::default()).iter().any(|(k, _)| *k == "hide_inactive"), "written only when changed");
+        assert!(
+            !flag_settings(&Config::default()).iter().any(|(k, _)| *k == "hide_inactive"),
+            "written only when changed"
+        );
     }
 
     #[test]
     fn options_round_trip_through_the_file() {
         let config = Config {
-            options: TaskbarOptions { always_on_top: false, auto_hide: true, small_icons: true, show_clock: false, hide_inactive: true },
+            options: TaskbarOptions {
+                always_on_top: false,
+                auto_hide: true,
+                small_icons: true,
+                show_clock: false,
+                hide_inactive: true,
+            },
             start: StartOptions { favorites: true, log_off: false, scroll_programs: false },
             desktop: false,
             ..Config::default()
@@ -1218,7 +1265,10 @@ mod tests {
         assert_eq!([96, 120, 144, 168, 192, 288].map(seven), [4, 5, 6, 6, 8, 8]);
         assert_eq!(seven(72), 4, "below 100%: 1");
         let classic = |dpi| scale_in_force_for(BarStyle::Classic, None, Way::Even, dpi).quarters();
-        assert_eq!([96, 120, 144, 168, 192, 288].map(classic), [96, 120, 144, 168, 192, 288].map(|d| Scale::whole(scale_for_dpi(d)).quarters()));
+        assert_eq!(
+            [96, 120, 144, 168, 192, 288].map(classic),
+            [96, 120, 144, 168, 192, 288].map(|d| Scale::whole(scale_for_dpi(d)).quarters())
+        );
         let xp = |dpi| scale_in_force_for(BarStyle::Xp, None, Way::Even, dpi).quarters();
         assert_eq!(xp(120), classic(120));
         // A size set wins.
@@ -1244,7 +1294,9 @@ mod tests {
         let c = parse("").0;
         assert!(c.vista_upscaled && c.vista_smooth_letters);
         let (c, w) = parse("vista_drawn = exact\nvista_letters = original\n");
-        assert!(!c.vista_upscaled && !c.vista_smooth_letters && c.seven_upscaled && c.seven_smooth_letters && w.is_empty());
+        assert!(
+            !c.vista_upscaled && !c.vista_smooth_letters && c.seven_upscaled && c.seven_smooth_letters && w.is_empty()
+        );
         let (c, w) = parse("vista_drawn = sharp\nvista_letters = big\n");
         assert!(c.vista_upscaled && c.vista_smooth_letters && w.len() == 2);
         assert!(parse("").0.xp_folders_own && !parse("xp_folders = windows\n").0.xp_folders_own);
@@ -1262,7 +1314,10 @@ mod tests {
         let text = "scale = 3\nbar_style = 7\n";
         let (c, w) = parse(text);
         assert!(w.is_empty());
-        assert_eq!((c.scale_of(BarStyle::Classic), c.scale_of(BarStyle::Xp), c.scale_of(BarStyle::Seven)), (Some(Scale::whole(3)), None, None));
+        assert_eq!(
+            (c.scale_of(BarStyle::Classic), c.scale_of(BarStyle::Xp), c.scale_of(BarStyle::Seven)),
+            (Some(Scale::whole(3)), None, None)
+        );
         // 7 without its line: the screen's own scaling (1 at 96 DPI, 1.5 at 144: Windows 7's
         // 150%, 2026-11-25), not the classic 3.
         assert_eq!(c.scale_at(96).quarters(), 4);

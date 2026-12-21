@@ -39,38 +39,38 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
+use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI,
     SetProcessDpiAwarenessContext,
 };
-use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, GetDoubleClickTime, MOD_CONTROL, MOD_NOREPEAT, MOD_WIN, RegisterHotKey, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT,
-    TrackMouseEvent, UnregisterHotKey,
+    GetCapture, GetDoubleClickTime, MOD_CONTROL, MOD_NOREPEAT, MOD_WIN, RegisterHotKey, ReleaseCapture, SetCapture,
+    TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, UnregisterHotKey,
 };
 use windows_sys::Win32::UI::Shell::{ABN_FULLSCREENAPP, ABN_POSCHANGED};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DestroyWindow, DispatchMessageW,
-    GetCursorPos, GetMessageW, HSHELL_HIGHBIT, HSHELL_REDRAW, HTCLIENT, WM_SETCURSOR,
-    HSHELL_WINDOWACTIVATED, HSHELL_WINDOWCREATED, HSHELL_WINDOWDESTROYED, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP,
-    HWND_TOPMOST, IDC_ARROW,
-    KillTimer, LoadCursorW, MA_NOACTIVATE, MSG, PostMessageW, PostQuitMessage, RegisterClassExW,
-    RegisterShellHookWindow, RegisterWindowMessageW, SW_HIDE, SW_SHOWNA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SM_CXDRAG, SetTimer, SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_HOTKEY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE,
-    WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WNDPROC, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DestroyWindow, DispatchMessageW, GetCursorPos,
+    GetMessageW, HSHELL_HIGHBIT, HSHELL_REDRAW, HSHELL_WINDOWACTIVATED, HSHELL_WINDOWCREATED, HSHELL_WINDOWDESTROYED,
+    HTCLIENT, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE,
+    MSG, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterShellHookWindow, RegisterWindowMessageW, SM_CXDRAG,
+    SW_HIDE, SW_SHOWNA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetTimer, SetWindowPos, ShowWindow,
+    TranslateMessage, WM_APP, WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION,
+    WM_ERASEBKGND, WM_HOTKEY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE,
+    WM_MOUSEMOVE, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETTINGCHANGE, WM_TIMER,
+    WM_WINDOWPOSCHANGED, WNDCLASSEXW, WNDPROC, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::fullscreen::{Fullscreen, HSHELL_FULLSCREENENTER, HSHELL_FULLSCREENEXIT};
 use crate::log::{data_dir, log, log_win32};
-use bevel_winkit::perf::{self, Metric};
-use bevel_winkit::state_file;
 use crate::util::{Private, blit, point, rect_h, rect_w, wide};
 use crate::{
-    about_window, appbar, apps, audio, autostart, datetime_window, desktop, dialogs, explorer, find_window, font, keys, kit, own_icon, popup,
-    properties_window, quick_launch, start_menu, status, tip, tray, volume_popup, watcher, window_list, zones,
+    about_window, appbar, apps, audio, autostart, datetime_window, desktop, dialogs, explorer, find_window, font, keys,
+    kit, own_icon, popup, properties_window, quick_launch, start_menu, status, tip, tray, volume_popup, watcher,
+    window_list, zones,
 };
+use bevel_winkit::perf::{self, Metric};
+use bevel_winkit::state_file;
 
 /// Bevel95's own notification icons, the network connection and the battery (Windows 11 hands
 /// out neither): keys no program's icon has (no window handle is negative).
@@ -110,8 +110,8 @@ mod idle {
     use windows_sys::Win32::System::Power::{POWERBROADCAST_SETTING, RegisterPowerSettingNotification};
     use windows_sys::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DEVICE_NOTIFY_WINDOW_HANDLE, KillTimer, PBT_POWERSETTINGCHANGE, SetTimer, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE,
-        WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+        DEVICE_NOTIFY_WINDOW_HANDLE, KillTimer, PBT_POWERSETTINGCHANGE, SetTimer, WM_POWERBROADCAST,
+        WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
     };
 
     use crate::log::log;
@@ -120,7 +120,8 @@ mod idle {
     /// not otherwise needed): THIS session's display, 0 off, 1 on, 2 dimmed. Not the console's
     /// (GUID_CONSOLE_DISPLAY_STATE): over Remote Desktop the PC's own screen may be off while the
     /// person works (the review of 2026-12-03, B3).
-    const DISPLAY_STATE: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0x2b84c20e_ad23_4ddf_93db_05ffbd7efca5);
+    const DISPLAY_STATE: windows_sys::core::GUID =
+        windows_sys::core::GUID::from_u128(0x2b84c20e_ad23_4ddf_93db_05ffbd7efca5);
     static SCREEN_OFF: AtomicBool = AtomicBool::new(false);
     static LOCKED: AtomicBool = AtomicBool::new(false);
 
@@ -147,7 +148,9 @@ mod idle {
                     let s = &*(lparam as *const POWERBROADCAST_SETTING);
                     (s.PowerSetting, s.Data[0])
                 };
-                if (guid.data1, guid.data2, guid.data3, guid.data4) != (DISPLAY_STATE.data1, DISPLAY_STATE.data2, DISPLAY_STATE.data3, DISPLAY_STATE.data4) {
+                if (guid.data1, guid.data2, guid.data3, guid.data4)
+                    != (DISPLAY_STATE.data1, DISPLAY_STATE.data2, DISPLAY_STATE.data3, DISPLAY_STATE.data4)
+                {
                     return false;
                 }
                 SCREEN_OFF.store(state == 0, Ordering::SeqCst);
@@ -172,7 +175,11 @@ mod idle {
         } else {
             crate::glass::unwatch();
         }
-        log(if runs { "the bar's tick runs again (the screen is on and the session unlocked)" } else { "the bar's tick rests (the screen is off or the session locked)" });
+        log(if runs {
+            "the bar's tick runs again (the screen is on and the session unlocked)"
+        } else {
+            "the bar's tick rests (the screen is off or the session locked)"
+        });
         true
     }
 }
@@ -325,7 +332,10 @@ const TEST_ICON_NUMBER: u32 = 0xBE95_7E57;
 fn is_test_icon(icon: &tray::TrayIcon) -> bool {
     let program = crate::tray_choice::program_of(icon.hwnd);
     let host = std::path::Path::new(&program).file_name().and_then(|f| f.to_str()).unwrap_or("").to_ascii_lowercase();
-    icon.tip == TEST_ICON_TIP && icon.uid == TEST_ICON_NUMBER && icon.guid == [0; 16] && (host == "powershell.exe" || host == "pwsh.exe")
+    icon.tip == TEST_ICON_TIP
+        && icon.uid == TEST_ICON_NUMBER
+        && icon.guid == [0; 16]
+        && (host == "powershell.exe" || host == "pwsh.exe")
 }
 
 /// Every message of the bar registered by name, with the `WM_APP + n` it was before (the names
@@ -397,7 +407,9 @@ fn test_open(bar: HWND, what: usize, lparam: LPARAM) {
             hide_tip(bar);
         }
         7 => {
-            if let Some(index) = with_app(|app| app.groups.iter().position(|g| g.windows.contains(&(lparam as u64)))).flatten() {
+            if let Some(index) =
+                with_app(|app| app.groups.iter().position(|g| g.windows.contains(&(lparam as u64)))).flatten()
+            {
                 crate::preview::show(index);
             }
         }
@@ -435,14 +447,20 @@ fn test_open(bar: HWND, what: usize, lparam: LPARAM) {
         // The previews showing slide on to the slot holding window `lparam` (as the pointer resting
         // there makes them).
         12 => {
-            if let Some(index) = with_app(|app| app.groups.iter().position(|g| g.windows.contains(&(lparam as u64)))).flatten() {
+            if let Some(index) =
+                with_app(|app| app.groups.iter().position(|g| g.windows.contains(&(lparam as u64)))).flatten()
+            {
                 crate::preview::test_slide_to(index);
             }
         }
         // (lparam: how many made-up items; over the bar's middle)
         11 => {
             let mid = (placed.left + placed.right) / 2;
-            crate::jump_list::test_open(bar, lparam.clamp(0, 200) as usize, Rect::new(mid - 30, placed.top, 60, placed.bottom - placed.top));
+            crate::jump_list::test_open(
+                bar,
+                lparam.clamp(0, 200) as usize,
+                Rect::new(mid - 30, placed.top, 60, placed.bottom - placed.top),
+            );
         }
         5 => {
             let text = long_date(with_app(|app| app.clock_offset).unwrap_or(0));
@@ -681,6 +699,7 @@ pub struct App {
     pub quick_search: QuickSearch,
     /// The battery's percentage stands beside its icon (Bevel95 Settings, Taskbar page).
     pub battery_percent: bool,
+    pub custom_window_borders: bool,
     /// Resting on 7's Show desktop peeks at the desktop under Aero (its menu's Peek at desktop).
     pub seven_peek: bool,
     /// Properties on the desktop's menu opens Windows' own display settings (Bevel95 Settings,
@@ -856,7 +875,9 @@ impl App {
             theme::BarStyle::Classic | theme::BarStyle::Win31 => Some(Rule::Classic),
             theme::BarStyle::Seven => Some(Rule::Seven),
             // Vista hid inactive icons behind its arrow as XP did (2026-12-09).
-            theme::BarStyle::Xp | theme::BarStyle::Vista => Some(Rule::Xp { hide_inactive: self.options.hide_inactive }),
+            theme::BarStyle::Xp | theme::BarStyle::Vista => {
+                Some(Rule::Xp { hide_inactive: self.options.hide_inactive })
+            }
         }
     }
 
@@ -886,7 +907,11 @@ impl App {
 
     /// The Vista style's letters where it is drawn sharp (`vista_letters`).
     pub fn vista_letters(&self) -> bevel_core::seven4::bar::Letters {
-        if self.vista_smooth_letters { bevel_core::seven4::bar::Letters::Smooth } else { bevel_core::seven4::bar::Letters::Original }
+        if self.vista_smooth_letters {
+            bevel_core::seven4::bar::Letters::Smooth
+        } else {
+            bevel_core::seven4::bar::Letters::Original
+        }
     }
 
     /// A 7 task button is being dragged (held and moved past the drag threshold).
@@ -1165,7 +1190,9 @@ fn take_place_or_error(name: &str) -> Result<usize, Option<u32>> {
 fn place_refused(error: Option<u32>) -> &'static str {
     match error {
         None => "another Bevel95 bar is already running; this one exits",
-        Some(_) => "another Bevel95 bar started with higher rights (as administrator) holds the place (error 5, access denied); this one exits",
+        Some(_) => {
+            "another Bevel95 bar started with higher rights (as administrator) holds the place (error 5, access denied); this one exits"
+        }
     }
 }
 
@@ -1204,7 +1231,9 @@ pub fn run() -> u32 {
     }
     // What a helper needs to judge a report (GitHub issue 16), after the DPI awareness so the
     // screens' sizes are true ones (decisions.md, "When Bevel95 cannot start").
-    for line in bevel_core::start_failure::fact_lines(&bevel_winkit::start_facts::facts(bevel_winkit::start_facts::copy_kind())) {
+    for line in
+        bevel_core::start_failure::fact_lines(&bevel_winkit::start_facts::facts(bevel_winkit::start_facts::copy_kind()))
+    {
         log(&line);
     }
     let mut steps = bevel_core::start_failure::Steps::default();
@@ -1238,7 +1267,8 @@ pub fn run() -> u32 {
     // start until a look is chosen (the mark stays till then); settings.txt is left as it is. A
     // mark under the classic style is old: it goes, except at a first start (the welcome's), where
     // it is the style chosen in a welcome that failed: told, and kept until the welcome's OK.
-    let (style, tell) = theme::style_after_failure(settings.bar_style, crate::failsafe::marked(), crate::welcome_window::held());
+    let (style, tell) =
+        theme::style_after_failure(settings.bar_style, crate::failsafe::marked(), crate::welcome_window::held());
     if !tell {
         crate::failsafe::clear();
     }
@@ -1294,8 +1324,16 @@ pub fn run() -> u32 {
         other(register_class(instance, tip::TIP_CLASS, Some(tip::tip_proc)));
         other(register_class(instance, volume_popup::VOLUME_CLASS, Some(volume_popup::volume_proc)));
         other(register_class(instance, crate::tray_box::TRAY_BOX_CLASS, Some(crate::tray_box::box_proc)));
-        other(register_class(instance, crate::seven_volume::SEVEN_VOLUME_CLASS, Some(crate::seven_volume::seven_volume_proc)));
-        other(register_class(instance, crate::seven_network::SEVEN_NETWORK_CLASS, Some(crate::seven_network::seven_network_proc)));
+        other(register_class(
+            instance,
+            crate::seven_volume::SEVEN_VOLUME_CLASS,
+            Some(crate::seven_volume::seven_volume_proc),
+        ));
+        other(register_class(
+            instance,
+            crate::seven_network::SEVEN_NETWORK_CLASS,
+            Some(crate::seven_network::seven_network_proc),
+        ));
         other(register_class(instance, crate::jump_list::JUMP_CLASS, Some(crate::jump_list::jump_proc)));
         other(register_class(instance, crate::preview::PREVIEW_CLASS, Some(crate::preview::preview_proc)));
         other(register_class(instance, desktop::DESKTOP_CLASS, Some(desktop::desktop_proc)));
@@ -1452,6 +1490,7 @@ pub fn run() -> u32 {
             group: settings.group,
             quick_search: settings.quick_search,
             battery_percent: settings.battery_percent,
+            custom_window_borders: settings.custom_window_borders,
             seven_peek: settings.seven_peek,
             windows_display_settings: settings.windows_display_settings,
             seven_aero: settings.seven_aero,
@@ -1513,7 +1552,12 @@ pub fn run() -> u32 {
     // Lines back above them as they come up (brief 102).
     bevel_winkit::on_top::set(crate::monitor_lines::raise);
     let scale = settings.scale_of(settings.bar_style).map_or_else(|| "auto".to_string(), |s| s.label());
-    log(&format!("started: {} look in {}, scale setting {scale}, {:?}", theme.slug, settings.colors.title(), settings.options));
+    log(&format!(
+        "started: {} look in {}, scale setting {scale}, {:?}",
+        theme.slug,
+        settings.colors.title(),
+        settings.options
+    ));
     // The account's picture read in the background now, for the Start menu's first opening: only
     // under the XP and 7 styles, whose Start menus show it (reading it loads GDI+, its thread and
     // window, which the other looks never had).
@@ -1530,10 +1574,17 @@ pub fn run() -> u32 {
             log_win32("RegisterHotKey(Ctrl+Win+T)");
         }
         let key = bar_menu::DESKTOP_KEY;
-        let done = RegisterHotKey(bar, HOTKEY_DESKTOP, MOD_CONTROL | MOD_WIN | MOD_NOREPEAT, u32::from(bar_menu::DESKTOP_KEY_LETTER)) != 0;
+        let done = RegisterHotKey(
+            bar,
+            HOTKEY_DESKTOP,
+            MOD_CONTROL | MOD_WIN | MOD_NOREPEAT,
+            u32::from(bar_menu::DESKTOP_KEY_LETTER),
+        ) != 0;
         steps.record("hotkey Ctrl+Win+W", done, GetLastError());
         if !done {
-            log_win32(&format!("RegisterHotKey({key}) (another program holds it? The menus show the desktop's entry without it)"));
+            log_win32(&format!(
+                "RegisterHotKey({key}) (another program holds it? The menus show the desktop's entry without it)"
+            ));
         } else {
             DESKTOP_KEY.store(true, Ordering::SeqCst);
         }
@@ -1582,7 +1633,9 @@ pub fn run() -> u32 {
     // (At a first start the welcome shows the message over itself once it is open, so the welcome
     // does not hide it: `welcome_window::open`.)
     if TELL_FAILURE.load(Ordering::SeqCst) {
-        log("the last bar stopped with an error in a later Windows' style: this run is classic (settings.txt is as it was)");
+        log(
+            "the last bar stopped with an error in a later Windows' style: this run is classic (settings.txt is as it was)",
+        );
         if !crate::welcome_window::held() {
             crate::confirm_window::message("Bevel95", &crate::failsafe::message());
         }
@@ -1649,13 +1702,25 @@ fn wait_for_explorer_at_exit(code: u32) -> u32 {
                 EXIT_LOOK.as_millis() as u32,
                 windows_sys::Win32::UI::WindowsAndMessaging::QS_ALLINPUT,
             );
-            while windows_sys::Win32::UI::WindowsAndMessaging::PeekMessageW(&mut msg, null_mut(), 0, 0, windows_sys::Win32::UI::WindowsAndMessaging::PM_REMOVE) != 0 {
+            while windows_sys::Win32::UI::WindowsAndMessaging::PeekMessageW(
+                &mut msg,
+                null_mut(),
+                0,
+                0,
+                windows_sys::Win32::UI::WindowsAndMessaging::PM_REMOVE,
+            ) != 0
+            {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
         }
     };
-    let waited = wait_at_exit(|| began.elapsed(), explorer::first_window_answers_soon, || explorer::restore_unless_a_bar_runs(PLACE_NAME), pause);
+    let waited = wait_at_exit(
+        || began.elapsed(),
+        explorer::first_window_answers_soon,
+        || explorer::restore_unless_a_bar_runs(PLACE_NAME),
+        pause,
+    );
     let after = began.elapsed().as_millis();
     match waited {
         AtExit::Restored(restored) => {
@@ -1668,7 +1733,9 @@ fn wait_for_explorer_at_exit(code: u32) -> u32 {
             code
         }
         AtExit::NewBar => {
-            log(&format!("bar closed: after {after} ms a new bar holds the place; the record of Windows' taskbar's setting is its own now"));
+            log(&format!(
+                "bar closed: after {after} ms a new bar holds the place; the record of Windows' taskbar's setting is its own now"
+            ));
             code
         }
         AtExit::NotAnswered => {
@@ -1802,7 +1869,11 @@ pub fn set_clock_zone(zone: Option<&'static str>, dst: bool) {
     {
         log(&format!("could not save the clock's time zone to {}: {e}", crate::log::path_kind(&path)));
     }
-    log(&format!("Bevel95's clock now keeps {} ({})", zone.unwrap_or("the PC's zone"), if dst { "with daylight saving" } else { "standard time all year" }));
+    log(&format!(
+        "Bevel95's clock now keeps {} ({})",
+        zone.unwrap_or("the PC's zone"),
+        if dst { "with daylight saving" } else { "standard time all year" }
+    ));
     // SAFETY: our own window.
     unsafe { InvalidateRect(bar, null(), 0) };
 }
@@ -1876,7 +1947,8 @@ fn tooltip_date(day: &SYSTEMTIME, language: bevel_core::language::Language) -> S
     for name in locale.iter().map(|s| s.as_ptr()).chain([null()]) {
         // SAFETY: a live nul-terminated locale name or null for the user default, a valid date
         // and a writable buffer whose length is passed in UTF-16 units.
-        let n = unsafe { GetDateFormatEx(name, DATE_LONGDATE, day, null(), buf.as_mut_ptr(), buf.len() as i32, null()) };
+        let n =
+            unsafe { GetDateFormatEx(name, DATE_LONGDATE, day, null(), buf.as_mut_ptr(), buf.len() as i32, null()) };
         if n > 1 {
             return String::from_utf16_lossy(&buf[..n as usize - 1]).replace(['\u{202F}', '\u{A0}'], " ");
         }
@@ -1892,9 +1964,21 @@ fn short_date(offset: i64) -> String {
     let day = datetime_window::to_systemtime(clock_now(offset));
     // SAFETY: the buffer length is passed; null means the user's locale and its format.
     let n = unsafe {
-        GetDateFormatEx(null(), windows_sys::Win32::Globalization::DATE_SHORTDATE, &day, null(), buf.as_mut_ptr(), buf.len() as i32, null())
+        GetDateFormatEx(
+            null(),
+            windows_sys::Win32::Globalization::DATE_SHORTDATE,
+            &day,
+            null(),
+            buf.as_mut_ptr(),
+            buf.len() as i32,
+            null(),
+        )
     };
-    if n > 1 { String::from_utf16_lossy(&buf[..n as usize - 1]).replace(['\u{202F}', '\u{A0}'], " ") } else { String::new() }
+    if n > 1 {
+        String::from_utf16_lossy(&buf[..n as usize - 1]).replace(['\u{202F}', '\u{A0}'], " ")
+    } else {
+        String::new()
+    }
 }
 
 /// The main screen's rectangle and DPI.
@@ -1920,7 +2004,9 @@ fn primary_monitor() -> (RECT, u32) {
 /// screen's size (GetSystemMetrics), else its work area (SystemParametersInfoW). Logged in fixed
 /// words, once.
 fn primary_fallback() -> RECT {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SystemParametersInfoW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SystemParametersInfoW,
+    };
     static LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     // SAFETY: plain queries; a valid out-pointer.
     let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
@@ -1959,6 +2045,11 @@ fn show_ours(bar: HWND) {
     appbar::register(bar, WM_APPBAR.id());
     with_app(|app| app.ours = true);
     keys::set_active(true);
+    // External frames belong to the visible Bevel95 session. The companion is
+    // stopped when switching to Windows and is launched again on return.
+    if with_app(|app| app.custom_window_borders).unwrap_or(false) {
+        crate::window_frames::set_enabled_for(true, unsafe { GetCurrentProcessId() });
+    }
     reposition_anew(bar);
     refresh(bar);
     // Windows 3.1 has no taskbar: the bar's window stays hidden and reserves nothing (`reposition`).
@@ -2016,7 +2107,11 @@ pub fn sync_desktop() {
             xp_upscaled: app.xp_upscaled,
             // The XP desktop: XP's Display Properties' choice ((None), Bliss or the person's own
             // picture; `xp_desktop::ground_for`).
-            background: if app.bar_style == theme::BarStyle::Xp { crate::display_window::xp_choice() } else { crate::display_window::choice(app.era) },
+            background: if app.bar_style == theme::BarStyle::Xp {
+                crate::display_window::xp_choice()
+            } else {
+                crate::display_window::choice(app.era)
+            },
             picture: None,
             win31: app.bar_style.is_bar_less(),
         })
@@ -2048,7 +2143,11 @@ fn set_desktop(on: bool) {
         return;
     }
     save_setting("desktop", if on { "yes" } else { "no" });
-    log(if on { "desktop: switched on" } else { "desktop: switched off (the bar's Bevel95 menu, its key or Bevel95 Settings brings it back)" });
+    log(if on {
+        "desktop: switched on"
+    } else {
+        "desktop: switched off (the bar's Bevel95 menu, its key or Bevel95 Settings brings it back)"
+    });
     sync_desktop();
     properties_window::desktop_changed(on);
     crate::welcome_window::look_changed();
@@ -2140,7 +2239,9 @@ fn xp_refuses(what: &str) -> bool {
     };
     if !SAID.swap(true, Ordering::SeqCst) {
         let name = theme::look_title(Era::Win2000, style);
-        log(&format!("{what}: ignored under the {name} style (it shows nothing there; choose a classic look first; said once)"));
+        log(&format!(
+            "{what}: ignored under the {name} style (it shows nothing there; choose a classic look first; said once)"
+        ));
     }
     true
 }
@@ -2155,7 +2256,8 @@ fn run_desktop_command(code: usize, by_keyboard: bool, ticket: u32) {
     // A live test's command (`desktop::WM_TEST_COMMAND`): only what acts on test items, and its
     // Paste and Undo take test items only (the third safety review of 2026-11-18, C4).
     if desktop::is_test_ticket(ticket) {
-        let allowed = DesktopCommand::from_code(code).is_some_and(|c| desktop::test_command_allowed(c, !desktop::targets_of(ticket).is_empty()));
+        let allowed = DesktopCommand::from_code(code)
+            .is_some_and(|c| desktop::test_command_allowed(c, !desktop::targets_of(ticket).is_empty()));
         if !allowed {
             log("desktop: a test's command was refused (it would not act on test items only)");
             return;
@@ -2171,7 +2273,10 @@ fn run_desktop_command_now(code: usize, by_keyboard: bool, ticket: u32) {
     let command = DesktopCommand::from_code(code);
     let targets = desktop::targets_of(ticket);
     if let Some(c) = command
-        && matches!(c, Open | Explore | Cut | Copy | CreateShortcut | Delete | Rename | ItemProperties | EmptyRecycleBin)
+        && matches!(
+            c,
+            Open | Explore | Cut | Copy | CreateShortcut | Delete | Rename | ItemProperties | EmptyRecycleBin
+        )
     {
         let kinds: Vec<_> = targets.iter().map(|t| t.kind).collect();
         let offered = bevel_core::desktop::desktop_item_entries(&kinds).contains(&Some(c));
@@ -2192,8 +2297,14 @@ fn run_desktop_command_now(code: usize, by_keyboard: bool, ticket: u32) {
             if let [one] = targets.as_slice()
                 && one.kind == bevel_core::desktop::ItemKind::File
             {
-                let verb = if c == RunAsAdmin { bevel_core::elevate::Verb::Admin } else { bevel_core::elevate::Verb::OtherUser };
-                bevel_winkit::elevate::start_or(one.id.clone(), verb, 0, || log("desktop: the icon chosen cannot be run that way now; nothing was started"));
+                let verb = if c == RunAsAdmin {
+                    bevel_core::elevate::Verb::Admin
+                } else {
+                    bevel_core::elevate::Verb::OtherUser
+                };
+                bevel_winkit::elevate::start_or(one.id.clone(), verb, 0, || {
+                    log("desktop: the icon chosen cannot be run that way now; nothing was started")
+                });
             }
         }
         Some(Open) => targets.into_iter().for_each(|t| desktop::open_item(t.id)),
@@ -2291,7 +2402,11 @@ fn refresh(bar: HWND) {
         .collect();
     // The windows' large pictures, under XP and 7 only (asked as the small ones are).
     let new_big: Vec<(u64, Option<Icon>)> = if later {
-        hwnds.iter().filter(|&&h| !known_big.contains(&(h as u64))).map(|&h| (h as u64, window_list::window_big_icon(h))).collect()
+        hwnds
+            .iter()
+            .filter(|&&h| !known_big.contains(&(h as u64)))
+            .map(|&h| (h as u64, window_list::window_big_icon(h)))
+            .collect()
     } else {
         Vec::new()
     };
@@ -2392,7 +2507,9 @@ thread_local! {
 /// a double click on it).
 fn pinned_start_due(link: &str, now: std::time::Instant) -> bool {
     // SAFETY: a plain query.
-    let wait = std::time::Duration::from_millis(u64::from(unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() }));
+    let wait = std::time::Duration::from_millis(u64::from(unsafe {
+        windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime()
+    }));
     PINNED_STARTED.with(|s| {
         let mut s = s.borrow_mut();
         let due = bevel_core::seven_bar::start_due(s.as_ref().map(|(l, at)| (l.as_str(), *at)), link, now, wait);
@@ -2465,7 +2582,9 @@ fn set_pointer(bar: HWND, now: Option<bevel_core::paint::PointerPart>) {
             Some(bevel_core::paint::PointerPart::Task(t)) => Some(t),
             _ => None,
         });
-        if matches!(now, Some(bevel_core::paint::PointerPart::ShowDesktop)) && with_app(|app| app.aero_glass() && app.seven_peek).unwrap_or(false) {
+        if matches!(now, Some(bevel_core::paint::PointerPart::ShowDesktop))
+            && with_app(|app| app.aero_glass() && app.seven_peek).unwrap_or(false)
+        {
             crate::peek::rest(crate::peek::Target::Desktop);
         } else {
             crate::peek::leave(true);
@@ -2480,7 +2599,9 @@ pub fn resting_task() -> Option<usize> {
     // found again among the buttons now (`tasks::shown_target`; an outside review of 2026-12-12,
     // finding 24).
     with_app(|app| match app.pointer {
-        Some(bevel_core::paint::PointerPart::Task(t)) if !app.pointer_down && !app.seven_dragging() && app.menus.is_empty() => {
+        Some(bevel_core::paint::PointerPart::Task(t))
+            if !app.pointer_down && !app.seven_dragging() && app.menus.is_empty() =>
+        {
             tasks::shown_target(&app.shown_tasks, &app.groups, t)
         }
         _ => None,
@@ -2525,7 +2646,10 @@ fn follow_light(bar: HWND) {
     let moved = with_app(|app| {
         let x = app.pointer_x;
         let under = app.pointer;
-        let g = app.glow.iter_mut().find(|g| Some(g.0) == under && matches!(g.0, bevel_core::paint::PointerPart::Task(_)))?;
+        let g = app
+            .glow
+            .iter_mut()
+            .find(|g| Some(g.0) == under && matches!(g.0, bevel_core::paint::PointerPart::Task(_)))?;
         (g.2 != x).then(|| g.2 = x)
     })
     .flatten()
@@ -2587,7 +2711,11 @@ fn seven_extra_at(x: i32, y: i32) -> Option<SevenExtra> {
 /// Whether Shift is held now.
 fn shift_held() -> bool {
     // SAFETY: a plain query.
-    unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(i32::from(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT)) < 0 }
+    unsafe {
+        windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(i32::from(
+            windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT,
+        )) < 0
+    }
 }
 
 /// The program of Windows 7's slot under a point in the bar window, for its Jump List: a running
@@ -2597,7 +2725,8 @@ fn jump_program(x: i32, y: i32) -> Option<crate::jump_list::Program> {
         let file = std::path::Path::new(link).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         bevel_core::quick_launch::shortcut_tooltip(&file).to_string()
     };
-    let links = with_app(|app| app.ql.shortcuts.iter().map(|s| s.path.display().to_string()).collect::<Vec<_>>()).unwrap_or_default();
+    let links = with_app(|app| app.ql.shortcuts.iter().map(|s| s.path.display().to_string()).collect::<Vec<_>>())
+        .unwrap_or_default();
     if let Some(index) = task_at(x, y) {
         let (key, label, windows, slot, icon) = with_app(|app| {
             let g = app.groups.get(index)?;
@@ -2633,8 +2762,18 @@ fn jump_program(x: i32, y: i32) -> Option<crate::jump_list::Program> {
     })
     .flatten()?;
     let side = with_app(|app| jump_side(app)).flatten();
-    let icon = side.and_then(|side| crate::seven_store::picture_at_or_default(&link, side)).or_else(|| crate::seven_store::picture_or_default(&link));
-    Some(crate::jump_list::Program { name: link_name(&link), icon, start: link.clone(), file: None, pinned: Some(link), windows: Vec::new(), slot })
+    let icon = side
+        .and_then(|side| crate::seven_store::picture_at_or_default(&link, side))
+        .or_else(|| crate::seven_store::picture_or_default(&link));
+    Some(crate::jump_list::Program {
+        name: link_name(&link),
+        icon,
+        start: link.clone(),
+        file: None,
+        pinned: Some(link),
+        windows: Vec::new(),
+        slot,
+    })
 }
 
 /// The size of a program's picture in its Jump List where it is drawn sharp and larger than the
@@ -2674,7 +2813,10 @@ fn scroll_tasks(bar: HWND, arrow: ScrollArrow) {
 
 /// Whether a point in the bar window (screen pixels from its corner) is on the Start button.
 fn on_start_button(x: i32, y: i32) -> bool {
-    with_app(|app| app.layout.as_ref().is_some_and(|l| l.start.contains(app.bar_scale().old(x), app.bar_scale().old(y)))).unwrap_or(false)
+    with_app(|app| {
+        app.layout.as_ref().is_some_and(|l| l.start.contains(app.bar_scale().old(x), app.bar_scale().old(y)))
+    })
+    .unwrap_or(false)
 }
 
 /// The notification icon under a point in the bar window (screen pixels from its corner).
@@ -2699,19 +2841,27 @@ fn on_tray_arrow(x: i32, y: i32) -> bool {
 
 /// Whether a point in the bar window is on the notification area (its icons, arrow and clock).
 fn on_well(x: i32, y: i32) -> bool {
-    with_app(|app| app.layout.as_ref().is_some_and(|l| l.well.contains(app.bar_scale().old(x), app.bar_scale().old(y)))).unwrap_or(false)
+    with_app(|app| app.layout.as_ref().is_some_and(|l| l.well.contains(app.bar_scale().old(x), app.bar_scale().old(y))))
+        .unwrap_or(false)
 }
 
 /// Whether a point in the bar window is on Windows 7's language button.
 fn on_language(x: i32, y: i32) -> bool {
-    with_app(|app| app.layout.as_ref().and_then(|l| l.language).is_some_and(|r| r.contains(app.bar_scale().old(x), app.bar_scale().old(y))))
-        .unwrap_or(false)
+    with_app(|app| {
+        app.layout
+            .as_ref()
+            .and_then(|l| l.language)
+            .is_some_and(|r| r.contains(app.bar_scale().old(x), app.bar_scale().old(y)))
+    })
+    .unwrap_or(false)
 }
 
 /// Whether a point in the bar window is on the clock.
 fn on_clock(x: i32, y: i32) -> bool {
     with_app(|app| {
-        app.layout.as_ref().is_some_and(|l| l.clock.w > 0 && l.clock.contains(app.bar_scale().old(x), app.bar_scale().old(y)))
+        app.layout
+            .as_ref()
+            .is_some_and(|l| l.clock.w > 0 && l.clock.contains(app.bar_scale().old(x), app.bar_scale().old(y)))
     })
     .unwrap_or(false)
 }
@@ -2719,7 +2869,8 @@ fn on_clock(x: i32, y: i32) -> bool {
 /// The Quick Launch icon under a point in the bar window (screen pixels from its corner), as its
 /// place on the band.
 fn quick_at(x: i32, y: i32) -> Option<usize> {
-    with_app(|app| app.layout.as_ref()?.quick.as_ref()?.button_at(app.bar_scale().old(x), app.bar_scale().old(y))).flatten()
+    with_app(|app| app.layout.as_ref()?.quick.as_ref()?.button_at(app.bar_scale().old(x), app.bar_scale().old(y)))
+        .flatten()
 }
 
 /// Whether a point in the bar window is on the Quick Launch band's own part (its lines, grips and
@@ -2750,7 +2901,8 @@ fn set_quick_hot(bar: HWND, hot: Option<usize>) {
 /// What part of the Quick Launch band is under a point in the bar window (screen pixels from its
 /// corner): an icon, an overflow control (98's arrows, 2000's "»"), the grip before the task buttons.
 fn quick_part_at(x: i32, y: i32) -> Option<bevel_core::quick_launch::Part> {
-    with_app(|app| app.layout.as_ref()?.quick.as_ref()?.part_at(app.bar_scale().old(x), app.bar_scale().old(y))).flatten()
+    with_app(|app| app.layout.as_ref()?.quick.as_ref()?.part_at(app.bar_scale().old(x), app.bar_scale().old(y)))
+        .flatten()
 }
 
 /// The overflow control under the pointer is drawn with its ring (`None`: none); repainted when
@@ -2786,7 +2938,11 @@ fn press_quick_part(bar: HWND, x: i32, y: i32, list_was_open: bool) -> bool {
                 let Some(band) = app.layout.as_ref().and_then(|l| l.quick.as_ref()) else {
                     return;
                 };
-                app.ql.scroll = if c == Control::Left { ql::scroll_left(band.scroll) } else { ql::scroll_right(band.scroll, band.max_scroll) };
+                app.ql.scroll = if c == Control::Left {
+                    ql::scroll_left(band.scroll)
+                } else {
+                    ql::scroll_right(band.scroll, band.max_scroll)
+                };
                 app.ql.pressed_control = Some(c);
             });
             // SAFETY: our own window; capture lets us see the release even off the bar.
@@ -2840,7 +2996,10 @@ fn end_quick_drag(bar: HWND, why: &str) -> bool {
     };
     if let Some(w) = width {
         let saved = quick_launch::save_width(w);
-        log(&format!("quick launch: the band's grip was dragged ({why}); its width is now {w}{}", if saved { "" } else { " (not saved)" }));
+        log(&format!(
+            "quick launch: the band's grip was dragged ({why}); its width is now {w}{}",
+            if saved { "" } else { " (not saved)" }
+        ));
     }
     // SAFETY: our own window.
     unsafe { InvalidateRect(bar, null(), 0) };
@@ -2886,7 +3045,9 @@ fn give_back_mouse(bar: HWND) {
 /// question, as the desktop's Delete does; Properties is Windows' own window for the shortcut.
 pub fn quick_item_command(target: &quick_launch::Target, entry: bevel_core::quick_launch::IconEntry) {
     use bevel_core::quick_launch::IconEntry;
-    let Some((browser, mail)) = with_app(|app| app.ql.holds(target).then(|| (app.ql.browser.clone(), app.ql.mail.clone()))).flatten() else {
+    let Some((browser, mail)) =
+        with_app(|app| app.ql.holds(target).then(|| (app.ql.browser.clone(), app.ql.mail.clone()))).flatten()
+    else {
         log("quick launch: a menu's command was refused (its icon is no longer on the band)");
         return;
     };
@@ -2896,7 +3057,8 @@ pub fn quick_item_command(target: &quick_launch::Target, entry: bevel_core::quic
         // (quick-launch.txt), No does nothing. Switching Quick Launch off and on brings it back.
         (IconEntry::Delete, quick_launch::Target::Builtin(b)) => {
             let b = *b;
-            let Some(name) = with_app(|app| app.band_look().tooltip(b).lines().next().unwrap_or_default().to_string()) else {
+            let Some(name) = with_app(|app| app.band_look().tooltip(b).lines().next().unwrap_or_default().to_string())
+            else {
                 return;
             };
             let question = bevel_core::delete_confirm::Question::RemoveFromBand(name);
@@ -3076,9 +3238,7 @@ fn show_tip(bar: HWND) {
     let text = match target {
         // The speaker's tooltip, as Windows 2000 shows it.
         Hover::Tray(key) if tray::is_volume(key) => Some(bevel_core::language::tr("Volume").to_string()),
-        Hover::Tray(NETWORK_KEY) => {
-            with_app(|app| bevel_core::status::network_tooltip(app.era, &app.network))
-        }
+        Hover::Tray(NETWORK_KEY) => with_app(|app| bevel_core::status::network_tooltip(app.era, &app.network)),
         Hover::Tray(POWER_KEY) => with_app(|app| bevel_core::status::power_tooltip(app.era, &app.power)),
         Hover::Tray(key) => tray::tooltip_of(key),
         Hover::Clock => Some(long_date(with_app(|app| app.clock_offset).unwrap_or(0))),
@@ -3122,7 +3282,8 @@ fn press_tray(bar: HWND, key: tray::Key, button: tray::Button) {
     // GitHub issue 13); its program hears of the press only at the release. Under Basic, as main:
     // at the press.
     let mut held = false;
-    if crate::aero_only::press_heard(aero_now(), button == tray::Button::Left) == crate::aero_only::PressHeard::AtRelease
+    if crate::aero_only::press_heard(aero_now(), button == tray::Button::Left)
+        == crate::aero_only::PressHeard::AtRelease
         && let Some(icon) = tray_on_screen().and_then(|(_, _, row)| row.into_iter().find(|(k, _)| *k == key))
     {
         crate::tray_drag::press(bar, key, bevel_core::seven::tray_drag::Place::Bar, cursor(), icon.1);
@@ -3220,7 +3381,8 @@ fn status_click(bar: HWND, key: tray::Key, button: tray::Button) {
                 // Under Aero, Windows 7's network flyout; Shift+click always Windows' own list.
                 // Windows 7 Basic and the other looks as main: Windows' own list.
                 (true, false) => {
-                    let flyout = crate::aero_only::network_click(aero_now(), shift_held()) == crate::aero_only::NetworkClick::SevenFlyout;
+                    let flyout = crate::aero_only::network_click(aero_now(), shift_held())
+                        == crate::aero_only::NetworkClick::SevenFlyout;
                     if !flyout || !crate::seven_network::open(bar) {
                         window_list::launch(status::WIFI_LIST);
                     }
@@ -3273,11 +3435,19 @@ fn speaker_double_click() -> bool {
 /// late is counted in the log.
 fn press_time() -> u32 {
     // SAFETY: plain queries.
-    let (at, now) = unsafe { (windows_sys::Win32::UI::WindowsAndMessaging::GetMessageTime() as u32, windows_sys::Win32::System::SystemInformation::GetTickCount()) };
+    let (at, now) = unsafe {
+        (
+            windows_sys::Win32::UI::WindowsAndMessaging::GetMessageTime() as u32,
+            windows_sys::Win32::System::SystemInformation::GetTickCount(),
+        )
+    };
     let late = now.wrapping_sub(at);
     if late > 250 && late < 60_000 {
         static LATE: AtomicU32 = AtomicU32::new(0);
-        bevel_winkit::log::counted(&LATE, &format!("bar: a click was read {late} ms after it happened; told by its own time"));
+        bevel_winkit::log::counted(
+            &LATE,
+            &format!("bar: a click was read {late} ms after it happened; told by its own time"),
+        );
     }
     at
 }
@@ -3291,8 +3461,12 @@ fn within_double_click(earlier: u32, now: u32) -> bool {
 /// Asks for a WM_MOUSELEAVE when the pointer leaves the bar (once per visit).
 fn arm_leave(bar: HWND) {
     if with_app(|app| !std::mem::replace(&mut app.tracking, true)).unwrap_or(false) {
-        let mut track =
-            TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: bar, dwHoverTime: 0 };
+        let mut track = TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: bar,
+            dwHoverTime: 0,
+        };
         // SAFETY: a correctly sized struct for our own window.
         unsafe { TrackMouseEvent(&mut track) };
     }
@@ -3326,7 +3500,9 @@ pub fn seven_start_place(item: bevel_core::seven_start::Item) -> Option<String> 
     use bevel_core::xp_start::{Item as XpItem, Right as XpRight};
     let xp = |r: XpRight| xp_start_place(XpItem::Right(r));
     match item {
-        Item::User => Some(bevel_winkit::shell::profile_folder().map_or("shell:Profile".into(), |p| p.display().to_string())),
+        Item::User => {
+            Some(bevel_winkit::shell::profile_folder().map_or("shell:Profile".into(), |p| p.display().to_string()))
+        }
         Item::Right(Right::Documents) => xp(XpRight::MyDocuments),
         Item::Right(Right::Pictures) => xp(XpRight::MyPictures),
         Item::Right(Right::Music) => xp(XpRight::MyMusic),
@@ -3409,7 +3585,9 @@ fn win_number(bar: HWND, slot: usize, mods: bevel_core::win_number::Mods) {
     match with_app(|app| app.bar_style) {
         Some(theme::BarStyle::Seven) => seven_number(bar, slot, mods),
         // (The hook takes only the plain keys in these looks: anything else was Windows'.)
-        Some(style @ (theme::BarStyle::Classic | theme::BarStyle::Xp | theme::BarStyle::Win31)) if mods == Mods::Plain => {
+        Some(style @ (theme::BarStyle::Classic | theme::BarStyle::Xp | theme::BarStyle::Win31))
+            if mods == Mods::Plain =>
+        {
             // The buttons in the bar's order, the whole list (every row, every scrolled-away part);
             // 3.1: the windows the Task List lists, each its own, in the bar's steady order (the Task
             // List puts the window in front first, which would move the numbers at every switch).
@@ -3462,7 +3640,10 @@ fn seven_number(bar: HWND, slot: usize, mods: bevel_core::win_number::Mods) {
             Some(l) => crate::seven_store::slot_program(l),
             None => Some(id.clone()),
         };
-        let windows = program.and_then(|p| app.groups.iter().find(|g| g.key.eq_ignore_ascii_case(&p))).map(|g| g.windows.clone()).unwrap_or_default();
+        let windows = program
+            .and_then(|p| app.groups.iter().find(|g| g.key.eq_ignore_ascii_case(&p)))
+            .map(|g| g.windows.clone())
+            .unwrap_or_default();
         // A running program's slot whose last window closed since the last paint is no slot any more
         // (it must not start the program just closed; the review of 2026-12-19).
         if link.is_none() && windows.is_empty() {
@@ -3526,7 +3707,10 @@ fn seven_number(bar: HWND, slot: usize, mods: bevel_core::win_number::Mods) {
                     popup::close(false);
                     crate::jump_list::open(bar, program);
                 }
-                None => log(&format!("Win+Alt+number: slot {} is not shown on this page of the bar; no Jump List", slot + 1)),
+                None => log(&format!(
+                    "Win+Alt+number: slot {} is not shown on this page of the bar; no Jump List",
+                    slot + 1
+                )),
             }
         }
     }
@@ -3549,7 +3733,10 @@ fn explore_my_computer() {
                 // SAFETY: a plain call naming the child just started.
                 if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(child.id()) } == 0 {
                     static REFUSED: AtomicU32 = AtomicU32::new(0);
-                    bevel_winkit::log::counted(&REFUSED, "Win+E: Windows did not let the bar hand the front to the folder program; it comes forward by itself");
+                    bevel_winkit::log::counted(
+                        &REFUSED,
+                        "Win+E: Windows did not let the bar hand the front to the folder program; it comes forward by itself",
+                    );
                 }
                 return log("Win+E: Bevel95's Windows Explorer on My Computer");
             }
@@ -3585,7 +3772,9 @@ pub fn xp_explorer() {
         }
         match c.args(bevel_winkit::log::flag_for(&exe)).spawn() {
             Ok(_) => return log("Windows Explorer (XP): Bevel95's folder window"),
-            Err(e) => log(&format!("Windows Explorer (XP): could not start the folder windows ({e}); Windows' Explorer opens")),
+            Err(e) => log(&format!(
+                "Windows Explorer (XP): could not start the folder windows ({e}); Windows' Explorer opens"
+            )),
         }
     }
     // Windows' own Explorer, by its whole path, on My Documents with its folder pane.
@@ -3717,8 +3906,7 @@ const ACTIVATE_CHECK: Duration = Duration::from_millis(500);
 /// is still not in front half a second later is logged, with its class and program file but
 /// no title, so a button that "does nothing" leaves evidence.
 fn check_activated() {
-    let Some((id, _)) =
-        with_app(|app| app.activated.take_if(|(_, at)| at.elapsed() >= ACTIVATE_CHECK)).flatten()
+    let Some((id, _)) = with_app(|app| app.activated.take_if(|(_, at)| at.elapsed() >= ACTIVATE_CHECK)).flatten()
     else {
         return;
     };
@@ -3825,9 +4013,15 @@ const SEVEN_DRAG_THRESHOLD: i32 = 8;
 /// Windows 7's slots shown in `l`, left to right: each one's place and who it is (a pinned
 /// shortcut's file, else the program file of a running program not pinned).
 fn seven_row(app: &App, l: &BarLayout) -> Vec<(Rect, String)> {
-    let mut row: Vec<(Rect, String)> = l.pinned.iter().zip(&app.ql.shortcuts).map(|(r, s)| (*r, s.path.display().to_string())).collect();
-    let running: Vec<(Rect, String)> =
-        l.tasks.iter().zip(&app.groups).filter(|(r, _)| !row.iter().any(|(p, _)| p == *r)).map(|(r, g)| (*r, g.key.clone())).collect();
+    let mut row: Vec<(Rect, String)> =
+        l.pinned.iter().zip(&app.ql.shortcuts).map(|(r, s)| (*r, s.path.display().to_string())).collect();
+    let running: Vec<(Rect, String)> = l
+        .tasks
+        .iter()
+        .zip(&app.groups)
+        .filter(|(r, _)| !row.iter().any(|(p, _)| p == *r))
+        .map(|(r, g)| (*r, g.key.clone()))
+        .collect();
     row.extend(running);
     row.retain(|(r, _)| r.w > 0);
     row.sort_by_key(|(r, _)| r.x);
@@ -3920,8 +4114,15 @@ fn save_seven_order() {
     let Some(order) = with_app(|app| app.seven_order.clone()) else {
         return;
     };
-    let text: String = order.iter().map(|id| format!("{id}
-")).collect();
+    let text: String = order
+        .iter()
+        .map(|id| {
+            format!(
+                "{id}
+"
+            )
+        })
+        .collect();
     if let Err(e) = state_file::save(&seven_order_file(), &text)
         && !state_file::is_read_only(&e)
     {
@@ -4103,6 +4304,7 @@ fn show_windows_taskbar(bar: HWND) {
     // A stretch of the 3.1 style ends here: the way back starts Program Manager again (finding 2).
     crate::win31::stretch_ended();
     keys::set_active(false);
+    crate::window_frames::set_enabled_for(false, unsafe { GetCurrentProcessId() });
     crate::glass::unwatch();
     // Windows' taskbar is asked to show FIRST (posted calls: nothing waits), before the bar hides
     // and before the calls that wait on Explorer (the strip given back, the setting put back): a
@@ -4184,7 +4386,8 @@ fn settle_owed(bar: HWND, ours: bool) {
             // does (the sixth round, item 1: through the stand-in it may never take); a bar that
             // reserves nothing (its Auto hide, 3.1) only gives the strip back.
             let reserves = with_app(|app| {
-                bevel_core::bar_place::stand(app.bar_style, app.options.auto_hide) == bevel_core::bar_place::Stand::Reserves
+                bevel_core::bar_place::stand(app.bar_style, app.options.auto_hide)
+                    == bevel_core::bar_place::Stand::Reserves
             })
             .unwrap_or(false);
             if reserves {
@@ -4337,7 +4540,12 @@ fn reposition_with(bar: HWND, afresh: bool) {
     unsafe { KillTimer(bar, SLIDE) };
     let rc = if options.auto_hide {
         appbar::remove(bar);
-        RECT { left: monitor.left, top: monitor.bottom - shown, right: monitor.right, bottom: monitor.bottom - shown + height }
+        RECT {
+            left: monitor.left,
+            top: monitor.bottom - shown,
+            right: monitor.right,
+            bottom: monitor.bottom - shown + height,
+        }
     } else {
         // One step on the registration Windows has: a new height is ABM_QUERYPOS and ABM_SETPOS
         // alone, to Explorer itself (`appbar::reserve`; 2026-12-15).
@@ -4396,7 +4604,8 @@ fn over_side_taskbar(monitor: RECT, granted: RECT) -> RECT {
     // Only over a taskbar Bevel95 has hidden: a visible one (a moment after Explorer's restart, before
     // the tick hides it again) is never covered by the bar.
     // SAFETY: plain queries of another process's window (nothing is sent to it); a stale handle fails.
-    let taskbar = (!tray.is_null() && unsafe { IsWindowVisible(tray) == 0 && GetWindowRect(tray, &mut r) != 0 }).then_some(r);
+    let taskbar =
+        (!tray.is_null() && unsafe { IsWindowVisible(tray) == 0 && GetWindowRect(tray, &mut r) != 0 }).then_some(r);
     let edges = |r: RECT| Edges { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
     let out = bevel_core::bar_place::over_side_taskbar(edges(monitor), edges(granted), taskbar.map(edges));
     let rc = RECT { left: out.left, top: out.top, right: out.right, bottom: out.bottom };
@@ -4535,7 +4744,8 @@ fn clip_to_screen(bar: HWND, rc: &RECT, monitor: &RECT) {
 /// Before the Start menu opens from the keyboard: an auto-hidden bar comes up at once, and a
 /// bar that is not always on top comes in front of the other windows.
 fn bring_up(bar: HWND) {
-    let Some((options, hidden)) = with_app(|app| (app.options, app.shown_px < app.bar_scale().len(app.bar_rows()))) else {
+    let Some((options, hidden)) = with_app(|app| (app.options, app.shown_px < app.bar_scale().len(app.bar_rows())))
+    else {
         return;
     };
     if with_app(|app| app.bar_style.is_bar_less()).unwrap_or(false) {
@@ -4629,6 +4839,16 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
     if values.start_with_windows != autostart::is_on() {
         autostart::set(values.start_with_windows);
     }
+    if with_app(|app| {
+        std::mem::replace(&mut app.custom_window_borders, values.custom_window_borders) != values.custom_window_borders
+    })
+    .unwrap_or(false)
+    {
+        save_setting("custom_window_borders", if values.custom_window_borders { "yes" } else { "no" });
+        let enabled = values.custom_window_borders && with_app(|app| app.ours).unwrap_or(false);
+        crate::window_frames::set_enabled_for(enabled, unsafe { GetCurrentProcessId() });
+        log(&format!("custom window borders are now {}", if values.custom_window_borders { "on" } else { "off" }));
+    }
     // XP's Hide inactive icons (GitHub issue 13): written only when changed, as battery_percent.
     if with_app(|app| app.options.hide_inactive != values.options.hide_inactive).unwrap_or(false) {
         save_setting("hide_inactive", if values.options.hide_inactive { "yes" } else { "no" });
@@ -4654,6 +4874,7 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
             start: values.start,
             desktop: values.desktop,
             group: values.group,
+            custom_window_borders: values.custom_window_borders,
             ..Config::default()
         };
         let path = data_dir().join("settings.txt");
@@ -4675,7 +4896,9 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
         ));
     }
     set_programs_shown(values.programs);
-    if with_app(|app| std::mem::replace(&mut app.windows_key, values.windows_key) != values.windows_key).unwrap_or(false) {
+    if with_app(|app| std::mem::replace(&mut app.windows_key, values.windows_key) != values.windows_key)
+        .unwrap_or(false)
+    {
         save_setting("windows_key", values.windows_key.setting());
         log(&format!("the Windows key now opens {}", values.windows_key.setting()));
     }
@@ -4706,7 +4929,8 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
     }
     // Written only when changed, so a settings.txt that never had the line does not get one.
     let battery_percent = values.battery_percent;
-    if with_app(|app| std::mem::replace(&mut app.battery_percent, battery_percent) != battery_percent).unwrap_or(false) {
+    if with_app(|app| std::mem::replace(&mut app.battery_percent, battery_percent) != battery_percent).unwrap_or(false)
+    {
         save_setting("battery_percent", if battery_percent { "yes" } else { "no" });
         log(&format!("the battery's percentage is now {}", if battery_percent { "shown" } else { "hidden" }));
     }
@@ -4727,9 +4951,14 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
     }
     // Written only when changed, as the battery's.
     let windows_display = values.windows_display;
-    if with_app(|app| std::mem::replace(&mut app.windows_display_settings, windows_display) != windows_display).unwrap_or(false) {
+    if with_app(|app| std::mem::replace(&mut app.windows_display_settings, windows_display) != windows_display)
+        .unwrap_or(false)
+    {
         save_setting("windows_display_settings", if windows_display { "yes" } else { "no" });
-        log(&format!("the desktop's Properties now opens {}", if windows_display { "Windows' display settings" } else { "Display Properties" }));
+        log(&format!(
+            "the desktop's Properties now opens {}",
+            if windows_display { "Windows' display settings" } else { "Display Properties" }
+        ));
     }
     // XP above size 1: exactly as it was, or upscaled from the masters (brief 121).
     let up = values.xp_upscaled;
@@ -4747,7 +4976,9 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
     // The 7 style above size 1 (2026-12-15): drawn exactly as it was or sharp from the masters, and
     // its letters there; written only when changed, the bar painted anew.
     let (up, smooth) = (values.seven_upscaled, values.seven_smooth_letters);
-    let was = with_app(|app| (std::mem::replace(&mut app.seven_upscaled, up), std::mem::replace(&mut app.seven_smooth_letters, smooth)));
+    let was = with_app(|app| {
+        (std::mem::replace(&mut app.seven_upscaled, up), std::mem::replace(&mut app.seven_smooth_letters, smooth))
+    });
     if let Some((was_up, was_smooth)) = was
         && (was_up, was_smooth) != (up, smooth)
     {
@@ -4757,7 +4988,11 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
         if was_smooth != smooth {
             save_setting("seven_letters", if smooth { "smooth" } else { "original" });
         }
-        log(&format!("7 above size 1: {}, {} letters", if up { "upscaled" } else { "exact" }, if smooth { "smooth" } else { "original" }));
+        log(&format!(
+            "7 above size 1: {}, {} letters",
+            if up { "upscaled" } else { "exact" },
+            if smooth { "smooth" } else { "original" }
+        ));
         // The 7 skin's windows (the property sheets, Connect to a Network) lay their parts from the
         // masters by the same choice (stage 8).
         bevel_core::aero_controls::set_upscaled(up);
@@ -4768,7 +5003,9 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
     }
     // The Vista style's same two (2026-12-15, its own values): the bar and the orb's cap anew.
     let (up, smooth) = (values.vista_upscaled, values.vista_smooth_letters);
-    let was = with_app(|app| (std::mem::replace(&mut app.vista_upscaled, up), std::mem::replace(&mut app.vista_smooth_letters, smooth)));
+    let was = with_app(|app| {
+        (std::mem::replace(&mut app.vista_upscaled, up), std::mem::replace(&mut app.vista_smooth_letters, smooth))
+    });
     if let Some((was_up, was_smooth)) = was
         && (was_up, was_smooth) != (up, smooth)
     {
@@ -4778,7 +5015,11 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
         if was_smooth != smooth {
             save_setting("vista_letters", if smooth { "smooth" } else { "original" });
         }
-        log(&format!("Vista above size 1: {}, {} letters", if up { "upscaled" } else { "exact" }, if smooth { "smooth" } else { "original" }));
+        log(&format!(
+            "Vista above size 1: {}, {} letters",
+            if up { "upscaled" } else { "exact" },
+            if smooth { "smooth" } else { "original" }
+        ));
         // Vista's dress round Bevel95's windows by the same choice (2026-12-16).
         bevel_core::aero_controls::set_vista_upscaled(up);
         let seven_smooth = with_app(|app| app.seven_smooth_letters).unwrap_or(true);
@@ -4838,8 +5079,12 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
     }
     // Each style its own size: a change of style takes the new style's, and a size chosen in the
     // same Apply goes to the new style after the switch (`properties::size_goes`).
-    let style_changes = with_app(|app| app.era != values.era || app.bar_style != values.bar_style || (style_chosen && app.saved_style != values.bar_style))
-        .unwrap_or(false);
+    let style_changes = with_app(|app| {
+        app.era != values.era
+            || app.bar_style != values.bar_style
+            || (style_chosen && app.saved_style != values.bar_style)
+    })
+    .unwrap_or(false);
     let size_differs = || with_app(|app| app.scale.quarters() != values.scale.quarters()).unwrap_or(false);
     let goes = bevel_core::properties::size_goes(style_changes, size_chosen);
     if goes == bevel_core::properties::SizeGoes::ToCurrent && size_differs() {
@@ -4880,7 +5125,8 @@ pub fn apply_properties(values: bevel_core::properties::Values, style_chosen: bo
 fn win31_icons() {
     let Some(windows) = with_app(|app| {
         (app.ours && app.bar_style.is_bar_less()).then(|| {
-            let ids: Vec<(u64, String, Option<window_icons::ClassicWindow>)> = app.windows.iter().map(|w| (w.id, w.title.clone(), w.classic)).collect();
+            let ids: Vec<(u64, String, Option<window_icons::ClassicWindow>)> =
+                app.windows.iter().map(|w| (w.id, w.title.clone(), w.classic)).collect();
             ids.into_iter()
                 .map(|(id, title, kind)| {
                     let path = app.programs.of(id as HWND).path.clone();
@@ -4947,7 +5193,9 @@ fn win31_fallback(bar: HWND, why: &str) {
     if !with_app(|app| app.bar_style.is_bar_less()).unwrap_or(false) {
         return;
     }
-    log(&format!("Windows 3.1: {why}; Bevel95's classic taskbar is shown for this run (the next start tries Windows 3.1 again)"));
+    log(&format!(
+        "Windows 3.1: {why}; Bevel95's classic taskbar is shown for this run (the next start tries Windows 3.1 again)"
+    ));
     let text = state_file::read(&data_dir().join("settings.txt")).text().unwrap_or_default();
     let era = bevel_core::win31::session::fallback_era(&text);
     set_era_saving(bar, era, theme::BarStyle::Classic, false);
@@ -4981,7 +5229,9 @@ static SIGHT_RETRIED: AtomicBool = AtomicBool::new(false);
 fn look_after_start(bar: HWND, second: bool) {
     use bevel_core::start_failure::{self as sf, Edges, Sight};
     let edges = |r: RECT| Edges { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-    let Some((ours, behind, scale, style)) = with_app(|app| (app.ours, app.fullscreen.is_behind(), app.scale, app.bar_style)) else {
+    let Some((ours, behind, scale, style)) =
+        with_app(|app| (app.ours, app.fullscreen.is_behind(), app.scale, app.bar_style))
+    else {
         return;
     };
     // Windows 3.1 has no bar to look at: its desktop and Program Manager are judged on the tick from
@@ -4998,7 +5248,14 @@ fn look_after_start(bar: HWND, second: bool) {
         GetMonitorInfoW(monitor, &mut info);
         (windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(bar) != 0, info.rcMonitor, info.rcWork)
     };
-    let sight = Sight { ours, visible, window: edges(window), screen: edges(screen), work: edges(work), behind_fullscreen: behind };
+    let sight = Sight {
+        ours,
+        visible,
+        window: edges(window),
+        screen: edges(screen),
+        work: edges(work),
+        behind_fullscreen: behind,
+    };
     let when = if second { "after the try to put it right" } else { "10 s after the start" };
     let style = format!("{style:?}").to_lowercase();
     log(&sf::sight_line(when, &sight, &scale.to_string(), &style, crate::explorer::taskbar_windows()));
@@ -5038,7 +5295,11 @@ fn tick(bar: HWND) {
     }
     // Under the XP style: an icon went inactive, or the opened notification area closes (GitHub
     // issue 13). The paint works out what holds now.
-    if with_app(|app| app.xp_tray_wake.is_some_and(|w| Instant::now() >= w) && std::mem::take(&mut app.xp_tray_wake).is_some()).unwrap_or(false) {
+    if with_app(|app| {
+        app.xp_tray_wake.is_some_and(|w| Instant::now() >= w) && std::mem::take(&mut app.xp_tray_wake).is_some()
+    })
+    .unwrap_or(false)
+    {
         repaint();
     }
     let Some((ours, ending, monitor, dpi, clock_changed, ticks, last_front)) = with_app(|app| {
@@ -5121,7 +5382,10 @@ fn tick(bar: HWND) {
     // until it is judged (`win31::check`, `session::judge`).
     // A fallback's message box ran a loop of its own: the rest of this tick waits for the next one,
     // which looks afresh at who is in charge (an outside review of 2026-12-12, finding 4).
-    if ticks % REFRESH_TICKS == 0 && with_app(|app| app.ours && app.bar_style.is_bar_less()).unwrap_or(false) && win31_check(bar) {
+    if ticks % REFRESH_TICKS == 0
+        && with_app(|app| app.ours && app.bar_style.is_bar_less()).unwrap_or(false)
+        && win31_check(bar)
+    {
         return;
     }
     check_activated();
@@ -5197,7 +5461,9 @@ fn tick(bar: HWND) {
     // behind a fullscreen program.
     let whole = with_app(|app| app.shown_px >= app.bar_scale().len(app.bar_rows())).unwrap_or(false);
     // SAFETY: a plain query of our own window.
-    crate::glass::may_read(whole && !fullscreen && unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(bar) } != 0);
+    crate::glass::may_read(
+        whole && !fullscreen && unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(bar) } != 0,
+    );
     // The screen's work area against the bar's strip: half a second after every change of the
     // bar's place, else every 3 s (`bevel_core::bar_place`).
     if with_app(|app| app.place_watch.due()).unwrap_or(false) {
@@ -5215,9 +5481,12 @@ fn tick(bar: HWND) {
 fn fit_maximized(work: RECT, monitor: RECT, fullscreen: bool, settling: bool) -> usize {
     static FITTED: std::sync::Mutex<Vec<(usize, i32)>> = std::sync::Mutex::new(Vec::new());
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsZoomed, SWP_ASYNCWINDOWPOS, SWP_NOOWNERZORDER, SWP_NOZORDER};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowRect, IsZoomed, SWP_ASYNCWINDOWPOS, SWP_NOOWNERZORDER, SWP_NOZORDER,
+    };
     static TIMES: AtomicU32 = AtomicU32::new(0);
-    let edges = |r: RECT| bevel_core::start_failure::Edges { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    let edges =
+        |r: RECT| bevel_core::start_failure::Edges { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
     let mut fitted_now = 0;
     for h in window_list::taskbar_windows() {
         let (mut rect, mut frame) = (RECT::default(), RECT::default());
@@ -5225,9 +5494,16 @@ fn fit_maximized(work: RECT, monitor: RECT, fullscreen: bool, settling: bool) ->
         let read = unsafe {
             IsZoomed(h) != 0
                 && GetWindowRect(h, &mut rect) != 0
-                && DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS as u32, (&mut frame as *mut RECT).cast(), size_of::<RECT>() as u32) == 0
+                && DwmGetWindowAttribute(
+                    h,
+                    DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+                    (&mut frame as *mut RECT).cast(),
+                    size_of::<RECT>() as u32,
+                ) == 0
         };
-        let refit = |frame: RECT| bevel_core::bar_place::refit_maximized(edges(frame), edges(work), edges(monitor), fullscreen, settling);
+        let refit = |frame: RECT| {
+            bevel_core::bar_place::refit_maximized(edges(frame), edges(work), edges(monitor), fullscreen, settling)
+        };
         let Some(rows) = read.then(|| refit(frame)).flatten() else {
             continue;
         };
@@ -5241,11 +5517,22 @@ fn fit_maximized(work: RECT, monitor: RECT, fullscreen: bool, settling: bool) ->
         }
         let n = TIMES.fetch_add(1, Ordering::Relaxed) + 1;
         if n <= 5 || n.is_multiple_of(100) {
-            log(&format!("a maximized window ended at row {} of a work area to row {}: fitted again (time {n})", frame.bottom, work.bottom));
+            log(&format!(
+                "a maximized window ended at row {} of a work area to row {}: fitted again (time {n})",
+                frame.bottom, work.bottom
+            ));
         }
         // SAFETY: another program's window, moved without waiting for it (it may be busy).
         let moved = unsafe {
-            SetWindowPos(h, null_mut(), rect.left, rect.top, rect_w(&rect), rect_h(&rect) + rows, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS)
+            SetWindowPos(
+                h,
+                null_mut(),
+                rect.left,
+                rect.top,
+                rect_w(&rect),
+                rect_h(&rect) + rows,
+                SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+            )
         };
         if moved == 0 && (n <= 5 || n.is_multiple_of(100)) {
             crate::log::log_win32("SetWindowPos(a maximized window fitted again)");
@@ -5351,7 +5638,9 @@ fn check_place(bar: HWND, fullscreen: bool, options: TaskbarOptions) {
                 // work area the whole screen for a moment, and maximized windows grew over the bar):
                 // the registration renewed (a no-op while Windows has it), then the pair again.
                 appbar::register(bar, WM_APPBAR.id());
-                with_app(|app| app.place_settle.begin(bevel_core::bar_place::stand(app.bar_style, app.options.auto_hide)));
+                with_app(|app| {
+                    app.place_settle.begin(bevel_core::bar_place::stand(app.bar_style, app.options.auto_hide))
+                });
             }
             // Asked for again though the strip is the one last taken: Windows did not work it in.
             reposition_with(bar, true);
@@ -5429,12 +5718,20 @@ fn paint_bar(bar: HWND) {
         let (network, power, speaker) = {
             use bevel_core::style_pictures as sp;
             match app.bar_style {
-                theme::BarStyle::Xp => (sp::xp_network(&app.network), bevel_core::status::power_icon(app.era, &app.power), sp::xp_speaker(app.volume_muted)),
+                theme::BarStyle::Xp => (
+                    sp::xp_network(&app.network),
+                    bevel_core::status::power_icon(app.era, &app.power),
+                    sp::xp_speaker(app.volume_muted),
+                ),
                 // Vista (2026-12-09): 7's pictures at 16, borrowed (Vista's own not cut yet).
                 // (drawn from the masters above size 1, 2026-12-15, stage 6: `seven4::icons`)
                 theme::BarStyle::Seven if app.seven_upscaled_now() => {
                     use bevel_core::seven4::icons;
-                    (icons::network(&app.network, seven_px), icons::power(&app.power, seven_px), icons::speaker(app.volume_level, app.volume_muted, seven_px))
+                    (
+                        icons::network(&app.network, seven_px),
+                        icons::power(&app.power, seven_px),
+                        icons::speaker(app.volume_level, app.volume_muted, seven_px),
+                    )
                 }
                 // Vista above size 1 drawn from its masters (2026-12-15): Vista's own pictures, drawn
                 // new from its 100% ones, at the final size (at size 1 it still borrows 7's).
@@ -5548,7 +5845,8 @@ fn paint_bar(bar: HWND) {
         // costs a comparison and no allocation, and still has a failed reading tried again)
         crate::seven_store::want_sized(crate::seven_store::Asker::Larger, &app.larger_wanted.list);
         app.tray_larger = larger_found;
-        let all_keys: Vec<tray::Key> = own.iter().map(|(key, _)| *key).chain(icons.iter().map(tray::TrayIcon::key)).collect();
+        let all_keys: Vec<tray::Key> =
+            own.iter().map(|(key, _)| *key).chain(icons.iter().map(tray::TrayIcon::key)).collect();
         // Which icons are hidden (GitHub issue 13): each other program's icon by the person's
         // choice (`tray_choice`) and the look's own rule. Bevel95's own speaker, network and
         // battery, and Windows' volume icon drawn as the speaker, always show. In the 95, 98 and
@@ -5574,10 +5872,12 @@ fn paint_bar(bar: HWND) {
                 // Under Aero Bevel95's own icons and Windows' volume icon go into the box only when
                 // dragged there (Windows 7's system icons: shown by default); elsewhere they always show.
                 let Some(icon) = i.checked_sub(own.len()).map(|k| &icons[k]) else {
-                    return dragged_way && crate::tray_choice::own_choice(all_keys[i]).0 == bevel_core::tray_choice::Choice::Hide;
+                    return dragged_way
+                        && crate::tray_choice::own_choice(all_keys[i]).0 == bevel_core::tray_choice::Choice::Hide;
                 };
                 if icon.is_volume() {
-                    return dragged_way && crate::tray_choice::choice_of(icon) == Some(bevel_core::tray_choice::Choice::Hide);
+                    return dragged_way
+                        && crate::tray_choice::choice_of(icon) == Some(bevel_core::tray_choice::Choice::Hide);
                 }
                 let Some(rule) = rule else { return false };
                 // An icon that cannot be chosen (Windows does not say whose it is) always shows.
@@ -5703,7 +6003,16 @@ fn paint_bar(bar: HWND) {
                 let pairs: Vec<(String, String)> = programs
                     .iter()
                     .enumerate()
-                    .map(|(t, p)| (p.clone(), links.iter().zip(&tasks_of).find(|(_, k)| **k == Some(t)).map_or_else(|| p.clone(), |(l, _)| l.clone())))
+                    .map(|(t, p)| {
+                        (
+                            p.clone(),
+                            links
+                                .iter()
+                                .zip(&tasks_of)
+                                .find(|(_, k)| **k == Some(t))
+                                .map_or_else(|| p.clone(), |(l, _)| l.clone()),
+                        )
+                    })
                     .collect();
                 bevel_core::seven_bar::keep_places(&mut app.seven_order, &app.seven_ids, &app.seven_pairs, &pairs);
                 app.seven_pairs = pairs;
@@ -5713,7 +6022,10 @@ fn paint_bar(bar: HWND) {
             state.pinned = links
                 .iter()
                 .zip(tasks_of)
-                .map(|(link, task)| bevel_core::paint::Pinned { icon: crate::seven_store::picture_or_default(link), task })
+                .map(|(link, task)| bevel_core::paint::Pinned {
+                    icon: crate::seven_store::picture_or_default(link),
+                    task,
+                })
                 .collect();
             // A true 32×32 for every slot (the owner, 2026-11-25): the program file's, else the
             // window's own large one shrunk to 32, and only then its 16×16 doubled.
@@ -5734,8 +6046,10 @@ fn paint_bar(bar: HWND) {
             // A program's progress on its button: its first window that shows some. Under Aero only
             // (Windows 7 Basic as before Aero came: none drawn, flashes as before).
             if crate::aero_only::progress_drawn(app.aero_glass()) {
-                state.task_progress = app.groups.iter().map(|g| g.windows.iter().find_map(|&w| crate::progress::of(w))).collect();
-                state.task_flash = app.groups.iter().map(|g| g.windows.iter().find_map(|&w| crate::progress::flash_of(w))).collect();
+                state.task_progress =
+                    app.groups.iter().map(|g| g.windows.iter().find_map(|&w| crate::progress::of(w))).collect();
+                state.task_flash =
+                    app.groups.iter().map(|g| g.windows.iter().find_map(|&w| crate::progress::flash_of(w))).collect();
             }
             // The 100% layout at every size (2026-12-15).
             state.seven_dpi = bevel_core::seven::Dpi::P100;
@@ -5747,7 +6061,11 @@ fn paint_bar(bar: HWND) {
             // as in Windows 7).
             use bevel_core::seven_bar::SlotOf;
             let slot_of = |id: &String| {
-                links.iter().position(|l| l == id).map(|k| SlotOf::Pinned(k, None)).or_else(|| programs.iter().position(|p| p == id).map(SlotOf::Task))
+                links
+                    .iter()
+                    .position(|l| l == id)
+                    .map(|k| SlotOf::Pinned(k, None))
+                    .or_else(|| programs.iter().position(|p| p == id).map(SlotOf::Task))
             };
             if ordered {
                 state.seven_order = app.seven_order.iter().filter_map(slot_of).collect();
@@ -5760,7 +6078,13 @@ fn paint_bar(bar: HWND) {
             app.seven_ids = order.iter().map(id_of).collect();
             // A pinned slot gone (unpinned): the others slide to their new places, as Windows 7's
             // (under Aero; Basic's slots take their places at once, as before Aero came).
-            if ordered && app.seven_drag.is_none() && app.seven_drawn.iter().any(|(_, id)| std::path::Path::new(id).extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) && !app.seven_ids.contains(id)) {
+            if ordered
+                && app.seven_drag.is_none()
+                && app.seven_drawn.iter().any(|(_, id)| {
+                    std::path::Path::new(id).extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+                        && !app.seven_ids.contains(id)
+                })
+            {
                 let row: Vec<(i32, i32)> = app.seven_drawn.iter().map(|(r, _)| (r.x, r.w)).collect();
                 let keys: Vec<&str> = app.seven_drawn.iter().map(|(_, id)| id.as_str()).collect();
                 app.motion.seed(&keys, &row);
@@ -5789,7 +6113,14 @@ fn paint_bar(bar: HWND) {
             state.task_windows = app.groups.iter().map(|g| g.windows.len()).collect();
         }
         state.seven_glass = if app.aero_glass() {
-            crate::glass::glass_for(bar, &app.placed, &app.monitor, app.seven_color, app.seven_transparency, app.bar_scale())
+            crate::glass::glass_for(
+                bar,
+                &app.placed,
+                &app.monitor,
+                app.seven_color,
+                app.seven_transparency,
+                app.bar_scale(),
+            )
         } else {
             crate::glass::unwatch();
             None
@@ -5805,7 +6136,8 @@ fn paint_bar(bar: HWND) {
                 let keys: Vec<&str> = shown.iter().map(|(_, id)| id.as_str()).collect();
                 let dragged = app.seven_drag.as_ref().and_then(|d| {
                     let at = shown.iter().position(|(_, id)| *id == d.id)?;
-                    tasks::drag_step_to(&row, at, d.grab?, app.bar_scale().old(app.drag_x), seven_drag_end(&layout)).map(|(_, left)| (at, left))
+                    tasks::drag_step_to(&row, at, d.grab?, app.bar_scale().old(app.drag_x), seven_drag_end(&layout))
+                        .map(|(_, left)| (at, left))
                 });
                 state.task_x = app.motion.frame(&keys, &row, dragged, now);
                 state.task_on_top = dragged.map(|(at, _)| at);
@@ -5840,10 +6172,12 @@ fn paint_bar(bar: HWND) {
             let (layout, ops) = bevel_core::xp4::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state));
             (layout, ops, None)
         } else if seven_sharp {
-            let (layout, rec) = bevel_core::seven4::bar::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state));
+            let (layout, rec) =
+                bevel_core::seven4::bar::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state));
             (layout, Vec::new(), rec)
         } else if app.vista_upscaled_now() {
-            let (layout, rec) = bevel_core::vista4::bar::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state));
+            let (layout, rec) =
+                bevel_core::vista4::bar::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state));
             vista_record = rec;
             (layout, Vec::new(), None)
         } else {
@@ -5910,13 +6244,21 @@ fn paint_bar(bar: HWND) {
         // icon is, and for the stand-in windows (only moved when that changed).
         app.tray_keys = on_bar.iter().map(|&i| all_keys[i]).collect();
         let (s, x0, y0) = (bar_scale, app.placed.left, app.placed.top);
-        let on_screen = |r: Rect| RECT { left: x0 + s.at(r.x), top: y0 + s.at(r.y), right: x0 + s.at(r.right()), bottom: y0 + s.at(r.bottom()) };
-        let mut rects: Vec<(tray::Key, RECT)> = app.tray_keys.iter().zip(&layout.tray).map(|(k, r)| (*k, on_screen(*r))).collect();
+        let on_screen = |r: Rect| RECT {
+            left: x0 + s.at(r.x),
+            top: y0 + s.at(r.y),
+            right: x0 + s.at(r.right()),
+            bottom: y0 + s.at(r.bottom()),
+        };
+        let mut rects: Vec<(tray::Key, RECT)> =
+            app.tray_keys.iter().zip(&layout.tray).map(|(k, r)| (*k, on_screen(*r))).collect();
         // A hidden icon is where its box shows it, or else at the arrow (brief 125: for programs
         // that ask where their icon is; PROVISIONAL).
         let arrow = layout.tray_arrow.map(on_screen);
         rects.extend(app.tray_hidden.iter().filter_map(|k| {
-            let r = crate::tray_box::cell_on_screen(*k).map(|r| RECT { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() }).or(arrow)?;
+            let r = crate::tray_box::cell_on_screen(*k)
+                .map(|r| RECT { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() })
+                .or(arrow)?;
             Some((*k, r))
         }));
         let well = on_screen(layout.well);
@@ -5994,7 +6336,14 @@ pub fn tray_box_anchor() -> Option<(bevel_core::seven::Dpi, Scale, Vec<tray::Key
         let s = app.bar_scale();
         let centre = app.placed.left + s.at(bevel_core::seven::overflow_centre(bevel_core::seven::Dpi::P100, arrow.x));
         let m = app.monitor;
-        Some((bevel_core::seven::Dpi::P100, s, app.tray_hidden.clone(), centre, app.bar_top_on_screen(), Rect::new(m.left, m.top, rect_w(&m), rect_h(&m))))
+        Some((
+            bevel_core::seven::Dpi::P100,
+            s,
+            app.tray_hidden.clone(),
+            centre,
+            app.bar_top_on_screen(),
+            Rect::new(m.left, m.top, rect_w(&m), rect_h(&m)),
+        ))
     })
     .flatten()
 }
@@ -6011,7 +6360,13 @@ pub fn seven_flyout_anchor(volume: bool) -> Option<(bevel_core::seven::Dpi, Scal
         let r = *app.layout.as_ref()?.tray.get(i)?;
         let centre = app.placed.left + app.bar_scale().at(r.x + (r.w - 1) / 2);
         let m = app.monitor;
-        Some((bevel_core::seven::Dpi::P100, app.bar_scale(), centre, app.bar_top_on_screen(), Rect::new(m.left, m.top, rect_w(&m), rect_h(&m))))
+        Some((
+            bevel_core::seven::Dpi::P100,
+            app.bar_scale(),
+            centre,
+            app.bar_top_on_screen(),
+            Rect::new(m.left, m.top, rect_w(&m), rect_h(&m)),
+        ))
     })
     .flatten()
 }
@@ -6026,8 +6381,14 @@ pub fn tray_on_screen() -> Option<TrayOnScreen> {
     with_app(|app| {
         let l = app.layout.as_ref().filter(|_| app.bar_style == theme::BarStyle::Seven)?;
         let (s, x0, y0) = (app.bar_scale(), app.placed.left, app.placed.top);
-        let on_screen = |r: Rect| Rect::new(x0 + s.at(r.x), y0 + s.at(r.y), s.at(r.right()) - s.at(r.x), s.at(r.bottom()) - s.at(r.y));
-        Some((on_screen(l.well), l.tray_arrow.map(on_screen), app.tray_keys.iter().zip(&l.tray).map(|(k, r)| (*k, on_screen(*r))).collect()))
+        let on_screen = |r: Rect| {
+            Rect::new(x0 + s.at(r.x), y0 + s.at(r.y), s.at(r.right()) - s.at(r.x), s.at(r.bottom()) - s.at(r.y))
+        };
+        Some((
+            on_screen(l.well),
+            l.tray_arrow.map(on_screen),
+            app.tray_keys.iter().zip(&l.tray).map(|(k, r)| (*k, on_screen(*r))).collect(),
+        ))
     })
     .flatten()
 }
@@ -6070,7 +6431,10 @@ pub fn auto_hides() -> bool {
 /// and only for an icon hidden at the last paint (it becomes active again and may come back, or
 /// take the round arrow away). Under the other styles, and for an icon on the bar, nothing.
 pub fn tooltip_shows_again(key: tray::Key) -> bool {
-    with_app(|app| matches!(app.bar_style, theme::BarStyle::Xp | theme::BarStyle::Vista) && app.tray_hidden_by_rule.contains(&key)).unwrap_or(false)
+    with_app(|app| {
+        matches!(app.bar_style, theme::BarStyle::Xp | theme::BarStyle::Vista) && app.tray_hidden_by_rule.contains(&key)
+    })
+    .unwrap_or(false)
 }
 
 /// The icons hidden in the box now (brief 125).
@@ -6186,8 +6550,8 @@ pub fn larger_tray_picture(key: tray::Key) -> Option<Icon> {
 }
 
 fn final_pictures(app: &App, state: &mut Bar, width_1x: i32) -> Vec<(Rect, Icon)> {
-    use bevel_core::paint::LiveIcon;
     use crate::seven_store::{self, Asker};
+    use bevel_core::paint::LiveIcon;
     // Also at size 1 (the owner, 2026-11-25: "1x still isn't what I'd expect"): the shell's own
     // small pictures come at the screen's scale and were shrunk crudely; these are averaged.
     // The classic looks never touch the store (brief 115; `seven_store::set_later`).
@@ -6210,44 +6574,50 @@ fn final_pictures(app: &App, state: &mut Bar, width_1x: i32) -> Vec<(Rect, Icon)
             wanted.push((path, side));
             found
         };
-        let picture = match which {
-            LiveIcon::Pinned(k) => app.ql.shortcuts.get(k).and_then(|s| file(s.path.display().to_string())),
-            // XP's Quick Launch: a built-in icon's XP picture at the final size above size 1
-            // (`xp_icons`' rule; at size 1 the band's own, as XP drew it), the person's shortcut's
-            // own from the store, as a task button's program file.
-            LiveIcon::Quick(i) => match app.ql.items.get(i) {
-                // (Vista's Windows Explorer: the picture it borrows from 7 at the final size, never its
-                // 16 resampled, 2026-12-17; Show desktop is drawn by `vista4::bar` from its master)
-                Some(bevel_core::quick_launch::Item::Builtin(bevel_core::quick_launch::Builtin::WindowsExplorer)) if app.vista() => {
-                    Some(bevel_core::style_pictures::seven_window(bevel_core::window_icons::ClassicWindow::Folder, side))
+        let picture =
+            match which {
+                LiveIcon::Pinned(k) => app.ql.shortcuts.get(k).and_then(|s| file(s.path.display().to_string())),
+                // XP's Quick Launch: a built-in icon's XP picture at the final size above size 1
+                // (`xp_icons`' rule; at size 1 the band's own, as XP drew it), the person's shortcut's
+                // own from the store, as a task button's program file.
+                LiveIcon::Quick(i) => match app.ql.items.get(i) {
+                    // (Vista's Windows Explorer: the picture it borrows from 7 at the final size, never its
+                    // 16 resampled, 2026-12-17; Show desktop is drawn by `vista4::bar` from its master)
+                    Some(bevel_core::quick_launch::Item::Builtin(
+                        bevel_core::quick_launch::Builtin::WindowsExplorer,
+                    )) if app.vista() => Some(bevel_core::style_pictures::seven_window(
+                        bevel_core::window_icons::ClassicWindow::Folder,
+                        side,
+                    )),
+                    Some(bevel_core::quick_launch::Item::Builtin(_)) if app.vista() => None,
+                    Some(bevel_core::quick_launch::Item::Builtin(b)) if side > 16 => {
+                        Some(bevel_core::xp_icons::icon(bevel_core::quick_launch::xp_picture(*b), side))
+                    }
+                    Some(bevel_core::quick_launch::Item::Builtin(_)) => None,
+                    Some(bevel_core::quick_launch::Item::Shortcut(k)) => {
+                        app.ql.shortcuts.get(*k).and_then(|s| file(s.path.display().to_string()))
+                    }
+                    None => None,
+                },
+                LiveIcon::Task(t) if app.groups.get(t).is_some_and(|g| app.group_is_classic(g)) => {
+                    app.groups.get(t).and_then(|g| app.group_style_picture(g, side))
                 }
-                Some(bevel_core::quick_launch::Item::Builtin(_)) if app.vista() => None,
-                Some(bevel_core::quick_launch::Item::Builtin(b)) if side > 16 => {
-                    Some(bevel_core::xp_icons::icon(bevel_core::quick_launch::xp_picture(*b), side))
-                }
-                Some(bevel_core::quick_launch::Item::Builtin(_)) => None,
-                Some(bevel_core::quick_launch::Item::Shortcut(k)) => app.ql.shortcuts.get(*k).and_then(|s| file(s.path.display().to_string())),
-                None => None,
-            },
-            LiveIcon::Task(t) if app.groups.get(t).is_some_and(|g| app.group_is_classic(g)) => {
-                app.groups.get(t).and_then(|g| app.group_style_picture(g, side))
-            }
-            LiveIcon::Task(t) if app.bar_style == theme::BarStyle::Seven => {
-                let key = app.groups.get(t).map(|g| g.key.clone()).filter(|k| seven_store::is_file(k));
-                key.and_then(&mut file).or_else(|| window(t))
-            }
-            // XP: a window Bevel95 shows a classic picture for has its own above (XP's); else the
-            // program file's picture, else the window's own large one.
-            LiveIcon::Task(t) => {
-                let group = app.groups.get(t);
-                if group.is_none() {
-                    None
-                } else {
-                    let key = group.map(|g| g.key.clone()).filter(|k| seven_store::is_file(k));
+                LiveIcon::Task(t) if app.bar_style == theme::BarStyle::Seven => {
+                    let key = app.groups.get(t).map(|g| g.key.clone()).filter(|k| seven_store::is_file(k));
                     key.and_then(&mut file).or_else(|| window(t))
                 }
-            }
-        };
+                // XP: a window Bevel95 shows a classic picture for has its own above (XP's); else the
+                // program file's picture, else the window's own large one.
+                LiveIcon::Task(t) => {
+                    let group = app.groups.get(t);
+                    if group.is_none() {
+                        None
+                    } else {
+                        let key = group.map(|g| g.key.clone()).filter(|k| seven_store::is_file(k));
+                        key.and_then(&mut file).or_else(|| window(t))
+                    }
+                }
+            };
         if let Some(p) = picture {
             state.drawn_later.push(which);
             out.push((r, p));
@@ -6283,7 +6653,9 @@ fn run_command(bar: HWND, code: usize, shift: bool) {
     }
     let ours = with_app(|app| app.ours).unwrap_or(false);
     // Windows 3.1 always shows its desktop: switching the classic desktop writes nothing then.
-    if matches!(command, BarCommand::DesktopOn | BarCommand::DesktopOff) && with_app(|app| app.bar_style.is_bar_less()).unwrap_or(false) {
+    if matches!(command, BarCommand::DesktopOn | BarCommand::DesktopOff)
+        && with_app(|app| app.bar_style.is_bar_less()).unwrap_or(false)
+    {
         log("menu: the classic desktop's switch does nothing under the Windows 3.1 style");
         return;
     }
@@ -6301,7 +6673,9 @@ fn run_command(bar: HWND, code: usize, shift: bool) {
         }
         BarCommand::Properties => properties_window::open(),
         // Windows 3.1's Task List (Program Manager's Switch To...), centred as Ctrl+Esc opens it.
-        BarCommand::TaskList if ours && with_app(|app| app.bar_style.is_bar_less()).unwrap_or(false) => crate::task_list::open(None),
+        BarCommand::TaskList if ours && with_app(|app| app.bar_style.is_bar_less()).unwrap_or(false) => {
+            crate::task_list::open(None)
+        }
         BarCommand::TaskList => log("menu: the Task List belongs to the Windows 3.1 style"),
         BarCommand::Settings => properties_window::open_settings(),
         BarCommand::Find => open_find(),
@@ -6337,7 +6711,8 @@ fn run_command(bar: HWND, code: usize, shift: bool) {
                 BarCommand::ShowStacked => bevel_core::bar_menu::Arrange::Stacked,
                 _ => bevel_core::bar_menu::Arrange::SideBySide,
             };
-            let windows: Vec<u64> = with_app(|app| app.groups.iter().flat_map(|g| g.windows.iter().copied()).collect()).unwrap_or_default();
+            let windows: Vec<u64> =
+                with_app(|app| app.groups.iter().flat_map(|g| g.windows.iter().copied()).collect()).unwrap_or_default();
             window_list::arrange(&windows, how);
         }
         BarCommand::UndoArrange => window_list::undo_arrange(),
@@ -6471,7 +6846,9 @@ fn size_of_message(wparam: usize, lparam: isize) -> Option<Scale> {
         4 => i32::try_from(wparam).ok()?,
         _ => return None,
     };
-    (bevel_core::scale::MIN_QUARTERS..=bevel_core::scale::MAX_QUARTERS).contains(&quarters).then(|| Scale::from_quarters(quarters))
+    (bevel_core::scale::MIN_QUARTERS..=bevel_core::scale::MAX_QUARTERS)
+        .contains(&quarters)
+        .then(|| Scale::from_quarters(quarters))
 }
 
 /// `WM_BAR_SIZE`'s lParam for the Size question's answers (wParam its ticket): keep the size, or
@@ -6489,7 +6866,9 @@ fn choose_size(bar: HWND, scale: Scale) {
     // Faithful sizes go on and are saved at once: the whole ones, under the 7 and Vista styles
     // drawn from their masters every size (`bar_menu::faithful`; brief 118; drawn exactly, a size
     // between whole numbers asks as under XP: the review of 2026-12-16).
-    let (style, sharp) = with_app(|app| (app.bar_style, if app.vista() { app.vista_upscaled } else { app.seven_upscaled })).unwrap_or_default();
+    let (style, sharp) =
+        with_app(|app| (app.bar_style, if app.vista() { app.vista_upscaled } else { app.seven_upscaled }))
+            .unwrap_or_default();
     let faithful = bar_menu::faithful(style, Scale::from_quarters(scale.quarters()), sharp);
     if faithful {
         set_size(bar, scale);
@@ -6514,7 +6893,12 @@ fn choose_size(bar: HWND, scale: Scale) {
             unsafe { PostMessageW(bar_id as HWND, WM_BAR_SIZE.id(), ticket, if keep { SIZE_KEEP } else { SIZE_BACK }) };
         })
     };
-    crate::confirm_window::ask_choice(bevel_core::delete_confirm::Question::KeepSize, false, answer(true), answer(false));
+    crate::confirm_window::ask_choice(
+        bevel_core::delete_confirm::Question::KeepSize,
+        false,
+        answer(true),
+        answer(false),
+    );
 }
 
 /// The Size question's answer (`choose_size`); an answer of an older question does nothing.
@@ -6647,7 +7031,9 @@ pub(crate) fn leave_aero() {
 fn set_era_saving(bar: HWND, era: Era, style: theme::BarStyle, save: bool) {
     // Windows XP's bar style goes with the 2000 look (brief 112); Windows 3.1's with the 95 look.
     let era = theme::era_under(era, style);
-    let Some((apply, write_style)) = with_app(|app| theme::look_chosen((app.era, app.bar_style), app.saved_style, (era, style))) else {
+    let Some((apply, write_style)) =
+        with_app(|app| theme::look_chosen((app.era, app.bar_style), app.saved_style, (era, style)))
+    else {
         return;
     };
     let was_31 = with_app(|app| app.bar_style.is_bar_less()).unwrap_or(false);
@@ -6839,9 +7225,14 @@ fn setting_name_is(lparam: LPARAM, name: &str) -> bool {
 pub fn sync_pointers() {
     use bevel_core::system_pointers as sp;
     let Some(look) = with_app(|app| {
-        let sharp = if app.bar_style == bevel_core::theme::BarStyle::Vista { bevel_core::aero_controls::vista_upscaled() } else { bevel_core::aero_controls::upscaled() };
+        let sharp = if app.bar_style == bevel_core::theme::BarStyle::Vista {
+            bevel_core::aero_controls::vista_upscaled()
+        } else {
+            bevel_core::aero_controls::upscaled()
+        };
         let set = sp::set_for(app.era, app.bar_style);
-        (app.ours && !app.ending && !bevel_winkit::panic::happened()).then(|| (set, sp::grade(set, app.scale.quarters(), sharp)))
+        (app.ours && !app.ending && !bevel_winkit::panic::happened())
+            .then(|| (set, sp::grade(set, app.scale.quarters(), sharp)))
     }) else {
         return;
     };
@@ -6859,14 +7250,16 @@ pub fn sync_lines() {
             && !bevel_winkit::panic::happened();
         let period = lines::period(app.scale)?;
         let m = app.monitor;
-        (shows && strength != Strength::Off && rect_w(&m) > 0 && rect_h(&m) > 0).then_some(crate::monitor_lines::Wanted {
-            left: m.left,
-            top: m.top,
-            width: rect_w(&m),
-            height: rect_h(&m),
-            period,
-            strength,
-        })
+        (shows && strength != Strength::Off && rect_w(&m) > 0 && rect_h(&m) > 0).then_some(
+            crate::monitor_lines::Wanted {
+                left: m.left,
+                top: m.top,
+                width: rect_w(&m),
+                height: rect_h(&m),
+                period,
+                strength,
+            },
+        )
     }) else {
         return;
     };
@@ -6917,11 +7310,15 @@ fn test_monitor_lines(wparam: usize) -> LRESULT {
                 Some(format!("monitor lines: the live test shows {} now (not saved)", s.setting()))
             }
             Some(s) => {
-                let may = app.monitor_lines_test_began.is_none_or(|at| at.elapsed().as_secs() >= MONITOR_LINES_TEST_GAP_SECS);
+                let may =
+                    app.monitor_lines_test_began.is_none_or(|at| at.elapsed().as_secs() >= MONITOR_LINES_TEST_GAP_SECS);
                 may.then(|| {
                     app.monitor_lines_test = Some((s, Instant::now()));
                     app.monitor_lines_test_began = Some(Instant::now());
-                    format!("monitor lines: a live test's {} for at most {MONITOR_LINES_TEST_SECS} s (not saved)", s.setting())
+                    format!(
+                        "monitor lines: a live test's {} for at most {MONITOR_LINES_TEST_SECS} s (not saved)",
+                        s.setting()
+                    )
                 })
             }
             None => app.monitor_lines_test.take().map(|_| "monitor lines: the live test's lines ended".to_string()),
@@ -6959,7 +7356,11 @@ fn pause_monitor_lines(wparam: usize) -> LRESULT {
         return 0;
     };
     if changed {
-        log(if wparam == 1 { "monitor lines: paused for a photograph (at most 60 s)" } else { "monitor lines: the pause ended" });
+        log(if wparam == 1 {
+            "monitor lines: paused for a photograph (at most 60 s)"
+        } else {
+            "monitor lines: the pause ended"
+        });
         sync_lines();
     }
     LRESULT::from(showing || was_paused)
@@ -7031,7 +7432,11 @@ fn on_destroy(bar: HWND) {
         tray::stop,
         explorer::first_window_answers,
         || appbar::remove_proven(bar),
-        || log("bar closing: Windows' taskbar did not answer in time; its strip is not asked for back (it follows the bar's window)"),
+        || {
+            log(
+                "bar closing: Windows' taskbar did not answer in time; its strip is not asked for back (it follows the bar's window)",
+            )
+        },
         explorer::restore,
     );
     // Put back, then looked at (a second at most): the exit line says what was found.
@@ -7077,7 +7482,8 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
         WM_ERASEBKGND => return 1,
         WM_PAINT => {
-            static PAINTS: std::sync::Mutex<crate::frame::Times> = std::sync::Mutex::new(crate::frame::Times::new("the bar's paints"));
+            static PAINTS: std::sync::Mutex<crate::frame::Times> =
+                std::sync::Mutex::new(crate::frame::Times::new("the bar's paints"));
             let began = Instant::now();
             paint_bar(bar);
             PAINTS.lock().unwrap_or_else(|e| e.into_inner()).add(began.elapsed());
@@ -7265,7 +7671,9 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             if on_tray_arrow(x, y) {
                 hide_tip(bar);
                 // XP's round arrow opens the area out, or closes it again (GitHub issue 13).
-                if with_app(|app| matches!(app.bar_style, theme::BarStyle::Xp | theme::BarStyle::Vista)).unwrap_or(false) {
+                if with_app(|app| matches!(app.bar_style, theme::BarStyle::Xp | theme::BarStyle::Vista))
+                    .unwrap_or(false)
+                {
                     with_app(|app| {
                         app.xp_tray_open = !app.xp_tray_open;
                         app.xp_tray_seen = Instant::now();
@@ -7283,7 +7691,11 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
                     // A press on the icon only closes its flyout; a quick second one (a
                     // double-click) opens Windows 11's own Wi-Fi list (see seven_network.rs).
                     let now = press_time();
-                    if with_app(|app| app.status_clicked.is_some_and(|(k, when)| k == key && within_double_click(when, now))).unwrap_or(false) {
+                    if with_app(|app| {
+                        app.status_clicked.is_some_and(|(k, when)| k == key && within_double_click(when, now))
+                    })
+                    .unwrap_or(false)
+                    {
                         window_list::launch(status::WIFI_LIST);
                     }
                 } else if !(volume_was_open && tray::is_volume(key)) {
@@ -7351,8 +7763,13 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             with_app(|app| {
                 let (ox, oy) = (app.bar_scale().old(x), app.bar_scale().old(y));
                 let seven = crate::aero_only::slots_dragged(app.aero_glass());
-                let held = app.layout.as_ref().filter(|_| seven).and_then(|l| seven_row(app, l).into_iter().find(|(r, _)| r.contains(ox, oy)));
-                app.seven_drag = held.map(|(_, id)| SevenDrag { id, start_x: x, grab: None, saved: app.seven_ids.clone() });
+                let held = app
+                    .layout
+                    .as_ref()
+                    .filter(|_| seven)
+                    .and_then(|l| seven_row(app, l).into_iter().find(|(r, _)| r.contains(ox, oy)));
+                app.seven_drag =
+                    held.map(|(_, id)| SevenDrag { id, start_x: x, grab: None, saved: app.seven_ids.clone() });
             });
             // Windows 7's Show desktop and a pinned program that is not running (brief 114).
             if task_at(x, y).is_none()
@@ -7383,7 +7800,11 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
                     let windows = app.groups.get(index).map(|g| g.windows.clone()).unwrap_or_default();
                     // Where on the button it was pressed: that point stays under the pointer
                     // if it is dragged.
-                    let left = app.layout.as_ref().and_then(|l| l.tasks.get(shown.checked_sub(l.first_task)?)).map_or(0, |r| r.x);
+                    let left = app
+                        .layout
+                        .as_ref()
+                        .and_then(|l| l.tasks.get(shown.checked_sub(l.first_task)?))
+                        .map_or(0, |r| r.x);
                     let grab = app.bar_scale().old(x) - left;
                     app.press = Some(ButtonPress::new(windows, x, app.task_list.order().to_vec(), grab));
                     app.press_front = Some((seen, front_now));
@@ -7427,13 +7848,16 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
                 }
             });
             set_quick_hot(bar, quick_at(x, y));
-            set_quick_hot_control(bar, match quick_part_at(x, y) {
-                Some(bevel_core::quick_launch::Part::Control(c)) => Some(c),
-                _ => None,
-            });
+            set_quick_hot_control(
+                bar,
+                match quick_part_at(x, y) {
+                    Some(bevel_core::quick_launch::Part::Control(c)) => Some(c),
+                    _ => None,
+                },
+            );
             drag_move(bar, x);
-            if let Some(index) = with_app(|app| app.pressed.filter(|_| !app.press.as_ref().is_some_and(|p| p.dragging)))
-                .flatten()
+            if let Some(index) =
+                with_app(|app| app.pressed.filter(|_| !app.press.as_ref().is_some_and(|p| p.dragging))).flatten()
             {
                 let inside = task_at(x, y) == Some(index);
                 if with_app(|app| std::mem::replace(&mut app.pressed_inside, inside) != inside).unwrap_or(false) {
@@ -7475,7 +7899,8 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             if let Some(key) = crate::tray_box::take_drag() {
                 let over_well = with_app(|app| {
                     let (ox, oy) = (app.bar_scale().old(x), app.bar_scale().old(y));
-                    app.bar_style == theme::BarStyle::Seven && app.layout.as_ref().is_some_and(|l| l.well.contains(ox, oy))
+                    app.bar_style == theme::BarStyle::Seven
+                        && app.layout.as_ref().is_some_and(|l| l.well.contains(ox, oy))
                 })
                 .unwrap_or(false);
                 if over_well {
@@ -7580,7 +8005,8 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             let order = with_app(|app| app.task_list.order().to_vec()).unwrap_or_default();
             let past_threshold = press.as_ref().is_some_and(ButtonPress::went_past_threshold);
             let on_button = task_at(x, y) == Some(index);
-            let release = press.map_or(if on_button { Release::Click } else { Release::Nothing }, |p| p.release(&order, on_button));
+            let release = press
+                .map_or(if on_button { Release::Click } else { Release::Nothing }, |p| p.release(&order, on_button));
             match release {
                 // A drag: the button stays where it was dropped; nothing is clicked.
                 Release::Dropped => {
@@ -7593,7 +8019,10 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
                 Release::Click => {
                     if past_threshold {
                         static BACK: AtomicU32 = AtomicU32::new(0);
-                        bevel_winkit::log::counted(&BACK, "task buttons: a press went past the drag threshold, the button stayed in its place: a click");
+                        bevel_winkit::log::counted(
+                            &BACK,
+                            "task buttons: a press went past the drag threshold, the button stayed in its place: a click",
+                        );
                     }
                     click_task(bar, index, seen);
                 }
@@ -7627,7 +8056,10 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
                     }
                     _ => false,
                 };
-                (app.pressed.take().is_some() | app.scroll_pressed.take().is_some() | app.ql.held.take().is_some(), dragged)
+                (
+                    app.pressed.take().is_some() | app.scroll_pressed.take().is_some() | app.ql.held.take().is_some(),
+                    dragged,
+                )
             })
             .unwrap_or((false, false));
             if dragged {
@@ -7683,7 +8115,9 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
                 return 0;
             }
             // Under Windows 7's style the middle button does nothing in this version (brief 114).
-            if let Some(index) = task_at(x, y).filter(|_| !with_app(|app| app.bar_style == theme::BarStyle::Seven).unwrap_or(false)) {
+            if let Some(index) =
+                task_at(x, y).filter(|_| !with_app(|app| app.bar_style == theme::BarStyle::Seven).unwrap_or(false))
+            {
                 launch_task(index);
             }
             return 0;
@@ -7742,7 +8176,8 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             };
             // Aero's Jump List on a program's slot; with Shift its window menu, as Windows 7 (Basic
             // keeps the window menu).
-            if aero && !shift_held()
+            if aero
+                && !shift_held()
                 && let Some(program) = jump_program(x, y)
             {
                 crate::jump_list::open(bar, program);
@@ -7906,7 +8341,10 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
         // The Windows key (wParam: the key) with windows_key = find: Find opens, or closes
         // when it is the window in front, or comes forward when it is behind. An open menu of
         // ours closes first. (How the keyboard hook reports the key is unchanged.)
-        m if m == keys::WM_START_KEY.id() && wparam != 0 && with_app(|app| app.windows_key == WindowsKey::Find).unwrap_or(false) => {
+        m if m == keys::WM_START_KEY.id()
+            && wparam != 0
+            && with_app(|app| app.windows_key == WindowsKey::Find).unwrap_or(false) =>
+        {
             let find_in_front = find_window::in_front();
             popup::close(false);
             volume_popup::close(false);
@@ -7988,7 +8426,9 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
                 reposition(bar);
             }
         }
-        windows_sys::Win32::UI::WindowsAndMessaging::WM_THEMECHANGED => crate::pointers::windows_reloaded("WM_THEMECHANGED"),
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_THEMECHANGED => {
+            crate::pointers::windows_reloaded("WM_THEMECHANGED")
+        }
         // The time format may have changed: the clock's widest time is worked out again.
         WM_SETTINGCHANGE if ours() => {
             with_app(|app| {
@@ -7998,12 +8438,17 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             reposition(bar);
         }
         WM_DISPLAYCHANGE | WM_DPICHANGED if ours() => {
-            crate::pointers::windows_reloaded(if msg == WM_DISPLAYCHANGE { "WM_DISPLAYCHANGE" } else { "WM_DPICHANGED" });
+            crate::pointers::windows_reloaded(if msg == WM_DISPLAYCHANGE {
+                "WM_DISPLAYCHANGE"
+            } else {
+                "WM_DPICHANGED"
+            });
             reposition_anew(bar);
         }
         // The screen went off or on, the session was locked or unlocked: the tick rests meanwhile.
         // A session coming back (unlocked, connected) may have Windows' own pointers loaded again.
-        windows_sys::Win32::UI::WindowsAndMessaging::WM_POWERBROADCAST | windows_sys::Win32::UI::WindowsAndMessaging::WM_WTSSESSION_CHANGE
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_POWERBROADCAST
+        | windows_sys::Win32::UI::WindowsAndMessaging::WM_WTSSESSION_CHANGE
             if {
                 if msg == windows_sys::Win32::UI::WindowsAndMessaging::WM_WTSSESSION_CHANGE
                     && matches!(
@@ -8054,7 +8499,9 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
                 tray::stop();
                 match explorer::restore_at_session_end() {
                     explorer::Restored::Kept { why, .. } => {
-                        log(&format!("the session ends: the Windows taskbar's setting was not put back ({why:?}); the record stays for the next start"));
+                        log(&format!(
+                            "the session ends: the Windows taskbar's setting was not put back ({why:?}); the record stays for the next start"
+                        ));
                     }
                     _ => log("the session ends: the Windows taskbar's setting is back"),
                 }
@@ -8122,12 +8569,19 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
                     let entered = wparam as u32 == HSHELL_FULLSCREENENTER;
                     // Which kind of window (no title): Windows reports the classic desktop too.
                     let window = lparam as HWND;
-                    log(&format!("shell: {} {} fullscreen", window_list::kind_of(window), if entered { "entered" } else { "left" }));
+                    log(&format!(
+                        "shell: {} {} fullscreen",
+                        window_list::kind_of(window),
+                        if entered { "entered" } else { "left" }
+                    ));
                     // The classic desktop (or its keyboard window) announced so: counted on its own
                     // (2026-12-09; once as it appears is known, never since at a click).
                     if entered && desktop::is_ours(window) {
                         static DESKTOP_FULLSCREEN: AtomicU32 = AtomicU32::new(0);
-                        bevel_winkit::log::counted(&DESKTOP_FULLSCREEN, "shell: Windows announced the classic desktop as fullscreen");
+                        bevel_winkit::log::counted(
+                            &DESKTOP_FULLSCREEN,
+                            "shell: Windows announced the classic desktop as fullscreen",
+                        );
                     }
                     with_app(|app| app.fullscreen.reported(lparam as HWND, entered));
                     return 0;
@@ -8246,7 +8700,8 @@ mod tests {
     fn the_test_open_message_needs_its_switch() {
         use std::ffi::OsStr;
         assert!(test_open_switch(Some(OsStr::new("1"))));
-        for off in [None, Some(OsStr::new("")), Some(OsStr::new("0")), Some(OsStr::new("yes")), Some(OsStr::new("1 "))] {
+        for off in [None, Some(OsStr::new("")), Some(OsStr::new("0")), Some(OsStr::new("yes")), Some(OsStr::new("1 "))]
+        {
             assert!(!test_open_switch(off), "{off:?}");
         }
         if std::env::var_os("BEVEL95_TEST_OPEN").is_none() {
@@ -8270,7 +8725,8 @@ mod tests {
         assert_eq!(click(&[7], state(seen)), Click::Activate(7), "from the press's snapshot");
         assert_eq!(click(&[7], state(Some(7))), Click::Minimize(7), "from the front read after the capture went");
         let source = include_str!("bar.rs");
-        let release = source.split("WM_LBUTTONUP => {").nth(1).and_then(|s| s.split("WM_CAPTURECHANGED => {").next()).unwrap();
+        let release =
+            source.split("WM_LBUTTONUP => {").nth(1).and_then(|s| s.split("WM_CAPTURECHANGED => {").next()).unwrap();
         let taken = release.find("app.press_front.take()").expect("the release takes the snapshot");
         let given_back = release[taken..].find("ReleaseCapture()").expect("then gives the mouse back");
         assert!(given_back > 0);
@@ -8300,11 +8756,15 @@ mod tests {
     #[test]
     fn xps_drawing_way_reaches_the_bars_pictures_and_the_open_programs() {
         let source = include_str!("bar.rs");
-        let branch = source.split("save_setting(\"xp_drawn\"").nth(1).and_then(|s| s.split("InvalidateRect").next()).unwrap();
+        let branch =
+            source.split("save_setting(\"xp_drawn\"").nth(1).and_then(|s| s.split("InvalidateRect").next()).unwrap();
         assert!(branch.contains("bevel_core::luna::set_upscaled(up)"), "the bar's own flag");
         assert!(branch.contains("kit::tell_programs_look_changed()"), "the open programs follow");
         let look = include_str!("../../winkit/src/look.rs");
-        assert!(look.contains("bevel_core::luna::set_upscaled(settings.xp_upscaled)"), "a program's look sets it from settings.txt");
+        assert!(
+            look.contains("bevel_core::luna::set_upscaled(settings.xp_upscaled)"),
+            "a program's look sets it from settings.txt"
+        );
     }
 
     /// `check_place`'s readings become the rule's facts unchanged, Explorer's answer and setting
@@ -8377,7 +8837,9 @@ mod tests {
         assert_eq!(names.len(), BAR_MESSAGES.len(), "each name its own");
         let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src/");
         let mut left: Vec<String> = Vec::new();
-        for file in ["bar.rs", "keys.rs", "own_icon.rs", "popup.rs", "find_window.rs", "start_menu.rs", "add_shortcut.rs"] {
+        for file in
+            ["bar.rs", "keys.rs", "own_icon.rs", "popup.rs", "find_window.rs", "start_menu.rs", "add_shortcut.rs"]
+        {
             for line in std::fs::read_to_string(format!("{src}{file}")).unwrap().lines() {
                 let code = line.split("//").next().unwrap_or("");
                 let declared = ["const ", "pub const "].iter().any(|d| code.trim_start().starts_with(d));
@@ -8393,7 +8855,18 @@ mod tests {
         // (WM_MENU_GLASS: the glass's thread read 7's Start menu's glass; it only paints)
         assert_eq!(
             left,
-            ["WM_FIND_PROGRAMS_READ", "WM_MASK", "WM_MENU_GLASS", "WM_MENU_PRESENT", "WM_PICTURES_ARRIVED", "WM_PLACES_READ", "WM_RELEASE_WIN", "WM_REPAINT", "WM_TASK_AT", "WM_VOLUME_CHANGED"]
+            [
+                "WM_FIND_PROGRAMS_READ",
+                "WM_MASK",
+                "WM_MENU_GLASS",
+                "WM_MENU_PRESENT",
+                "WM_PICTURES_ARRIVED",
+                "WM_PLACES_READ",
+                "WM_RELEASE_WIN",
+                "WM_REPAINT",
+                "WM_TASK_AT",
+                "WM_VOLUME_CHANGED"
+            ]
         );
     }
 
@@ -8406,7 +8879,11 @@ mod tests {
         assert!(take_place(&name).is_none(), "a second bar meets the first");
         // An ordinary second start, not a failed one: no "could not start" box (`run`).
         assert_eq!(take_place_or_error(&name), Err(None));
-        assert_ne!(place_refused(None), place_refused(Some(windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED)), "told apart in the log");
+        assert_ne!(
+            place_refused(None),
+            place_refused(Some(windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED)),
+            "told apart in the log"
+        );
         assert!(place_refused(Some(windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED)).contains("error 5"));
         // SAFETY: the handle taken above.
         unsafe { CloseHandle(first as windows_sys::Win32::Foundation::HANDLE) };
@@ -8430,16 +8907,27 @@ mod tests {
             end.find("give_up_place();").unwrap(),
         );
         assert!(restore < decide && decide < give_up);
-        assert!(end.contains("let ordinary = !bevel_winkit::panic::happened() && !with_app(|app| app.ending).unwrap_or(false);"));
+        assert!(end.contains(
+            "let ordinary = !bevel_winkit::panic::happened() && !with_app(|app| app.ending).unwrap_or(false);"
+        ));
         let run = &src[src.find("pub fn run() -> u32 {").unwrap()..src.find("fn wait_for_explorer_at_exit(").unwrap()];
-        let (lp, wait) = (run.find("while GetMessageW(").unwrap(), run.find("wait_for_explorer_at_exit(msg.wParam as u32)").unwrap());
+        let (lp, wait) = (
+            run.find("while GetMessageW(").unwrap(),
+            run.find("wait_for_explorer_at_exit(msg.wParam as u32)").unwrap(),
+        );
         assert!(lp < wait, "after the loop: the window is gone");
         let waiting = &src[src.find("fn wait_for_explorer_at_exit(").unwrap()..];
         let waiting = &waiting[..waiting.find("\n}\n").unwrap()];
-        assert!(waiting.contains("explorer::first_window_answers_soon, || explorer::restore_unless_a_bar_runs(PLACE_NAME)"));
-        assert!(waiting.contains("PeekMessageW") && !waiting.contains("explorer::restore()"), "messages handled; never the unguarded restore");
+        assert!(
+            waiting.contains("explorer::first_window_answers_soon, || explorer::restore_unless_a_bar_runs(PLACE_NAME)")
+        );
+        assert!(
+            waiting.contains("PeekMessageW") && !waiting.contains("explorer::restore()"),
+            "messages handled; never the unguarded restore"
+        );
         // The session's end restores in its own handler, which never comes here.
-        let session = &src[src.find("        WM_ENDSESSION => {").unwrap()..src.find("        WM_DESTROY => {").unwrap()];
+        let session =
+            &src[src.find("        WM_ENDSESSION => {").unwrap()..src.find("        WM_DESTROY => {").unwrap()];
         assert!(!session.contains("EXIT_WAIT_DUE"));
     }
 
@@ -8452,8 +8940,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.txt");
-        let utf16: Vec<u8> =
-            [0xFEFFu16].into_iter().chain("era = win2000\r\nscale = 3\r\n".encode_utf16()).flat_map(u16::to_le_bytes).collect();
+        let utf16: Vec<u8> = [0xFEFFu16]
+            .into_iter()
+            .chain("era = win2000\r\nscale = 3\r\n".encode_utf16())
+            .flat_map(u16::to_le_bytes)
+            .collect();
         std::fs::write(&path, &utf16).unwrap();
         assert_eq!(settings_at(&path), Config::default());
         assert_eq!(std::fs::read(&path).unwrap(), utf16, "kept after the load");

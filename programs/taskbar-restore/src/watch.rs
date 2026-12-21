@@ -25,8 +25,8 @@ use crate::restore::{self, place_held, wide};
 
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, HWND, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Threading::{
-    EVENT_MODIFY_STATE, GetExitCodeProcess, OpenEventW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    SetEvent, WaitForSingleObject,
+    EVENT_MODIFY_STATE, GetExitCodeProcess, OpenEventW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, SetEvent, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowThreadProcessId, IsWindow};
 
@@ -53,7 +53,11 @@ impl Restoring<'_> {
 
     /// One bounded attempt (none while one still runs), only under the record's lock and only while
     /// no bar holds the place (`restore::Guard::Watch`: else skipped, None, and looked at again).
-    fn attempt(&self, strip: Option<usize>, until: Instant) -> Option<(bevel_core::taskbar_record::Restored, bevel_core::taskbar_report::Outcome)> {
+    fn attempt(
+        &self,
+        strip: Option<usize>,
+        until: Instant,
+    ) -> Option<(bevel_core::taskbar_record::Restored, bevel_core::taskbar_report::Outcome)> {
         let left = until.saturating_duration_since(Instant::now());
         restore::restore_here(self.mode, restore::Guard::Watch(self.place), self.places(), self.known, strip, left)
     }
@@ -101,7 +105,11 @@ fn wait(process: HANDLE, window: HWND, bar_pid: u32, r: &Restoring) -> Ended {
             WAIT_OBJECT_0 => {
                 let mut code = 0;
                 // SAFETY: as above; a sized out-value.
-                return if unsafe { GetExitCodeProcess(process, &mut code) } != 0 { Ended::Code(code) } else { Ended::Gone };
+                return if unsafe { GetExitCodeProcess(process, &mut code) } != 0 {
+                    Ended::Code(code)
+                } else {
+                    Ended::Gone
+                };
             }
             WAIT_TIMEOUT => {
                 // SAFETY: IsWindow takes any handle.

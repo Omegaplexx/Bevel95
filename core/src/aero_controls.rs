@@ -789,7 +789,6 @@ pub(crate) fn folder_frame(fb: &mut Framebuffer, glass: &Glass, inside: Rect) {
     draw_frame(fb, glass, "", PLAIN_TITLE_X, None, inside);
 }
 
-/// Explorer supplies the face that joins Maximize. Reuse the dialog's X, glow and timing.
 pub(crate) fn folder_close(fb: &mut Framebuffer, glass: &Glass, r: Rect, held: bool, end: &Row) {
     let state = if held && is_hot(r) { 2 } else { i32::from(is_hot(r)) };
     if glass.basic {

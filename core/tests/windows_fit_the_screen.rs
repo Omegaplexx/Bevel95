@@ -32,6 +32,7 @@ fn values(era: Era, style: BarStyle, aero: bool) -> Values {
         quick_search_all: false,
         battery_percent: false,
         update_check: true,
+        custom_window_borders: false,
         windows_display: false,
         seven_aero: aero,
         seven_color: bevel_core::seven::glass::Colorization::default(),

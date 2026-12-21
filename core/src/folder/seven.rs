@@ -246,22 +246,35 @@ impl FolderWindow {
         area.inset(0, top, 0, 0)
     }
     fn caption7(&self, basic: bool) -> [(Part, Rect); 3] {
-        let w = self.size.0;
-        let delta = if self.maximized { 8 } else { 0 };
-        let right = w + delta;
-        let (a, b, c) = if basic {
-            (
-                Rect::new(right - 107, 10 - delta, 31, 17),
-                Rect::new(right - 74, 10 - delta, 31, 17),
-                Rect::new(right - 41, 10 - delta, 31, 17),
-            )
-        } else {
-            let right = if self.maximized { w + 6 } else { w };
-            (Rect::new(right - 111, 0, 29, 21), Rect::new(right - 82, 0, 27, 21), aero::close_button(right, false))
-        };
-        [(Part::Minimize, a), (Part::Maximize, b), (Part::Close, c)]
+        caption_controls(self.size.0, self.maximized, basic).map(|(button, r)| {
+            let part = match button {
+                TitleButton::Minimize => Part::Minimize,
+                TitleButton::Maximize => Part::Maximize,
+                _ => Part::Close,
+            };
+            (part, r)
+        })
     }
+}
 
+/// Shared caption geometry for Windows 7 program frames (folder and external host).
+pub fn caption_controls(w: i32, maximized: bool, basic: bool) -> [(TitleButton, Rect); 3] {
+    let delta = if maximized { 8 } else { 0 };
+    let right = w + delta;
+    let (a, b, c) = if basic {
+        (
+            Rect::new(right - 107, 10 - delta, 31, 17),
+            Rect::new(right - 74, 10 - delta, 31, 17),
+            Rect::new(right - 41, 10 - delta, 31, 17),
+        )
+    } else {
+        let right = if maximized { w + 6 } else { w };
+        (Rect::new(right - 111, 0, 29, 21), Rect::new(right - 82, 0, 27, 21), aero::close_button(right, false))
+    };
+    [(TitleButton::Minimize, a), (TitleButton::Maximize, b), (TitleButton::Close, c)]
+}
+
+impl FolderWindow {
     fn crumbs(&self, s: &Seven) -> Vec<(usize, Rect, Rect, String)> {
         let l = self.layout7();
         let chain = s.place.chain();
@@ -344,7 +357,9 @@ impl FolderWindow {
         if y < l.area.y + s.bar.height() {
             return self.command_hit(x, y);
         }
-        if let Some(p) = self.nav_hit(x, y) { return Some(p); }
+        if let Some(p) = self.nav_hit(x, y) {
+            return Some(p);
+        }
         if let Some(p) = self.scroll_hit(x, y) {
             return Some(p);
         }
@@ -380,7 +395,9 @@ impl FolderWindow {
     }
 
     pub fn seven_destination(&mut self, hit: Hit, history: &History) -> Option<Destination> {
-        if let Hit::Pane(z) = hit { return self.nav_destination(z).map(Destination::Place); }
+        if let Hit::Pane(z) = hit {
+            return self.nav_destination(z).map(Destination::Place);
+        }
         let anchor = self.seven_rect(Part::Seven(hit));
         let size = self.size;
         let s = self.seven.as_mut()?;
@@ -550,7 +567,9 @@ impl FolderWindow {
         if p != Some(Part::Seven(Hit::Search)) {
             s.search.blur();
         }
-        if let Some(pressed) = self.nav_press(p, x, y) { return Some(pressed); }
+        if let Some(pressed) = self.nav_press(p, x, y) {
+            return Some(pressed);
+        }
         let s = self.seven.as_mut()?;
         match p {
             Some(Part::Seven(Hit::Search)) => {
@@ -582,7 +601,9 @@ impl FolderWindow {
                 s.bar.held = Some((b, ids));
                 Some(Press::Hold(p))
             }
-            Some(p @ Part::Seven(Hit::Button(commands::Button::View | commands::Button::Arrow))) => Some(Press::Hold(p)),
+            Some(p @ Part::Seven(Hit::Button(commands::Button::View | commands::Button::Arrow))) => {
+                Some(Press::Hold(p))
+            }
             Some(p @ Part::Seven(_)) => Some(Press::Act(p)),
             _ => None,
         }
@@ -626,10 +647,17 @@ impl FolderWindow {
             }
             return Some(Vec::new());
         }
-        if mods.ctrl && mods.shift && key == Key::Other(0x4e) && !s.search.focused && !self.field.focused
-            && self.files && !self.bin
+        if mods.ctrl
+            && mods.shift
+            && key == Key::Other(0x4e)
+            && !s.search.focused
+            && !self.field.focused
+            && self.files
+            && !self.bin
         {
-            return Some(vec![Effect::Activate(Part::Command(Command::Shared(crate::desktop::DesktopCommand::NewFolder)))]);
+            return Some(vec![Effect::Activate(Part::Command(Command::Shared(
+                crate::desktop::DesktopCommand::NewFolder,
+            )))]);
         }
         // Ctrl+E, Ctrl+F and F3 put the keyboard in the search box (Windows 7's Explorer).
         if (mods.ctrl && matches!(key, Key::Other(0x46 | 0x45)))
@@ -687,7 +715,8 @@ impl FolderWindow {
     /// Alt+Up: up one level, as Windows 7's Explorer (Alt+Down still opens the typed places
     /// while the address has the keyboard).
     pub(super) fn seven_alt_key(&self, key: Key) -> Option<Vec<Effect<Part>>> {
-        (self.is_seven() && key == Key::Up && !self.field.focused).then(|| vec![Effect::Activate(Part::Command(Command::Up))])
+        (self.is_seven() && key == Key::Up && !self.field.focused)
+            .then(|| vec![Effect::Activate(Part::Command(Command::Up))])
     }
     pub(super) fn seven_input(&mut self, text: &str, paste: bool) -> bool {
         let Some(s) = self.seven.as_mut().filter(|s| s.search.focused) else { return false };
@@ -713,7 +742,9 @@ impl FolderWindow {
         std::mem::replace(&mut s.hot, part) != part || changed
     }
     pub(super) fn seven_wheel(&mut self, n: i32) -> bool {
-        if self.nav_wheel(n) { return true; }
+        if self.nav_wheel(n) {
+            return true;
+        }
         let Some(m) = self.seven.as_mut().and_then(|s| s.menu.as_mut()) else { return false };
         m.first = (m.first as i32 - n * 3).clamp(0, m.rows.len().saturating_sub(m.page()) as i32) as usize;
         m.selected = None;
@@ -832,18 +863,45 @@ fn kind(place: &Place) -> i32 {
 }
 
 fn caption_button(fb: &mut Framebuffer, s: &Seven, r: Rect, part: Part, down: bool, maximized: bool) {
+    let button = if part == Part::Minimize { TitleButton::Minimize } else { TitleButton::Maximize };
+    paint_caption_control(fb, &s.glass, r, button, down, s.hot == Some(part), maximized, true);
+}
+
+/// Paint a program caption control with the same built-in theme parts as Explorer.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_caption_control(
+    fb: &mut Framebuffer,
+    glass: &Glass,
+    r: Rect,
+    kind: TitleButton,
+    down: bool,
+    hot: bool,
+    maximized: bool,
+    enabled: bool,
+) {
     use art7::*;
-    let behind = i32::from(!s.glass.active);
-    let button = if part == Part::Minimize {
+    if kind == TitleButton::Close {
+        let end = if glass.active { &END } else { &END_INACTIVE };
+        let point = hot.then_some((r.x + r.w / 2, r.y + r.h / 2));
+        crate::luna_controls::with_hot(point, || aero::folder_close(fb, glass, r, down, end));
+        return;
+    }
+    let behind = i32::from(!glass.active);
+    let button = if kind == TitleButton::Minimize {
         0
     } else if maximized {
         2
     } else {
         1
     };
-    let hot = s.hot == Some(part);
-    let state = if down && hot { 2 } else { i32::from(hot) };
-    if s.glass.basic {
+    let state = if !enabled {
+        3
+    } else if down && hot {
+        2
+    } else {
+        i32::from(hot)
+    };
+    if glass.basic {
         let face = if button == 0 { 8 } else { 0 };
         draw(fb, &BASIC_FACE, face + 4 * behind + state, r);
         draw(fb, &BASIC_MARKS, 8 * button + 4 * behind + state, Rect::new(r.x + 9, r.y + 2, 13, 13));

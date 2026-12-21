@@ -27,23 +27,23 @@ mod apps;
 mod appwiz_window;
 mod audio;
 mod autostart;
+mod bar;
 mod before_note;
 mod confirm_window;
 mod copy_check;
-mod bar;
 mod datetime_window;
-mod display_window;
 mod desktop;
 mod desktop_items;
 mod dialogs;
+mod display_window;
 mod explorer;
 mod explorer_place;
 mod failsafe;
 mod file_ops;
 mod find_window;
-mod fullscreen;
 mod frame;
 mod frame_glass;
+mod fullscreen;
 mod glass;
 mod install;
 mod installed;
@@ -52,7 +52,6 @@ mod key_dialog;
 mod keys;
 mod kit;
 mod layered;
-mod window_anim;
 mod monitor_lines;
 mod notify_group;
 mod notify_window;
@@ -60,45 +59,48 @@ mod often;
 mod own_icon;
 mod own_icons_window;
 mod peek;
+mod window_anim;
 // The picture reader, shared with Paint since 2026-12-01 (decisions.md, "Paint").
 use bevel_winkit::picture_file;
+mod account_picture;
+mod destinations;
+mod language;
+mod orb_cap;
 mod pictures;
 mod pointers;
-mod language;
-mod progress;
-mod tray_drag;
-mod destinations;
-mod start_search;
 mod popup;
 mod portable_links;
 mod preview;
+mod progress;
 mod properties_window;
-mod orb_cap;
 mod quick_launch;
 mod remove_window;
 mod setup_close;
-mod account_picture;
-mod seven_network;
 mod seven_datetime_window;
+mod seven_network;
 mod seven_shut_down;
+mod seven_store;
 mod seven_taskbar_window;
 mod seven_volume;
-mod wifi;
-mod seven_store;
 mod start_failure;
 mod start_menu;
+mod start_search;
 mod status;
+mod task_list;
 mod tip;
 mod tray;
 mod tray_box;
 mod tray_choice;
-mod task_list;
+mod tray_drag;
 mod update_check;
 mod volume_popup;
 mod wallpaper_browse;
 mod watcher;
 mod welcome_window;
+mod wifi;
 mod win31;
+#[path = "../examples/foreign_frame.rs"]
+mod window_frames;
 mod window_list;
 mod windows_own;
 mod zones;
@@ -125,14 +127,35 @@ fn main() {
     // folder program (the review of 2026-12-02, finding 8).
     // SAFETY: a plain setting of this process.
     unsafe {
-        windows_sys::Win32::System::Diagnostics::Debug::SetErrorMode(windows_sys::Win32::System::Diagnostics::Debug::SEM_FAILCRITICALERRORS)
+        windows_sys::Win32::System::Diagnostics::Debug::SetErrorMode(
+            windows_sys::Win32::System::Diagnostics::Debug::SEM_FAILCRITICALERRORS,
+        )
     };
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // The foreign-frame companion is an internal, detached GUI host. It must
+    // not pass through Setup, taskbar ownership, Explorer replacement or the
+    // normal bar startup path.
+    if args.first().is_some_and(|arg| arg == "--window-frames") {
+        // The companion reuses Bevel95's artwork, but deliberately skips the
+        // normal bar/Setup path. Load the shared art explicitly before its GUI
+        // loop so the core artwork store is initialized.
+        if !window_frames::prepare_art() {
+            // A companion without this copy's shared artwork cannot render a
+            // compatible caption. Fail closed before creating overlays or
+            // changing any target styles.
+            return;
+        }
+        window_frames::run();
+        return;
+    }
     // First of all, before anything is logged or read: where this run keeps its data, decided
     // once for the whole run (the fourth safety review of 2026-11-18, B1, B2, C2). A portable
     // bar's own starts carry `--portable-copy`; the bar's internal jobs without it are an
     // installed (or not-portable) bar's; only a start by the person reads the mark.
-    let internal = args.iter().find(|a| *a != log::PORTABLE_FLAG).is_some_and(|a| matches!(a.as_str(), "--after" | "--watcher-launch"));
+    let internal = args
+        .iter()
+        .find(|a| *a != log::PORTABLE_FLAG)
+        .is_some_and(|a| matches!(a.as_str(), "--after" | "--watcher-launch" | "--window-frames"));
     // A start by a program of a portable copy itself (it has run before: no note before it).
     let flagged = args.iter().any(|a| a == log::PORTABLE_FLAG);
     let unflagged = if internal { log::Told::Installed } else { log::Told::Ask };
@@ -334,17 +357,28 @@ fn main() {
             log::log(&format!("--list-status: power {:?}", status::power()));
             // The Wi-Fi signal for 7's bars: the number only (never the network's name).
             match status::read_signal() {
-                Ok(Some(q)) => log::log(&format!("--list-status: Wi-Fi signal quality {q} (7's picture: {} bars)", bevel_core::style_pictures::seven_bars(Some(q)))),
+                Ok(Some(q)) => log::log(&format!(
+                    "--list-status: Wi-Fi signal quality {q} (7's picture: {} bars)",
+                    bevel_core::style_pictures::seven_bars(Some(q))
+                )),
                 Ok(None) => log::log("--list-status: no connected Wi-Fi interface"),
-                Err(e) => log::log(&format!("--list-status: the Wi-Fi signal could not be read ({e}); 7's picture shows five bars")),
+                Err(e) => log::log(&format!(
+                    "--list-status: the Wi-Fi signal could not be read ({e}); 7's picture shows five bars"
+                )),
             }
             0
         }
         // The watcher's launcher (watcher.rs): a short-lived job of every bar's start. (`--watchdog`
         // and `--watchdog-launch` are gone since 2026-12-08: unknown arguments now.)
-        Some("--watcher-launch") => watcher::launch(number(1) as u32, number(2), args.get(3).map_or("", String::as_str)),
+        Some("--watcher-launch") => {
+            watcher::launch(number(1) as u32, number(2), args.get(3).map_or("", String::as_str))
+        }
+        Some("--window-frames") => 0,
         Some(other) => {
-            log::log(&format!("unknown argument {}", if other.starts_with("--") && other.len() <= 24 { other } else { "(not an option of Bevel95's)" }));
+            log::log(&format!(
+                "unknown argument {}",
+                if other.starts_with("--") && other.len() <= 24 { other } else { "(not an option of Bevel95's)" }
+            ));
             2
         }
     };
@@ -507,7 +541,9 @@ fn install_panic_hook() {
                 explorer::restore();
             });
             if !given_back {
-                log::log("the panic hook: the taskbar's setting was not given back within 3 s (the bar's own thread may be stuck); the watcher does it once the bar has ended");
+                log::log(
+                    "the panic hook: the taskbar's setting was not given back within 3 s (the bar's own thread may be stuck); the watcher does it once the bar has ended",
+                );
             }
         }
         // Under a style other than the classic one, the next start is classic once (`failsafe`).
@@ -529,7 +565,9 @@ fn install_panic_hook() {
 /// answering in time): nothing asks it again; the appbar goes with the bar's window.
 fn strip_not_asked_back(bar: usize) {
     if bar != 0 {
-        log::log("the panic hook: Windows' taskbar did not answer in time; its strip is not asked for back (it follows the bar's window)");
+        log::log(
+            "the panic hook: Windows' taskbar did not answer in time; its strip is not asked for back (it follows the bar's window)",
+        );
     }
 }
 
@@ -587,7 +625,8 @@ fn restore_command() -> u32 {
             GetWindowThreadProcessId(running, &mut pid);
             // The bar's process is held from the first look, so that what is ended below can only
             // be that same process (a number can be given to another process once it ended).
-            let mut process = if pid != 0 { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid) } else { null_mut() };
+            let mut process =
+                if pid != 0 { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid) } else { null_mut() };
             if process.is_null() && pid != 0 {
                 process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
             }
@@ -601,7 +640,11 @@ fn restore_command() -> u32 {
             // Its window gone but its process still there: it is finishing a copy or move of
             // the owner's files (`finish_file_jobs`); Windows' taskbar is back already, the bar's
             // place is free, and the process ends by itself. It is never ended by force for that.
-            if IsWindow(running) == 0 && !process.is_null() && WaitForSingleObject(process, 2000) != 0 && bevel_winkit::jobs::is_finishing(pid) {
+            if IsWindow(running) == 0
+                && !process.is_null()
+                && WaitForSingleObject(process, 2000) != 0
+                && bevel_winkit::jobs::is_finishing(pid)
+            {
                 log::log("--restore: the bar's windows are gone; it is finishing a copy or move and ends by itself");
             }
             // A bar that does not close is hung: it is ended, or its notification area window
@@ -624,9 +667,13 @@ fn restore_command() -> u32 {
                         }
                     }
                     HungBar::LeaveForItsJob => {
-                        log::log("--restore: the bar did not close within 3 seconds, but a copy or move of files runs in it: it is not ended, so the copy is not cut off; a bar that is hung may not end by itself afterwards (Task Manager can end it once the copy is done); Windows' taskbar is shown now, and its auto-hide setting is not asked of a notification area that does not answer");
+                        log::log(
+                            "--restore: the bar did not close within 3 seconds, but a copy or move of files runs in it: it is not ended, so the copy is not cut off; a bar that is hung may not end by itself afterwards (Task Manager can end it once the copy is done); Windows' taskbar is shown now, and its auto-hide setting is not asked of a notification area that does not answer",
+                        );
                     }
-                    HungBar::Another => log::log("--restore: the bar's window now belongs to another process; nothing was ended"),
+                    HungBar::Another => {
+                        log::log("--restore: the bar's window now belongs to another process; nothing was ended")
+                    }
                 }
                 drop(word);
             }
@@ -680,7 +727,8 @@ mod tests {
         let marked = 0xFFFF_FF60u32;
         let name: Vec<u16> = bevel_winkit::jobs::finishing_name(marked).encode_utf16().chain([0]).collect();
         // SAFETY: a null-terminated name; closed below.
-        let mark = unsafe { windows_sys::Win32::System::Threading::CreateEventW(std::ptr::null(), 1, 1, name.as_ptr()) };
+        let mark =
+            unsafe { windows_sys::Win32::System::Threading::CreateEventW(std::ptr::null(), 1, 1, name.as_ptr()) };
         assert!(!mark.is_null());
         let word = bevel_winkit::jobs::may_end(marked);
         assert_eq!(hung_bar(true, word.is_some()), HungBar::LeaveForItsJob, "a file job runs: not ended");
@@ -709,7 +757,16 @@ mod tests {
     #[test]
     fn only_the_bar_needs_the_art_file() {
         use super::{ArtNeed, art_need};
-        for job in [None, Some("--setup"), Some("--after"), Some("--prepare-install"), Some("--finish-install"), Some("--list-windows"), Some("--list-programs"), Some("--list-status")] {
+        for job in [
+            None,
+            Some("--setup"),
+            Some("--after"),
+            Some("--prepare-install"),
+            Some("--finish-install"),
+            Some("--list-windows"),
+            Some("--list-programs"),
+            Some("--list-status"),
+        ] {
             assert_eq!(art_need(job), ArtNeed::Needed, "{job:?}");
         }
         for job in ["--restore", "--uninstall", "--prepare-uninstall", "--watcher-launch", "--watchdog", "--other"] {
