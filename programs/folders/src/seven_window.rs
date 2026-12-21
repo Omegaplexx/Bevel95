@@ -28,7 +28,7 @@ pub(super) fn settings() -> (Era, Look, Option<look::FolderTabs>) {
         return (era, look, tabs);
     };
     STYLE.set(Some(Style { color, aero, transparent }));
-    look.theme = &bevel_core::theme::WIN7_DIALOGS;
+    look.theme = bevel_core::theme::WIN7_DIALOGS;
     look.regular = bevel_core::text::segoe(12, false).clone();
     look.bold = bevel_core::text::segoe(12, true).clone();
     (Era::Win2000, look, Some((tabs::Place::Off, tabs::CloseAt::End)))

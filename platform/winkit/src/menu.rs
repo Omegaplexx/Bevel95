@@ -99,7 +99,7 @@ pub struct Drawing {
 fn measure(look: &Look, menu: &Menu, style: MenuStyle, height: i32, drawing: Option<Drawing>) -> MenuLayout {
     match drawing {
         Some(d) => (d.layout)(menu),
-        None => paint::layout_menu(look.theme, &look.fonts(), menu, style, height),
+        None => paint::layout_menu(&look.theme, &look.fonts(), menu, style, height),
     }
 }
 
@@ -175,7 +175,7 @@ pub struct Ended {
 /// windows, 2026-11-30); the bar's own right-click menus are not drawn here.
 fn menus_look(look: &Look) -> Look {
     if look.theme.bar_style == bevel_core::theme::BarStyle::Xp && !look.theme.popup.flat {
-        Look { theme: &bevel_core::theme::WINXP_MENUS, ..look.clone() }
+        Look { theme: bevel_core::theme::WINXP_MENUS, ..look.clone() }
     } else {
         look.clone()
     }
@@ -436,7 +436,7 @@ fn draw(look: &Look, menu: &Menu, style: MenuStyle, layout: &MenuLayout, drawing
         return (d.paint)(menu, layout, look.scale);
     }
     let mut fb = Framebuffer::new(layout.width, layout.height, 0);
-    paint::paint_menu(&mut fb, look.theme, &look.fonts(), menu, style, layout);
+    paint::paint_menu(&mut fb, &look.theme, &look.fonts(), menu, style, layout);
     look.scale.enlarge(&fb)
 }
 
@@ -1130,7 +1130,7 @@ mod tests {
                     let menu = menus::menu(&desk, title);
                     let style = MenuStyle::Win31;
                     let look = crate::look::for_look(Era::Win95, bevel_core::theme::Depth::Sixteen, Scale::ONE);
-                    let layout = paint::layout_menu(look.theme, &look.fonts(), &menu, style, 600);
+                    let layout = paint::layout_menu(&look.theme, &look.fonts(), &menu, style, 600);
                     let mut t = Tracking {
                         drawing: None,
                         hwnd: null_mut(),

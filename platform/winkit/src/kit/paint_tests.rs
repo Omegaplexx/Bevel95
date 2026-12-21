@@ -33,7 +33,7 @@ fn folder<const SECRET: bool>(xp: bool, scale: Scale, (w, h): (i32, i32)) -> Hos
         luna::use_folder_masters();
     }
     let look = Look {
-        theme: if xp { &WINXP } else { &WIN2000 },
+        theme: if xp { WINXP } else { WIN2000 },
         regular: bevel_core::text::stored("Tahoma", 11, false).unwrap(),
         bold: bevel_core::text::stored("Tahoma", 11, true).unwrap(),
         scale,
@@ -87,7 +87,7 @@ fn full(host: &Host<Folder<false>>) -> Framebuffer {
     let mut client = Framebuffer::new(w, h, 0);
     let whole = look.scale.whole_number().unwrap_or(1);
     let ((((), records), icons), parts) = luna::parts(host.luna && look.scale.quarters() > 4, || {
-        luna::with_icons(whole, || luna::record(|| form.paint(&mut client, look.theme, &look.fonts())))
+        luna::with_icons(whole, || luna::record(|| form.paint(&mut client, &look.theme, &look.fonts())))
     });
     if !host.luna {
         return look.scale.enlarge(&client);
@@ -209,12 +209,12 @@ fn a_list_above_or_below_the_form_leaves_no_pixels_behind() {
         host.extent = (b.w, b.h);
         let look = &host.look;
         let mut client = Framebuffer::new(w, h, 0);
-        form.paint(&mut client, look.theme, &look.fonts());
+        form.paint(&mut client, &look.theme, &look.fonts());
         let mut logical = Framebuffer::new(b.w, b.h, 0);
         logical.blit(&client, -b.x, -b.y);
         if let Some(d) = form.drop_rect() {
             let mut list = Framebuffer::new(d.w, d.h, 0);
-            form.paint_drop(&mut list, look.theme, &look.fonts());
+            form.paint_drop(&mut list, &look.theme, &look.fonts());
             logical.blit(&list, d.x - b.x, d.y - b.y);
         }
         let expected = look.scale.enlarge(&logical);
@@ -241,7 +241,7 @@ fn runs_list_opens_and_paints_in_every_look_and_size() {
                     luna::use_folder_masters();
                 }
                 let look = Look {
-                    theme: if xp { &WINXP } else { &WIN2000 },
+                    theme: if xp { WINXP } else { WIN2000 },
                     regular: bevel_core::text::stored("Tahoma", 11, false).unwrap(),
                     bold: bevel_core::text::stored("Tahoma", 11, true).unwrap(),
                     scale: s,
@@ -300,7 +300,7 @@ fn sevens_run_list_opens_and_paints_at_every_size() {
         for q in [4, 6, 8, 16] {
             let s = Scale::from_quarters(q);
             let look = Look {
-                theme: if vista { &bevel_core::theme::VISTA_DIALOGS } else { &bevel_core::theme::WIN7_DIALOGS },
+                theme: if vista { bevel_core::theme::VISTA_DIALOGS } else { bevel_core::theme::WIN7_DIALOGS },
                 regular: bevel_core::text::stored("Tahoma", 11, false).unwrap(),
                 bold: bevel_core::text::stored("Tahoma", 11, true).unwrap(),
                 scale: s,
@@ -348,7 +348,7 @@ fn sevens_frame_above_one_is_a_layered_picture_with_the_master_s_corners() {
         for q in [4, 5, 6, 7, 8, 12] {
             let s = Scale::from_quarters(q);
             let theme = if vista { &bevel_core::theme::VISTA_DIALOGS } else { &bevel_core::theme::WIN7_DIALOGS };
-            let look = Look { theme, regular: bevel_core::text::tahoma_cleartype(false).clone(), bold: bevel_core::text::tahoma_cleartype(true).clone(), scale: s };
+            let look = Look { theme: *theme, regular: bevel_core::text::tahoma_cleartype(false).clone(), bold: bevel_core::text::tahoma_cleartype(true).clone(), scale: s };
             let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF6F_8DB4), at: (100, 100), screen: (1920, 1080), basic, active: true, vista };
             let mut form = SevenFramed::new(DialogWindow::new(Dialog::new_seven_run(), vec!["notepad".into()]), Some(glass));
             form.layout(&look.fonts());
@@ -412,7 +412,7 @@ fn runs_open_list_shows_only_its_own_rows() {
                 let name = format!("basic {basic} vista {vista} {q}/4 down {down}");
                 let s = Scale::from_quarters(q);
                 let theme = if vista { &bevel_core::theme::VISTA_DIALOGS } else { &bevel_core::theme::WIN7_DIALOGS };
-                let look = Look { theme, regular: bevel_core::text::tahoma_cleartype(false).clone(), bold: bevel_core::text::tahoma_cleartype(true).clone(), scale: s };
+                let look = Look { theme: *theme, regular: bevel_core::text::tahoma_cleartype(false).clone(), bold: bevel_core::text::tahoma_cleartype(true).clone(), scale: s };
                 let glass = Glass { glass: Framebuffer::new(1, 1, 0xFF6F_8DB4), at: (100, 100), screen: (1920, 1080), basic, active: true, vista };
                 let mut form = SevenFramed::new(DialogWindow::new(Dialog::new_seven_run(), history.clone()), Some(glass));
                 form.layout(&look.fonts());
@@ -526,7 +526,7 @@ fn seven_explorer(scale: Scale, size: (i32, i32), n: usize) -> Host<Folder<false
     bevel_core::aero_controls::set_upscaled(true);
     bevel_core::aero_controls::set_smooth_letters(true, true);
     let fonts = (bevel_core::text::segoe(12, false).clone(), bevel_core::text::segoe(12, true).clone());
-    let look = Look { theme: &bevel_core::theme::WIN7_DIALOGS, regular: fonts.0, bold: fonts.1, scale };
+    let look = Look { theme: bevel_core::theme::WIN7_DIALOGS, regular: fonts.0, bold: fonts.1, scale };
     let mut glass = Framebuffer::new(size.0, size.1, 0xffb9d1ea);
     for y in 0..size.1 {
         for x in 0..size.0 {
@@ -613,7 +613,7 @@ fn seven_explorer_cost() {
             let mut fb = Framebuffer::new(w, h, 0);
             let start = Instant::now();
             for _ in 0..5 {
-                bevel_core::aero_controls::dressed(false, || form.paint(&mut fb, host.look.theme, &host.look.fonts()));
+                bevel_core::aero_controls::dressed(false, || form.paint(&mut fb, &host.look.theme, &host.look.fonts()));
             }
             start.elapsed().as_micros() / 5
         };

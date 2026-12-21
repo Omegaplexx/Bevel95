@@ -615,12 +615,12 @@ pub fn paint_line_in(
             selection: (focused && s != e).then_some((s, e)),
             selection_colors: (colors.menu_highlight, colors.menu_highlight_text),
         };
-        crate::kit_letters::note_field(fb, font, x, y, &edit.text, colors.text, room, line);
+        crate::kit_letters::note_field(fb, font, x, y, &edit.text, colors.window_text, room, line);
         return;
     }
     let mut line = Framebuffer::new(width, font.height, 0);
     line.blit_part(fb, Rect::new(x, y, width, font.height), 0, 0);
-    font.draw(&mut line, -scroll, 0, &edit.text, colors.text);
+    font.draw(&mut line, -scroll, 0, &edit.text, colors.window_text);
     let (s, e) = edit.selection();
     if focused && s != e {
         let before: String = edit.text.chars().take(s).collect();
@@ -631,7 +631,7 @@ pub fn paint_line_in(
     }
     if focused && caret_on {
         let before: String = edit.text.chars().take(edit.caret).collect();
-        line.vline(font.measure(&before) - scroll, 0, font.height, colors.text);
+        line.vline(font.measure(&before) - scroll, 0, font.height, colors.window_text);
     }
     fb.blit(&line, x, y);
 }

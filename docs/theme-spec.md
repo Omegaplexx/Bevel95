@@ -74,6 +74,58 @@ The names in `code` are RetroBar's resource keys. All of them were confirmed by 
 | Desktop (Bevel95's own desktop) | `#008080` (Windows 98 too) | `#3A6EA5` | the Reference PCs' desktops as first installed (compare-refs cases `vm-*-desktop-color`) | n/a |
 | Start menu banner | a picture: `#808080` with light gray lettering | a picture: dithered black-to-blue gradient, white lettering | Screenshot (see [Pictures](#pictures-banner-icons-flag)) | n/a |
 
+### Classic color schemes
+
+Display Properties > Appearance starts with the measured colors above (Windows Standard).
+The preview uses its own palette until Apply or OK. Each classic look remembers its last
+applied palette, even when the display depth changes. The desktop color shows wherever
+the wallpaper leaves the background visible. These colors belong to Bevel95's own
+controls and windows. They leave Windows, other applications and bitmap artwork alone.
+
+[The scheme tables](../core/src/appearance/schemes.rs) are each Windows' own: read off the
+Reference PCs' registry (`HKEY_CURRENT_USER\Control Panel\Appearance\Schemes`), every name
+that Windows' Scheme box offered, in its order: 27 in 95 (no High Contrast #1 or #2), 33 in 98,
+36 in 2000 (with Windows Classic). The size variants are listed, as they were, with their own
+colors; only the colors are taken (sizes and fonts stay the look's). 95 stores no gradient
+colors; 98's own schemes store both ends of a caption alike (solid title bars, as its preview
+shows); 2000's have their gradients. "Windows Standard" is the look as measured above: equal to
+each PC's own entry, except that 98's entry stores solid captions where the installed 98 shows
+its gradient.
+
+The Appearance page is compared pixel by pixel with each Reference PC's page as it opens
+(Windows Standard, Desktop): the preview starts at (25, 60) and measures 355 by 193 pixels; the
+inactive sample window is 317 pixels wide; the menu's Selected box is 17 rows high from row 116;
+95 dithers the sample's scroll track, 98 and 2000 draw it plain; the Color buttons and the spin
+buttons have a push button's edge (light, then white); the spin buttons are 15 by 8, a row apart;
+the Font row's labels sit one row lower than the Item row's; the captions and access keys are
+desk.cpl's template's ("Co&lor:", "Color &2:", "Siz&e:", "Colo&r:"); 2000 grays the Font label,
+95 and 98 do not; the Italic button's I is each PC's slanted line. Only 98 and 2000 have Color 2.
+The Scheme and Item lists open below their boxes, past the window (Scheme 13 rows, Item 10), the
+chosen row at the top unless the list ends; the Color button's drop-down opens below it, 78 by 121:
+the 20 colors of Windows' static palette in 16 by 16 wells on an 18-pixel pitch (the last row
+C0DCC0, A6CAF0, FFFBF0, A0A0A4), the chosen one ringed black, white, black, a separator line and
+Other... (62 by 18). The Scheme list and the drop-down are equal to 98's PC, pixel for pixel. The
+Item list offers the items whose colors Bevel95 draws; Windows' own list also had items for
+borders, icons, spacing, scroll bars, caption buttons, palette titles and the message box. What
+still differs on the page at size 1 (tabs aside, which show only the working pages): the 9x
+sample's "Window Text" and "OK" letters, which the stored 13-pixel bold sheet draws a little
+differently; 2000's sample OK, one row high; and Delete, which the PCs show enabled for their own
+schemes while Bevel95 enables it only for the person's own. Other... opens today's Windows' Color
+dialog, not one drawn in the look. The font and size fields are disabled.
+
+Editing 3D Objects changes the taskbar, buttons and dialog surfaces together. Menu follows
+if it matched the old surface. The four bevel colors start from the new surface mixed
+towards white (25% light, 55% highlight) and black (35% shadow, 80% dark shadow); this mix is
+Bevel95's own, not yet compared with how Windows derived them. A scheme sets all four as its
+Windows stored them.
+
+The 98 and 2000 Explorer information panel, its compact banner and its warning page
+use Window and Window Text. In True Color the corner and logo artwork fade to Window
+by replacing the common white component of each pixel. Indexed modes replace only
+solid white. The drive chart uses the window background for free space and the 3D
+surface for used space, falling back to Window Text if the two fills coincide.
+Windows Standard retains the measured 98 chart color and the original artwork.
+
 ## Bevels
 
 Buttons and menus have a 2px bevel: an outer ring and an inner ring. In every ring the bottom

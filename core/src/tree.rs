@@ -208,7 +208,7 @@ pub fn paint_row(
     }
     let (text_x, room) = label_room(style, row.depth, row.tick.is_some(), width);
     let label = font.elide(row.label, room);
-    let mut color = c.text;
+    let mut color = c.window_text;
     if row.selected {
         let r = Rect::new(text_x - 2, y, font.measure(&label) + 4, ROW_H);
         if row.focused {
@@ -217,6 +217,7 @@ pub fn paint_row(
             color = c.menu_highlight_text;
         } else {
             fb.fill(r, c.face);
+            color = c.text;
         }
     }
     font.draw(fb, text_x, y + 1, &label, color);

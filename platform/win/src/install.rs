@@ -1372,7 +1372,7 @@ fn ask(kind: SetupKind, era: Era, depth: Depth) -> Result<Option<SetupChoice>, U
     DEPTH.with(|d| d.set(depth));
     let form = SetupWindow::new(Setup::in_look(kind, era), &look.regular);
     ANSWER.with(|a| a.set(None));
-    kit::open_with(SetupHost { form }, look.theme, look.regular, look.bold, look.scale, |w, h| {
+    kit::open_with(SetupHost { form }, &look.theme, look.regular, look.bold, look.scale, |w, h| {
         (screen.left + (screen.right - screen.left - w) / 2, screen.top + (screen.bottom - screen.top - h) / 2)
     })
     .ok_or(Unshown)?;
@@ -1397,7 +1397,7 @@ fn closing_page(finished: Finished, era: Era, depth: Depth) {
     let look = setup_look(era, depth, bevel_core::scale::Scale::whole(scale_for_dpi(dpi)));
     DEPTH.with(|d| d.set(depth));
     let form = SetupWindow::new(Setup::finished(finished, era), &look.regular);
-    let opened = kit::open_with(SetupHost { form }, look.theme, look.regular, look.bold, look.scale, |w, h| {
+    let opened = kit::open_with(SetupHost { form }, &look.theme, look.regular, look.bold, look.scale, |w, h| {
         (screen.left + (screen.right - screen.left - w) / 2, screen.top + (screen.bottom - screen.top - h) / 2)
     });
     if opened.is_none() {

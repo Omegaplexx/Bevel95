@@ -78,7 +78,12 @@ pub struct Frame<'a> {
 
 /// The caption's colors: where its gradient starts and ends (Windows 95: one color), and the
 /// title's color.
-fn caption_colors(era: Era, active: bool) -> ([i32; 3], [i32; 3], u32) {
+fn caption_colors(theme: &Theme, era: Era, active: bool) -> ([i32; 3], [i32; 3], u32) {
+    if let Some(pair) = theme.colors.captions {
+        let [start, end, text] = pair[usize::from(!active)];
+        let channels = |v: u32| [16, 8, 0].map(|shift| ((v >> shift) & 255u32) as i32);
+        return (channels(start), channels(end), text);
+    }
     match (era, active) {
         (Era::Win95, true) => ([0x00, 0x00, 0x80], [0x00, 0x00, 0x80], rgb(0xFFFFFF)),
         (Era::Win95, false) => ([0x80, 0x80, 0x80], [0x80, 0x80, 0x80], rgb(0xC0C0C0)),
@@ -97,7 +102,7 @@ fn pixel(c: [i32; 3]) -> u32 {
 /// `left` (under the icon), a gradient from there to `right`, the end color from `right` on
 /// (under and between the buttons).
 fn caption_fill(fb: &mut Framebuffer, theme: &Theme, era: Era, r: Rect, left: i32, right: i32, active: bool) {
-    let (from, to, _) = caption_colors(era, active);
+    let (from, to, _) = caption_colors(theme, era, active);
     if theme.depth.reduced() {
         // A 16-color screen has no gradient: 98 and 2000 fill the caption with its start
         // color, navy or gray (Windows 2000's 0A246A by the nearest of the 16, navy).
@@ -202,12 +207,17 @@ pub(crate) fn paint_title_button(fb: &mut Framebuffer, c: &Colors, b: &ButtonLoo
 /// Paints a window's frame and title bar over the whole framebuffer (the rest is left in the
 /// face color for the caller's contents).
 pub fn paint_frame(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, f: &Frame) {
+    paint_frame_inset(fb, theme, fonts, f, FRAME);
+}
+
+/// The Appearance sample also has sizable windows without icons.
+pub(crate) fn paint_frame_inset(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, f: &Frame, inset: i32) {
     let c = &theme.colors;
     let outer = Rect::new(0, 0, fb.width, fb.height);
     fb.fill(outer, c.face);
     fb.frame(outer, c.light, c.dark_shadow);
     fb.frame(outer.inset(1, 1, 1, 1), c.highlight, c.shadow);
-    let caption = Rect::new(FRAME, FRAME, fb.width - 2 * FRAME, CAPTION_H);
+    let caption = Rect::new(inset, inset, fb.width - 2 * inset, CAPTION_H);
     // The icon's part (2 + 16) keeps the start color; the title starts 2 after it.
     let left = caption.x + if f.icon.is_some() { 18 } else { 0 };
     // The gradient ends at a dialog's "?", or 2px before Minimize or a lone "X".
@@ -222,7 +232,7 @@ pub fn paint_frame(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, f: &Frame
     if let Some(icon) = f.icon {
         colors16::draw_picture(fb, theme, icon, caption.x + 2, caption.y + 1);
     }
-    fonts.bold.draw(fb, left + 2, caption.y + 2, f.title, colors16::line(theme, caption_colors(f.era, f.active).2));
+    fonts.bold.draw(fb, left + 2, caption.y + 2, f.title, colors16::line(theme, caption_colors(theme, f.era, f.active).2));
     for b in f.buttons {
         title_button(fb, c, b);
     }
@@ -365,8 +375,11 @@ pub fn paint_menu_bar(
         show_keys,
         active,
     });
+    if c.menu != c.face && theme.bar_style == crate::theme::BarStyle::Classic {
+        fb.fill(Rect::new(FRAME, MENU_BAR_Y, fb.width - FRAME * 2, MENU_BAR_H), c.menu);
+    }
     for ((label, &r), &look) in titles.iter().zip(rects).zip(looks) {
-        let (mut color, mut shift) = (if active || era == Era::Win95 { c.text } else { c.shadow }, 0);
+        let (mut color, mut shift) = (if active || era == Era::Win95 { c.menu_text } else { c.shadow }, 0);
         match (era, look) {
             (_, TitleLook::Plain) | (Era::Win95 | Era::Win98, TitleLook::Hot) => {}
             (Era::Win95, TitleLook::Chosen) => {

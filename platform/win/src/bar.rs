@@ -551,7 +551,8 @@ pub struct App {
     /// True Color, 256 Colors or 16 Colors (`colors` in settings.txt).
     pub colors: Depth,
     /// The look in these colors (`theme::theme_in(era, colors)`).
-    pub theme: &'static Theme,
+    pub theme: Theme,
+    pub appearance: [Option<bevel_core::appearance::Palette>; 3],
     regular: Font,
     bold: Font,
     /// Scale from the settings file for the bar style in use; `None` = automatic.
@@ -1254,7 +1255,7 @@ pub fn run() -> u32 {
     // with the 95 look (its borrowed windows).
     settings.era = theme::era_under(settings.era, settings.bar_style);
     zones::set_clock(settings.clock_zone, settings.clock_dst);
-    let theme = theme::bar_theme(settings.era, settings.colors, settings.bar_style);
+    let theme = palette_theme(settings.era, settings.colors, settings.bar_style, &settings.appearance);
     start_menu::set_xp_style(settings.bar_style == theme::BarStyle::Xp);
     start_menu::set_seven_style(settings.bar_style == theme::BarStyle::Seven);
     start_menu::set_seven_own_folders(settings.seven_folders_own);
@@ -1384,6 +1385,7 @@ pub fn run() -> u32 {
             era: settings.era,
             colors: settings.colors,
             theme,
+            appearance: settings.appearance,
             regular,
             bold,
             scale_setting: settings.scale_of(settings.bar_style),
@@ -2431,7 +2433,7 @@ fn pointer_part_at(x: i32, y: i32) -> Option<bevel_core::paint::PointerPart> {
         // The boxes over the notification icons, the clock and the language button light under
         // Aero only: Windows 7 Basic stays as before Aero came.
         if app.aero_glass() {
-            if let Some(i) = layout.tray_icon_at(app.theme, x, y) {
+            if let Some(i) = layout.tray_icon_at(&app.theme, x, y) {
                 return Some(PointerPart::TrayIcon(i));
             }
             if layout.clock.w > 0 && layout.clock.contains(x, y) {
@@ -2681,7 +2683,7 @@ fn on_start_button(x: i32, y: i32) -> bool {
 fn tray_icon_at(x: i32, y: i32) -> Option<tray::Key> {
     with_app(|app| {
         let layout = app.layout.as_ref()?;
-        let i = layout.tray_icon_at(app.theme, app.bar_scale().old(x), app.bar_scale().old(y))?;
+        let i = layout.tray_icon_at(&app.theme, app.bar_scale().old(x), app.bar_scale().old(y))?;
         app.tray_keys.get(i).copied()
     })
     .flatten()
@@ -5796,7 +5798,7 @@ fn paint_bar(bar: HWND) {
         };
         if let Some((_, frames, _)) = app.motion_on.as_mut() {
             *frames += 1;
-            let layout = paint::bar_layout(app.theme, &app.fonts(), width_1x, &state);
+            let layout = paint::bar_layout(&app.theme, &app.fonts(), width_1x, &state);
             let now = app.epoch.elapsed().as_millis() as u64;
             // Windows 7's slots shown, the held one where the pointer puts it.
             if app.bar_style == theme::BarStyle::Seven {
@@ -5837,17 +5839,17 @@ fn paint_bar(bar: HWND) {
         // The Vista style likewise (2026-12-15, `vista4::bar`).
         let mut vista_record = None;
         let (layout, ops, seven_record) = if upscaled {
-            let (layout, ops) = bevel_core::xp4::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state));
+            let (layout, ops) = bevel_core::xp4::record(|| paint::paint_bar(&mut fb, &app.theme, &app.fonts(), &state));
             (layout, ops, None)
         } else if seven_sharp {
-            let (layout, rec) = bevel_core::seven4::bar::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state));
+            let (layout, rec) = bevel_core::seven4::bar::record(|| paint::paint_bar(&mut fb, &app.theme, &app.fonts(), &state));
             (layout, Vec::new(), rec)
         } else if app.vista_upscaled_now() {
-            let (layout, rec) = bevel_core::vista4::bar::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state));
+            let (layout, rec) = bevel_core::vista4::bar::record(|| paint::paint_bar(&mut fb, &app.theme, &app.fonts(), &state));
             vista_record = rec;
             (layout, Vec::new(), None)
         } else {
-            (paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state), Vec::new(), None)
+            (paint::paint_bar(&mut fb, &app.theme, &app.fonts(), &state), Vec::new(), None)
         };
         app.task_row = layout.scroll.map_or(0, |s| s.row); // within the rows there are now
         // Under 7 above 2 (2026-12-08) the live pictures are drawn at the measured size and
@@ -6199,7 +6201,7 @@ fn final_pictures(app: &App, state: &mut Bar, width_1x: i32) -> Vec<(Rect, Icon)
     if app.vista() && !app.vista_upscaled_now() {
         return Vec::new();
     }
-    let boxes = paint::live_icon_boxes(app.theme, &app.fonts(), width_1x, state);
+    let boxes = paint::live_icon_boxes(&app.theme, &app.fonts(), width_1x, state);
     let mut wanted: Vec<(String, i32)> = Vec::new();
     let mut out = Vec::new();
     for (which, r) in boxes {
@@ -6692,7 +6694,7 @@ fn set_era_saving(bar: HWND, era: Era, style: theme::BarStyle, save: bool) {
     // Windows 7 always combines a program's windows (brief 114); the setting is kept as it is.
     with_app(|app| app.task_list.group = app.group || style == theme::BarStyle::Seven);
     start_menu::set_era(era);
-    let theme = theme::bar_theme(era, with_app(|app| app.colors).unwrap_or_default(), style);
+    let Some(theme) = with_app(|app| palette_theme(era, app.colors, style, &app.appearance)) else { return };
     let regular = font::letters(theme.font_face, theme.font_px, false).with_period_glyphs();
     let bold = font::letters(theme.font_face, theme.font_px, true).with_period_glyphs();
     // A dialog open in the old look goes away, and so does a question of Quick Launch's (its
@@ -6764,6 +6766,38 @@ fn set_era_saving(bar: HWND, era: Era, style: theme::BarStyle, save: bool) {
     crate::welcome_window::look_changed();
 }
 
+fn palette_theme(era: Era, depth: Depth, style: theme::BarStyle, palettes: &[Option<bevel_core::appearance::Palette>; 3]) -> Theme {
+    let base = theme::bar_theme(era, depth, style);
+    match (style, palettes[era as usize]) {
+        (theme::BarStyle::Classic, Some(palette)) => palette.theme(base),
+        _ => *base,
+    }
+}
+
+/// Commit the sheet's colours before notifying other processes. If saving failed, leave
+/// the pending choice in the sheet so the person can retry or cancel.
+pub fn save_appearance(era: Era, palette: bevel_core::appearance::Palette, schemes: Option<&str>) -> bool {
+    let key = bevel_core::appearance::key(era);
+    let custom = (palette != bevel_core::appearance::Palette::standard(era)).then_some(palette);
+    let path = data_dir().join("settings.txt");
+    if let Err(e) = change_settings(&path, |text| {
+        let text = match custom {
+            Some(p) => config::with_setting(text, key, &p.setting()),
+            None => config::without_setting(text, key),
+        };
+        let names = bevel_core::appearance::schemes_key(era);
+        match schemes {
+            None => text,
+            Some("") => config::without_setting(&text, names),
+            Some(list) => config::with_setting(&text, names, list),
+        }
+    }) {
+        log(&format!("display: could not save {key}: {e}"));
+        return false;
+    }
+    with_app(|app| app.appearance[era as usize] = custom).is_some()
+}
+
 /// Asks the bar for colour mode `depth` the way the Colors menu does (`WM_BAR_COLORS`, posted):
 /// Display Properties' Settings tab (2026-12-12).
 pub fn post_colors(depth: Depth) {
@@ -6782,7 +6816,10 @@ fn set_colors(bar: HWND, depth: Depth) {
     if xp_refuses("the Colors choice") {
         return;
     }
-    let Some(era) = with_app(|app| (app.colors != depth).then_some(app.era)).flatten() else {
+    let Some((next, depth_changed)) = with_app(|app| {
+        let next = palette_theme(app.era, depth, app.bar_style, &app.appearance);
+        (app.colors != depth || app.theme.colors != next.colors).then_some((next, app.colors != depth))
+    }).flatten() else {
         return;
     };
     // A dialog open in the old colors goes away, as for a new look, and so does a question of
@@ -6791,10 +6828,12 @@ fn set_colors(bar: HWND, depth: Depth) {
     bevel_winkit::confirm::close_asked();
     with_app(|app| {
         app.colors = depth;
-        app.theme = theme::bar_theme(era, depth, app.bar_style);
+        app.theme = next;
         app.layout = None;
     });
-    save_setting("colors", depth.setting());
+    if depth_changed {
+        save_setting("colors", depth.setting());
+    }
     log(&format!("colors: {}", depth.title()));
     sync_desktop();
     reposition(bar);

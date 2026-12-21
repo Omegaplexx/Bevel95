@@ -1303,7 +1303,7 @@ fn paint_scrolled(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, menu: &Men
 /// The menu window's border: a raised window edge plus face color inside it.
 fn menu_frame(fb: &mut Framebuffer, c: &Colors) {
     let outer = Rect::new(0, 0, fb.width, fb.height);
-    fb.fill(outer, c.face);
+    fb.fill(outer, c.menu);
     fb.frame(outer, c.light, c.dark_shadow);
     fb.frame(outer.inset(1, 1, 1, 1), c.highlight, c.shadow);
 }
@@ -1476,7 +1476,7 @@ fn paint_menu_with(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, menu: &Me
         }
         let font = e.font(fonts);
         let hot = menu.hover == Some(i) && menu.selectable(i, style);
-        let color = if hot { c.menu_highlight_text } else { c.text };
+        let color = if hot { c.menu_highlight_text } else { c.menu_text };
         let etched = style != MenuStyle::Popup || p.etched_disabled;
         let ink = match (e.disabled, hot) {
             (true, _) if flat => Ink::Normal(XP_MENU_LINE),

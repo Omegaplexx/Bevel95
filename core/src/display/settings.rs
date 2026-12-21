@@ -23,7 +23,7 @@ use crate::display::form::{ORIGIN, du};
 use crate::fb::{Framebuffer, Rect};
 use crate::properties::group_box;
 use crate::text::Font;
-use crate::theme::{Depth, Era, Theme, rgb};
+use crate::theme::{Depth, Era, Theme};
 
 /// The colour bar under the list (one row of 153 pixels, repeated 13 times inside a sunken line).
 const SPECTRUM_9X: &[u8] = crate::art::bytes("display/spectrum", crate::art::Look::Win98);
@@ -262,7 +262,7 @@ pub fn paint_field(fb: &mut Framebuffer, theme: &Theme, font: &Font, r: Rect, te
         fb.fill(item, c.menu_highlight);
         c.menu_highlight_text
     } else {
-        c.text
+        c.window_text
     };
     font.draw(fb, item.x + 1, item.y + 1, text, ink);
     if focused && keys {
@@ -283,7 +283,7 @@ pub fn drop_frame(era: Era) -> Rect {
 pub fn paint_drop(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era, hover: usize) {
     let c = &theme.colors;
     let frame = drop_frame(era);
-    fb.fill(frame, rgb(0xFFFFFF));
+    fb.fill(frame, c.window);
     fb.frame(frame, c.text, c.text);
     for (i, &d) in MODES.iter().enumerate() {
         let row = Rect::new(frame.x + 1, frame.y + 1 + 13 * i as i32, frame.w - 2, 13);
@@ -291,7 +291,7 @@ pub fn paint_drop(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era, ho
             fb.fill(row, c.menu_highlight);
             c.menu_highlight_text
         } else {
-            c.text
+            c.window_text
         };
         font.draw(fb, row.x + 2, row.y, mode_name(era, d), ink);
         if i == hover {

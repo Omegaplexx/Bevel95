@@ -13,7 +13,7 @@ use crate::bar::with_app;
 fn bar_look() -> Option<Look> {
     with_app(|app| {
         let fonts = app.fonts();
-        Look { theme: bevel_core::theme::windows_theme(app.theme), regular: fonts.regular.clone(), bold: fonts.bold.clone(), scale: app.scale }
+        Look { theme: *bevel_core::theme::windows_theme(&app.theme), regular: fonts.regular.clone(), bold: fonts.bold.clone(), scale: app.scale }
     })
 }
 
@@ -37,7 +37,7 @@ fn seven_dialog_look(look: Look) -> Look {
     let (regular, bold) = (bevel_core::text::tahoma_cleartype(false).clone(), bevel_core::text::tahoma_cleartype(true).clone());
     let vista = with_app(|app| app.vista()).unwrap_or(false);
     let theme = if vista { &bevel_core::theme::VISTA_DIALOGS } else { &bevel_core::theme::WIN7_DIALOGS };
-    Look { theme, regular, bold, ..look }
+    Look { theme: *theme, regular, bold, ..look }
 }
 
 /// Under the 7 style (2026-12-16, the person's decision): the glass of Windows 7's frame round one of

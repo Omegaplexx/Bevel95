@@ -2935,8 +2935,14 @@ impl Desktop {
     /// white and black (Windows' window colors, the same in every look).
     fn colors(&self, theme: &Theme) -> (u32, u32) {
         match self.host {
-            Host::Desktop => (theme.colors.desktop, LABEL_TEXT),
-            Host::Window => (WINDOW, WINDOW_TEXT),
+            Host::Desktop => {
+                // The desktop icon labels need to stay legible on a light custom desktop.
+                let color = theme.colors.desktop;
+                let [_, r, g, b] = color.to_be_bytes().map(u32::from);
+                let dark_text = theme.colors.captions.is_some() && r * 299 + g * 587 + b * 114 >= 128_000;
+                (color, if dark_text { WINDOW_TEXT } else { LABEL_TEXT })
+            }
+            Host::Window => (theme.colors.window, theme.colors.window_text),
         }
     }
 
@@ -3036,8 +3042,8 @@ impl Desktop {
             && intersects(b, region)
         {
             let at = shift(b, (-region.x, -region.y));
-            tmp.fill(at, 0xFFFF_FFFF);
-            tmp.frame(at, 0xFF00_0000, 0xFF00_0000);
+            tmp.fill(at, c.window);
+            tmp.frame(at, c.window_text, c.window_text);
             // While the extension warning is open: no selection and no caret.
             let (lo, hi) = if r.asking { (0, 0) } else { (r.caret.min(r.anchor), r.caret.max(r.anchor)) };
             let lines = self.edit_lines(font, &r.text);
@@ -3045,7 +3051,7 @@ impl Desktop {
                 let (x, y) = (x - region.x, y - region.y);
                 let shown_end = if end < r.text.len() && r.text[end - 1] == ' ' { end - 1 } else { end };
                 let text: String = r.text[a..shown_end].iter().collect();
-                font.draw(tmp, x, y, &text, 0xFF00_0000);
+                font.draw(tmp, x, y, &text, c.window_text);
                 // The selected part, white on the selection color.
                 let (s0, s1) = (lo.clamp(a, shown_end), hi.clamp(a, shown_end));
                 if s0 < s1 {
@@ -3060,7 +3066,7 @@ impl Desktop {
                     let cx = x + font.measure(&r.text[a..r.caret.min(shown_end)].iter().collect::<String>());
                     // Two pixels wide in Windows 95 and 98, one in 2000 (the Reference PCs).
                     let w = if self.era == Era::Win2000 { 1 } else { 2 };
-                    tmp.fill(Rect::new(cx, y, w, LINE_H), 0xFF00_0000);
+                    tmp.fill(Rect::new(cx, y, w, LINE_H), c.window_text);
                 }
             }
         }
@@ -3099,7 +3105,7 @@ impl Desktop {
             own.fill(at, theme.colors.menu_highlight);
             theme.colors.menu_highlight_text
         } else {
-            0xFF00_0000
+            theme.colors.window_text
         };
         draw_lines(&mut own, font, &lines, at, ink);
         let words = Rect::new(label.x, label.y, label.w, label.h);

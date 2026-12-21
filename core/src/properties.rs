@@ -2735,7 +2735,7 @@ pub fn paint_open_list(fb: &mut Framebuffer, theme: &Theme, font: &Font, frame: 
         return;
     }
     crate::kit_letters::cover(fb, frame, false);
-    fb.fill(frame, rgb(0xFFFFFF));
+    fb.fill(frame, c.window);
     fb.frame(frame, c.text, c.text);
     for (i, label) in choices.iter().enumerate() {
         let row = Rect::new(frame.x + 1, frame.y + 1 + DROP_ROW_H * i as i32, frame.w - 2, DROP_ROW_H);
@@ -2743,7 +2743,7 @@ pub fn paint_open_list(fb: &mut Framebuffer, theme: &Theme, font: &Font, frame: 
             fb.fill(row, c.menu_highlight);
             c.menu_highlight_text
         } else {
-            c.text
+            c.window_text
         };
         font.draw(fb, row.x + 2, row.y, label, color);
     }
@@ -2802,7 +2802,7 @@ pub fn paint_drop_field(fb: &mut Framebuffer, theme: &Theme, font: &Font, r: Rec
             fb.fill(item, c.menu_highlight);
             c.menu_highlight_text
         } else {
-            c.text
+            c.window_text
         };
         font.draw(fb, item.x + 1, item.y + 1, text, color);
         if focused && keys {
@@ -2830,7 +2830,7 @@ fn paint_settings_list(fb: &mut Framebuffer, c: &Colors, font: &Font, p: &Proper
     font.draw_label(fb, (24, 256), LIST_LABEL, i32::MAX, c.text, keys);
     sunken(fb, c, LIST);
     let inside = list_inside();
-    let mut rows = Framebuffer::new(inside.w - 16, inside.h, rgb(0xFFFFFF));
+    let mut rows = Framebuffer::new(inside.w - 16, inside.h, c.window);
     let focused = p.focus == Part::List;
     for (i, &s) in SETTINGS.iter().enumerate() {
         let r = list_row_rect(i, p.list_top);
@@ -2838,8 +2838,8 @@ fn paint_settings_list(fb: &mut Framebuffer, c: &Colors, font: &Font, p: &Proper
         if y + LIST_ROW_H <= 0 || y >= inside.h {
             continue;
         }
-        let ink = if s.supported() { c.text } else { c.shadow };
-        tree::flat_box(&mut rows, 2, y + 2, p.is_on(s), ink, rgb(0xFFFFFF));
+        let ink = if s.supported() { c.window_text } else { c.shadow };
+        tree::flat_box(&mut rows, 2, y + 2, p.is_on(s), ink, c.window);
         let text_w = font.measure(s.label());
         let mut color = ink;
         if focused && i == p.list_sel {
@@ -2864,7 +2864,7 @@ fn paint_program_list(fb: &mut Framebuffer, theme: &Theme, font: &Font, p: &Prop
     let c = &theme.colors;
     sunken(fb, c, PROGRAMS_LIST);
     let (inside, list, w) = (programs_inside(), &p.programs, program_rows_width(p));
-    let mut rows = Framebuffer::new(w, inside.h, rgb(0xFFFFFF));
+    let mut rows = Framebuffer::new(w, inside.h, c.window);
     let (style, focused) = (TreeStyle::of(p.era), p.focus == Part::Programs);
     let folder = crate::icons::tree_group(p.era);
     if !list.loaded {

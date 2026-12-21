@@ -409,7 +409,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, era: Era, ch: &
     }
     // The menu titles, cut off before the throbber.
     let font = fonts.regular;
-    let mut band = Framebuffer::new((t.x - 2 - ch.menu_band.x).max(0), ch.menu_band.h, c.face);
+    let mut band = Framebuffer::new((t.x - 2 - ch.menu_band.x).max(0), ch.menu_band.h, c.menu);
     for (i, (label, rect)) in titles.iter().zip(&ch.titles).enumerate() {
         let look = if s.chosen_title == Some(i) {
             Flat::Pressed
@@ -422,7 +422,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, era: Era, ch: &
         flat_edge(&mut band, theme, local, look);
         let shift = i32::from(look == Flat::Pressed);
         let keys = s.show_keys || era == Era::Win98;
-        font.draw_label(&mut band, (local.x + TITLE_PAD + shift, local.y + 3 + shift), label, i32::MAX, c.text, keys);
+        font.draw_label(&mut band, (local.x + TITLE_PAD + shift, local.y + 3 + shift), label, i32::MAX, c.menu_text, keys);
     }
     fb.blit(&band, ch.menu_band.x, ch.menu_band.y);
     // The toolbar, cut off at the band's end (98: 4 pixels before it, where its Properties was
@@ -591,10 +591,10 @@ pub fn paint_address(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, ch: &Ch
     fb.frame(combo, c.shadow, c.highlight);
     fb.frame(combo.inset(1, 1, 1, 1), c.dark_shadow, c.light);
     let inside = ch.combo_inside();
-    fb.fill(inside, crate::desktop_icons::WINDOW);
+    fb.fill(inside, c.window);
     let font = fonts.regular;
     let text_clip = Rect::new(inside.x, inside.y, (ch.combo_button.x - inside.x).max(0), inside.h);
-    let mut field = Framebuffer::new(text_clip.w, text_clip.h, crate::desktop_icons::WINDOW);
+    let mut field = Framebuffer::new(text_clip.w, text_clip.h, c.window);
     if let Some(icon) = a.icon {
         let (x, y) = ch.address_icon_at();
         crate::colors16::draw_picture(&mut field, theme, icon, x - inside.x, y - inside.y);
@@ -603,9 +603,9 @@ pub fn paint_address(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, ch: &Ch
     let (tx, ty) = (tx - inside.x, ty - inside.y);
     // The text in a box of its own from its first pixel on, moved left by the scroll (the place's
     // picture stays where it is).
-    let mut text = Framebuffer::new((text_clip.w - tx).max(0), text_clip.h, crate::desktop_icons::WINDOW);
+    let mut text = Framebuffer::new((text_clip.w - tx).max(0), text_clip.h, c.window);
     let sx = -a.scroll;
-    font.draw(&mut text, sx, ty, a.text, crate::desktop_icons::WINDOW_TEXT);
+    font.draw(&mut text, sx, ty, a.text, c.window_text);
     if let Some((s, e)) = a.selection.filter(|(s, e)| s != e) {
         let (s, e) = (s.min(e), s.max(e));
         let x0 = sx + prefix_width(font, a.text, s);
@@ -617,7 +617,7 @@ pub fn paint_address(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, ch: &Ch
     }
     if let Some(k) = a.caret {
         let x = sx + prefix_width(font, a.text, k);
-        text.vline(x, ty, font.height, crate::desktop_icons::WINDOW_TEXT);
+        text.vline(x, ty, font.height, c.window_text);
     }
     field.blit(&text, tx, 0);
     fb.blit(&field, text_clip.x, text_clip.y);
@@ -656,8 +656,8 @@ pub fn list_rect(ch: &Chrome, rows: usize) -> Rect {
 /// Paints the open list (`hot`: the highlighted row, its name only).
 pub fn paint_list(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, frame: Rect, rows: &[ListRow], hot: Option<usize>) {
     let c = &theme.colors;
-    fb.fill(frame, crate::desktop_icons::WINDOW);
-    fb.frame(frame, c.text, c.text);
+    fb.fill(frame, c.window);
+    fb.frame(frame, c.window_text, c.window_text);
     for (i, row) in rows.iter().enumerate() {
         let y = frame.y + 1 + i as i32 * LIST_ROW_H;
         let x = frame.x + 4 + 10 * row.level;
@@ -687,7 +687,7 @@ pub fn paint_list(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, frame: Rec
                 dot(r.right() - 1, yy);
             }
         } else {
-            fonts.regular.draw(fb, tx, ty, &row.name, crate::desktop_icons::WINDOW_TEXT);
+            fonts.regular.draw(fb, tx, ty, &row.name, c.window_text);
         }
     }
 }

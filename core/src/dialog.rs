@@ -657,7 +657,7 @@ pub(crate) fn well(fb: &mut Framebuffer, r: Rect, c: &Colors) -> Rect {
     fb.frame(r, c.shadow, c.highlight);
     fb.frame(r.inset(1, 1, 1, 1), c.dark_shadow, c.light);
     let inside = r.inset(2, 2, 2, 2);
-    fb.fill(inside, rgb(0xFFFFFF));
+    fb.fill(inside, c.window);
     inside
 }
 

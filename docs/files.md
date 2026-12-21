@@ -72,6 +72,12 @@ it says so and opens the folder for you to delete it.
   enlarged), `folder_tabs` and
   `folder_tabs_close` (Bevel95's tabs in folder windows), `windows_display_settings` (the
   desktop's Properties opens Windows' own settings).
+  Display Properties > Appearance saves a separate palette for each classic look in
+  `appearance_win95`, `appearance_win98` or `appearance_win2000`. Each holds 21 comma-separated
+  six-digit RGB values in [Role order](../core/src/appearance.rs). Applying Windows Standard
+  removes that look's override. The optional `schemes_win95`, `schemes_win98` and
+  `schemes_win2000` lines keep named palettes as `name:colors` entries separated by `|`.
+  Save As and Delete take effect with Apply or OK. Only user schemes can be deleted.
 - `programs.txt` and `programs.old.txt`: the programs you ticked for the Start menu, and a
   safety copy of that list.
 - `desktop.txt` and `folders.txt`: where the classic desktop's icons lie (the Windows XP

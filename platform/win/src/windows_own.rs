@@ -55,6 +55,7 @@ mod tests {
         ("DateTimeHost", &[Window::DateTime]),
         ("DialogHost", &[Window::Run, Window::ShutDown, Window::LogOff]),
         ("DisplayHost", &[Window::DisplayProperties]),
+        ("SchemeHost", &[Window::DisplayProperties]),
         ("PatternHost", &[Window::Pattern]),
         ("ItemsHost", &[Window::DesktopItems]),
         ("FindHost", &[Window::QuickSearch]),

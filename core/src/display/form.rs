@@ -10,9 +10,8 @@
 //!
 //! The 404x448 window with OK, Cancel and Apply (grayed until something changes). It shows only
 //! the tabs that work (the owner's decision, 2026-11-21: "Yes only show tabs that work"):
-//! Background, and in 98 and 2000 Effects (`effects`: Bevel95's own desktop icons taken off and
-//! put back, GitHub issue 18) while Bevel95's desktop is there; the tab strip keeps the
-//! originals' tab metrics, so the two tabs stand where Background and Screen Saver stood. Browse...
+//! Background, Appearance, and in 98 and 2000 Effects (`effects`: Bevel95's own desktop icons taken off and
+//! put back, GitHub issue 18) while Bevel95's desktop is there, followed by Settings. Browse...
 //! chooses a person's own picture (the host opens Windows' file window); Edit Pattern... is grayed
 //! for now (the Pattern Editor, a later step).
 
@@ -26,7 +25,8 @@ use crate::properties::{group_box, tab};
 use crate::scroll::ScrollBar;
 use crate::text::{Font, Fonts};
 use crate::display::settings;
-use crate::theme::{Depth, Era, Theme, rgb};
+use crate::display::appearance::{self, Appearance, Field};
+use crate::theme::{Depth, Era, Theme};
 
 /// The window's size, the same in all three.
 pub const SIZE: (i32, i32) = (404, 448);
@@ -59,6 +59,7 @@ pub(crate) fn du(origin: (i32, i32), x: i32, y: i32, w: i32, h: i32) -> Rect {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Background,
+    Appearance,
     Effects,
     /// XP's Desktop tab (the XP style's only page: `xp`).
     Desktop,
@@ -71,6 +72,7 @@ impl Page {
     pub fn title(self) -> &'static str {
         match self {
             Page::Background => "Background",
+            Page::Appearance => "Appearance",
             Page::Effects => "Effects",
             Page::Desktop => "Desktop",
             Page::Settings => "Settings",
@@ -133,6 +135,15 @@ pub enum Part {
     /// (its number in `settings::MODES`).
     ColorList,
     ColorRow(usize),
+    Field(Field),
+    AppearanceRow(usize),
+    Swatch(usize),
+    Sample(crate::appearance::Role),
+    SaveScheme,
+    DeleteScheme,
+    SchemeScroll(Bar),
+    Chip(usize),
+    OtherColor(usize),
     Ok,
     Cancel,
     Apply,
@@ -148,6 +159,9 @@ impl Part {
                 | Part::ToggleIcon
                 | Part::ShowAll
                 | Part::ColorButton
+                | Part::SaveScheme
+                | Part::DeleteScheme
+                | Part::Swatch(_)
                 | Part::CustomizeDesktop
                 | Part::Ok
                 | Part::Cancel
@@ -247,7 +261,7 @@ pub(crate) fn paint_box(fb: &mut Framebuffer, theme: &Theme, font: &Font, list: 
     let c = &theme.colors;
     dialog::well(fb, list.rect, c);
     let rows = list.rows_rect();
-    let mut area = Framebuffer::new(rows.w, rows.h, rgb(0xFFFFFF));
+    let mut area = Framebuffer::new(rows.w, rows.h, c.window);
     for (i, name) in names.iter().enumerate() {
         let r = list.row_rect(i);
         let at = Rect::new(r.x - rows.x, r.y - rows.y, r.w, r.h);
@@ -258,7 +272,7 @@ pub(crate) fn paint_box(fb: &mut Framebuffer, theme: &Theme, font: &Font, list: 
             area.fill(at, c.menu_highlight);
             c.menu_highlight_text
         } else {
-            c.text
+            c.window_text
         };
         font.draw(&mut area, at.x + 2, at.y, name, ink);
         if i == list.sel && focused {
@@ -432,6 +446,7 @@ pub struct DisplayProperties {
     pub colors: Depth,
     pub colors_applied: Depth,
     pub color_drop: Option<usize>,
+    pub appearance: Appearance,
     pub screen_size: (i32, i32),
 }
 
@@ -488,6 +503,7 @@ impl DisplayProperties {
             colors: Depth::TrueColor,
             colors_applied: Depth::TrueColor,
             color_drop: None,
+            appearance: Appearance::new(era, None),
             screen_size: (800, 600),
         };
         d.sync_lists();
@@ -549,7 +565,16 @@ impl DisplayProperties {
         self.effects = Some(Effects::new(self.era, icons));
         if !self.pages.contains(&Page::Effects) {
             // After Background, before Settings (the last tab).
-            self.pages.insert(1, Page::Effects);
+            self.pages.insert(1 + usize::from(self.pages.contains(&Page::Appearance)), Page::Effects);
+        }
+    }
+
+    /// Classic looks only. Keep the property sheet's order regardless of which tabs the host supplies.
+    pub fn set_appearance(&mut self, saved: Option<crate::appearance::Palette>) {
+        if self.xp { return; }
+        self.appearance = Appearance::new(self.era, saved);
+        if !self.pages.contains(&Page::Appearance) {
+            self.pages.insert(1, Page::Appearance);
         }
     }
 
@@ -759,7 +784,7 @@ impl DisplayProperties {
 
     /// Apply is usable once a page shows something else than what is in effect.
     pub fn changed(&self) -> bool {
-        self.background_changed() || self.effects.as_ref().is_some_and(Effects::changed) || self.colors != self.colors_applied
+        self.appearance.changed() || self.background_changed() || self.effects.as_ref().is_some_and(Effects::changed) || self.colors != self.colors_applied
     }
 
     /// OK or Apply: what the Background page shows is now in effect; returned for the host to save
@@ -828,6 +853,8 @@ impl DisplayProperties {
             // A later step: the Pattern Editor.
             Part::EditPattern => false,
             Part::Apply => self.changed(),
+            Part::DeleteScheme => self.appearance.deletable().is_some(),
+            Part::Swatch(i) => self.appearance.role(i).is_some(),
             // 98 and 2000 gray Pattern... whenever a wallpaper is tiled or stretched.
             Part::PatternButton => self.shown.wallpaper.is_none() || self.shown.show == Show::Center,
             // Grayed (showing Center) while no wallpaper is chosen.
@@ -859,6 +886,12 @@ impl DisplayProperties {
             // XP's template order: the list, Browse..., Position, Color, Customize Desktop...
             stops.extend([Part::List(Which::Wallpaper), Part::Browse, Part::ShowList, Part::ColorButton, Part::CustomizeDesktop]);
             stops.extend([Part::Ok, Part::Cancel, Part::Apply]);
+            stops.retain(|&p| self.enabled(p));
+            return stops;
+        }
+        if self.current_page() == Page::Appearance {
+            stops.extend([Part::Field(Field::Scheme), Part::SaveScheme, Part::DeleteScheme, Part::Field(Field::Item),
+                Part::Swatch(0), Part::Swatch(1), Part::Swatch(2), Part::Ok, Part::Cancel, Part::Apply]);
             stops.retain(|&p| self.enabled(p));
             return stops;
         }
@@ -894,6 +927,21 @@ impl DisplayProperties {
     /// The part an access key reaches (Alt+letter, or a letter outside the lists).
     pub fn access_key(&self, ch: char) -> Option<Part> {
         let ch = ch.to_ascii_lowercase();
+        if self.current_page() == Page::Appearance {
+            let part = match ch {
+                's' => Part::Field(Field::Scheme),
+                'i' => Part::Field(Field::Item),
+                // "Co&lor:", "Color &2:", "Colo&r:" (desk.cpl's template).
+                'l' => Part::Swatch(0),
+                '2' => Part::Swatch(1),
+                'r' => Part::Swatch(2),
+                'd' => Part::DeleteScheme,
+                'v' => Part::SaveScheme,
+                'a' => Part::Apply,
+                _ => return None,
+            };
+            return self.enabled(part).then_some(part);
+        }
         if self.xp {
             // "Bac&kground:", "&Browse...", "&Position:", "&Color:", "Customize &Desktop...",
             // "&Apply" (the template's own letters).
@@ -1045,6 +1093,9 @@ impl DisplayProperties {
         let o = ORIGIN;
         let font = dialog_font(self.era, fonts);
         let mut parts: Vec<(Part, Rect)> = Vec::new();
+        if self.current_page() == Page::Appearance {
+            self.appearance.parts(&mut parts);
+        }
         if self.current_page() == Page::Settings {
             // The open list lies over everything under it: its rows first. The grayed controls take
             // no clicks.
@@ -1076,6 +1127,12 @@ impl DisplayProperties {
         for (i, t) in self.tabs(font).into_iter().enumerate() {
             let r = if i == self.page { Rect::new(t.x - 2, t.y - 2, t.w + 4, t.h + 2) } else { t };
             parts.push((Part::Tab(i), r));
+        }
+        if self.current_page() == Page::Appearance {
+            for (part, x) in BUTTONS {
+                parts.push((part, Rect::new(x, BUTTONS_Y, 75, 23)));
+            }
+            return parts;
         }
         if let (Page::Effects, Some(e)) = (self.current_page(), self.effects.as_ref()) {
             let l = effects::layout(self.era);
@@ -1189,6 +1246,13 @@ impl DisplayProperties {
             }
             return;
         }
+        if self.current_page() == Page::Appearance {
+            appearance::paint(fb, theme, fonts, font, self);
+            for (part, label) in [(Part::Ok, "OK"), (Part::Cancel, "Cancel"), (Part::Apply, "&Apply")] {
+                button(fb, part, label);
+            }
+            return;
+        }
         if self.current_page() == Page::Settings {
             settings::paint(fb, theme, font, self.era, self.screen_size, keys);
             let focused = self.focus == Part::ColorList && self.color_drop.is_none();
@@ -1204,7 +1268,8 @@ impl DisplayProperties {
         }
 
         let (mx, my) = self.monitor_at();
-        self.paint_monitor(fb, theme, mx, my);
+        let preview = self.appearance.shown.theme(crate::theme::theme_in(self.era, self.colors));
+        self.paint_monitor(fb, &preview, mx, my);
 
         let o = ORIGIN;
         let text = |fb: &mut Framebuffer, r: Rect, label: &str, enabled: bool| {
@@ -1302,7 +1367,7 @@ impl DisplayProperties {
         }
         // The open Display list, over everything.
         if let (Some(hover), Some(frame)) = (self.drop, self.drop_frame()) {
-            fb.fill(frame, rgb(0xFFFFFF));
+            fb.fill(frame, c.window);
             fb.frame(frame, c.text, c.text);
             for (i, show) in self.show_choices().iter().enumerate() {
                 let row = Rect::new(frame.x + 1, frame.y + 1 + DROP_ROW * i as i32, frame.w - 2, DROP_ROW);
@@ -1310,7 +1375,7 @@ impl DisplayProperties {
                     fb.fill(row, c.menu_highlight);
                     c.menu_highlight_text
                 } else {
-                    c.text
+                    c.window_text
                 };
                 font.draw(fb, row.x + 2, row.y, show.label(), ink);
                 if i == hover {
@@ -1328,7 +1393,7 @@ impl DisplayProperties {
         let list = &self.wallpapers;
         dialog::well(fb, list.rect, c);
         let rows = list.rows_rect();
-        let mut area = Framebuffer::new(rows.w, rows.h, rgb(0xFFFFFF));
+        let mut area = Framebuffer::new(rows.w, rows.h, c.window);
         let focused = self.focus == Part::List(Which::Wallpaper);
         let (none, bitmap, picture) =
             if self.era == Era::Win2000 { (&NONE_2000, &BITMAP_2000, &PICTURE_2000) } else { (&NONE_98, &BITMAP_98, &PICTURE_98) };
@@ -1358,7 +1423,7 @@ impl DisplayProperties {
                 area.fill(label, c.face);
                 c.text
             } else {
-                c.text
+                c.window_text
             };
             font.draw(&mut area, label.x + 2, y + 2, name, ink);
             if selected && focused && self.show_keys {
@@ -1390,7 +1455,7 @@ impl DisplayProperties {
                 fb.fill(item, c.menu_highlight);
                 c.menu_highlight_text
             } else {
-                c.text
+                c.window_text
             };
             font.draw(fb, item.x + 1, item.y + 1, text, ink);
             if focused && self.show_keys {
@@ -1522,6 +1587,23 @@ impl kit::Form for DisplayWindow {
     fn paint(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts) {
         self.props.paint(fb, theme, fonts);
     }
+    /// The Appearance page's open Scheme or Item list and its colour grid open below their
+    /// controls and reach past the window's bottom, as the Reference PCs showed them (windows of
+    /// their own there; the host makes room).
+    fn drop_rect(&self) -> Option<Rect> {
+        (!self.props.xp && self.props.current_page() == Page::Appearance).then(|| self.props.appearance.drop_rect()).flatten()
+    }
+    fn paint_drop(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts) {
+        if let Some(r) = self.drop_rect() {
+            let mut whole = Framebuffer::new(r.right(), r.bottom(), 0);
+            self.props.appearance.paint_open(&mut whole, theme, dialog_font(self.props.era, fonts));
+            for y in 0..r.h {
+                for x in 0..r.w {
+                    fb.set(x, y, whole.get(r.x + x, r.y + y));
+                }
+            }
+        }
+    }
     fn set_screen(&mut self, x: i32, y: i32) {
         self.props.screen = (x, y);
     }
@@ -1539,14 +1621,17 @@ impl kit::Form for DisplayWindow {
     }
     fn set_focus(&mut self, part: Part) {
         self.props.focus = part;
+        self.props.appearance.close(false);
+        self.props.appearance.popup = None;
         self.props.drop = None;
         self.props.color_drop = None;
     }
     /// The Display list (Tile, Center, Stretch) or the Settings tab's colours.
     fn list_is_open(&self) -> bool {
-        self.props.drop.is_some() || self.props.color_drop.is_some()
+        self.props.drop.is_some() || self.props.color_drop.is_some() || self.props.appearance.open.is_some()
     }
     fn close_open_list(&mut self, take: bool) {
+        self.props.appearance.close(take);
         if let (true, Some(hover)) = (take, self.props.drop) {
             self.props.choose(Part::ShowRow(hover));
         }
@@ -1573,6 +1658,13 @@ impl kit::Form for DisplayWindow {
     }
 
     fn key(&mut self, key: Key, _mods: Mods) -> Option<Vec<Effect<Part>>> {
+        if self.props.appearance.popup.is_some() {
+            let part = self.props.appearance.popup_key(key);
+            return Some(part.into_iter().map(Effect::Activate).collect());
+        }
+        if let Part::Field(field) = self.props.focus && self.props.appearance.key(field, key) {
+            return Some(Vec::new());
+        }
         if self.props.current_page() == Page::Settings && self.props.focus == Part::ColorList {
             return self.color_key(key);
         }
@@ -1662,10 +1754,19 @@ impl kit::Form for DisplayWindow {
     }
 
     fn typed(&mut self, ch: char) -> Vec<Effect<Part>> {
+        if self.props.appearance.popup.is_some() {
+            return if ch.eq_ignore_ascii_case(&'o') {
+                self.props.appearance.take_chip(appearance::OTHER).into_iter().map(Effect::Activate).collect()
+            } else { Vec::new() };
+        }
         if !ch.is_alphanumeric() {
             return Vec::new();
         }
         self.props.show_keys = true;
+        if let Part::Field(field) = self.props.focus {
+            self.props.appearance.typed(field, ch);
+            return Vec::new();
+        }
         // In the colours' list a letter or digit goes to the next entry that starts with it.
         if self.props.current_page() == Page::Settings && self.props.focus == Part::ColorList {
             let names = self.props.color_choices();
@@ -1722,7 +1823,10 @@ impl kit::Form for DisplayWindow {
         let p = &mut self.props;
         p.drop = None;
         p.color_drop = None;
+        p.appearance.close(false);
+        p.appearance.popup = None;
         match p.access_key(ch) {
+            Some(part @ Part::Field(_)) => p.focus = part,
             Some(part @ (Part::Tile | Part::Center)) => {
                 p.focus = part;
                 p.choose(part);
@@ -1755,6 +1859,33 @@ impl kit::Form for DisplayWindow {
     }
 
     fn press(&mut self, part: Option<Part>, x: i32, _y: i32) -> Press<Part> {
+        let a = &mut self.props.appearance;
+        if a.popup.is_some() {
+            if let Some(Part::Chip(i)) = part {
+                return a.take_chip(i).map_or(Press::Done, Press::Act);
+            }
+            a.popup = None;
+            return Press::Done;
+        }
+        if let Some(button @ Part::SchemeScroll(which)) = part
+            && let Some((field, _)) = a.open && let Some(bar) = a.scroll(field)
+        {
+            let step = match which {
+                Bar::Up => -1,
+                Bar::Down => 1,
+                Bar::PageUp => -(bar.page as i32),
+                Bar::PageDown => bar.page as i32,
+                Bar::Thumb => return Press::Grab(button, a.top as i32),
+            };
+            a.top = (a.top as i32 + step).clamp(0, (bar.total - bar.page) as i32) as usize;
+            return Press::Done;
+        }
+        if let Some((field, _)) = self.props.appearance.open.take() {
+            if let Some(Part::AppearanceRow(i)) = part {
+                self.props.appearance.choose(field, i);
+            }
+            return Press::Done;
+        }
         // While the Display list is open a press takes its entry, or closes it.
         if self.props.drop.take().is_some() {
             if let Some(Part::ShowRow(i)) = part {
@@ -1770,6 +1901,14 @@ impl kit::Form for DisplayWindow {
             return Press::Done;
         }
         match part {
+            Some(Part::Field(field)) => {
+                self.props.focus = Part::Field(field);
+                self.props.appearance.toggle(field);
+            }
+            Some(Part::Sample(role)) => {
+                self.props.appearance.select_sample(role);
+                self.props.focus = Part::Field(Field::Item);
+            }
             Some(Part::ColorList) => {
                 self.props.focus = Part::ColorList;
                 self.open_or_close_colors();
@@ -1784,6 +1923,8 @@ impl kit::Form for DisplayWindow {
                 // captures: its selected icon drawn selected); a page without icons keeps it on the tab.
                 self.props.focus = if self.props.current_page() == Page::Effects && self.props.enabled(Part::IconList) {
                     Part::IconList
+                } else if self.props.current_page() == Page::Appearance {
+                    Part::Field(Field::Scheme)
                 } else if self.props.current_page() == Page::Settings {
                     // The Reference PCs' captures: the list highlighted as the page came up.
                     Part::ColorList
@@ -1874,6 +2015,12 @@ impl kit::Form for DisplayWindow {
     }
 
     fn drag(&mut self, part: Part, grab_y: i32, grab_top: i32, x: i32, y: i32) -> bool {
+        if part == Part::SchemeScroll(Bar::Thumb)
+            && let Some(bar) = self.props.appearance.scroll(Field::Scheme)
+        {
+            let top = bar.dragged(grab_top, y - grab_y);
+            return std::mem::replace(&mut self.props.appearance.top, top) != top;
+        }
         if part == Part::IconScroll(Bar::Thumb) {
             let list = self.props.icon_list();
             let Some(e) = self.props.effects.as_mut() else { return false };
@@ -1892,6 +2039,10 @@ impl kit::Form for DisplayWindow {
     }
 
     fn alt_key(&mut self, key: Key) -> bool {
+        if let Part::Field(field) = self.props.focus && matches!(key, Key::Up | Key::Down) {
+            self.props.appearance.toggle(field);
+            return true;
+        }
         if self.props.focus == Part::ColorList && matches!(key, Key::Up | Key::Down) && self.props.current_page() == Page::Settings {
             match self.props.color_drop.take() {
                 Some(hover) => {
@@ -1914,6 +2065,20 @@ impl kit::Form for DisplayWindow {
     }
 
     fn hover(&mut self, x: i32, y: i32) -> bool {
+        if let Some((index, hover)) = self.props.appearance.popup {
+            if let Some(Part::Chip(i)) = kit::Form::hit(self, x, y) && hover != i {
+                self.props.appearance.popup = Some((index, i));
+                return true;
+            }
+            return false;
+        }
+        if let Some((field, hover)) = self.props.appearance.open {
+            if let Some(Part::AppearanceRow(i)) = kit::Form::hit(self, x, y) && hover != i {
+                self.props.appearance.open = Some((field, i));
+                return true;
+            }
+            return false;
+        }
         if let Some(hover) = self.props.color_drop {
             return match kit::Form::hit(self, x, y) {
                 Some(Part::ColorRow(i)) if i != hover => {
@@ -1935,12 +2100,22 @@ impl kit::Form for DisplayWindow {
 
     fn set_active(&mut self, active: bool) {
         if !active {
+            self.props.appearance.close(false);
+            self.props.appearance.popup = None;
             self.props.drop = None;
             self.props.color_drop = None;
         }
     }
 
     fn wheel(&mut self, notches: i32) {
+        if self.props.current_page() == Page::Appearance {
+            if let Part::Field(field) = self.props.focus {
+                for _ in 0..notches.unsigned_abs().min(32) {
+                    self.props.appearance.key(field, if notches > 0 { Key::Up } else { Key::Down });
+                }
+            }
+            return;
+        }
         if self.props.current_page() == Page::Settings {
             return;
         }
@@ -1982,6 +2157,103 @@ mod tests {
     fn xp_window(applied: Choice) -> DisplayWindow {
         let (r, b) = fonts();
         DisplayWindow::new(DisplayProperties::new_xp(applied), &Fonts { regular: &r, bold: &b })
+    }
+
+    #[test]
+    fn appearance_color_popup_takes_only_the_chosen_item_and_other_opens_rgb() {
+        use crate::appearance::Role;
+        let mut w = window(Era::Win98, Choice::plain());
+        w.props.set_appearance(None);
+        w.props.show_page(1);
+        w.props.focus = Part::Swatch(0);
+        let mut c = Controller::default();
+        let old = w.props.appearance.shown;
+        w.props.appearance.open_colors(0);
+        relayout(&mut w);
+        c.key(&mut w, Key::Home, Mods::default());
+        c.key(&mut w, Key::Escape, Mods::default());
+        assert!(!w.props.changed());
+        w.props.appearance.open_colors(0);
+        relayout(&mut w);
+        let (x, y) = centre(&w, Part::Chip(4));
+        c.mouse_down(&mut w, x, y);
+        c.mouse_up(&mut w, x, y);
+        assert!(w.props.changed());
+        assert_eq!(w.props.appearance.shown.get(Role::Desktop), 0xffff0000);
+        assert_eq!(w.props.appearance.shown.get(Role::Face), old.get(Role::Face));
+        w.props.appearance.open_colors(0);
+        c.key(&mut w, Key::End, Mods::default());
+        let effects = c.key(&mut w, Key::Enter, Mods::default());
+        assert!(matches!(&effects[..], [Effect::Activate(Part::OtherColor(0))]));
+        assert!(w.props.appearance.popup.is_none());
+    }
+
+    #[test]
+    fn appearance_previews_without_applying_and_uses_the_normal_sheet_controls() {
+        use crate::appearance::{Palette, Role};
+        for era in Era::ALL {
+            let mut w = window(era, Choice::plain());
+            w.props.set_appearance(None);
+            w.props.set_icons(Vec::new());
+            w.props.set_colors(Depth::TrueColor);
+            assert_eq!(w.props.pages[1], Page::Appearance);
+            assert_eq!(w.props.pages.last(), Some(&Page::Settings));
+            relayout(&mut w);
+            let mut controller = Controller::default();
+            let click = |controller: &mut Controller<Part>, w: &mut DisplayWindow, part| {
+                let (x, y) = centre(w, part);
+                controller.mouse_down(w, x, y);
+                controller.mouse_up(w, x, y);
+                relayout(w);
+            };
+            click(&mut controller, &mut w, Part::Tab(1));
+            assert_eq!(w.props.focus, Part::Field(Field::Scheme));
+            assert!(!w.props.changed());
+            click(&mut controller, &mut w, Part::Field(Field::Scheme));
+            let choices = crate::appearance::schemes(era);
+            for i in 0..choices.len() {
+                let key = if i == 0 { Key::Home } else { Key::Down };
+                controller.key(&mut w, key, Mods::default());
+                relayout(&mut w);
+                let row = Part::AppearanceRow(i);
+                let (x, y) = centre(&w, row);
+                // Below the Scheme box, reaching past the window as on the Reference PCs.
+                assert!(y > 300, "{era:?} row {i} at {y}");
+                assert!(w.drop_rect().is_some_and(|d| d.contains(x, y)));
+                assert_eq!(w.hit(x, y), Some(row));
+            }
+            controller.key(&mut w, Key::Home, Mods::default());
+            relayout(&mut w);
+            let brick = choices.iter().position(|s| s.0 == "Brick").unwrap();
+            click(&mut controller, &mut w, Part::AppearanceRow(brick));
+            assert_eq!(w.props.appearance.shown.get(Role::Desktop), 0xff42_0000);
+            assert_eq!(w.props.appearance.applied, Palette::standard(era));
+            assert!(w.props.enabled(Part::Apply));
+            let mut fb = Framebuffer::new(SIZE.0, SIZE.1, 0);
+            let (regular, bold) = fonts();
+            w.paint(&mut fb, crate::theme::theme(era), &Fonts { regular: &regular, bold: &bold });
+            assert_eq!(fb.get(30, 70), 0xff42_0000);
+            assert_eq!(fb.get(21, 55), crate::theme::theme(era).colors.face);
+            controller.mouse_down(&mut w, 90, 109);
+            controller.mouse_up(&mut w, 90, 109);
+            assert_eq!(w.props.appearance.role(0), Some(Role::Active));
+            assert_eq!(w.props.enabled(Part::Swatch(1)), era != Era::Win95);
+            assert_eq!(w.props.appearance.role(2), Some(Role::ActiveText));
+            w.set_focus(Part::Field(Field::Scheme));
+            for key in [Key::F4, Key::End, Key::Escape] {
+                assert!(controller.key(&mut w, key, Mods::default()).is_empty());
+            }
+            assert_eq!(w.props.appearance.shown, choices[brick].1);
+            // Back to "Windows Standard" (each list ends with it and its two size variants).
+            for key in [Key::F4, Key::End, Key::Up, Key::Up, Key::Enter] {
+                assert!(controller.key(&mut w, key, Mods::default()).is_empty());
+            }
+            assert_eq!(w.props.appearance.shown, Palette::standard(era));
+            assert!(!w.props.changed());
+        }
+        let mut xp = xp_window(Choice::plain());
+        xp.props.set_appearance(None);
+        assert_eq!(xp.props.pages, [Page::Desktop]);
     }
 
     /// The Settings tab (2026-12-12): the last tab, after Effects; its list offers exactly
@@ -2483,5 +2755,70 @@ mod tests {
         w.props.set_pattern(p.chosen());
         assert_eq!(w.props.shown.pattern.as_deref(), Some("Weave"));
         assert!(w.props.enabled(Part::Apply));
+    }
+
+    /// The Color button's drop-down in the 98 look against 98's Reference PC (2026-12-21,
+    /// `refs/vm/win98/appearance-20261221/color-grid-2.png`, the window at 22, 22): every pixel of
+    /// the drop-down (78 x 121 below the button, past the window) and of the button above it.
+    /// Ignored: it needs the private capture.
+    #[test]
+    #[ignore = "needs the Reference PCs' captures in the private folder"]
+    fn the_colour_drop_down_matches_98s_reference_pc() {
+        let differ = compare_drop_with_98("color-grid-2.png", Rect::new(289, 347, 78, 121), |w| w.props.appearance.open_colors(0));
+        assert_eq!(differ, 0);
+    }
+
+    /// The Scheme list open (Windows Standard chosen) against 98's Reference PC (`scheme-list.png`):
+    /// 13 rows below the box, the list's end in view.
+    #[test]
+    #[ignore = "needs the Reference PCs' captures in the private folder"]
+    fn the_scheme_list_matches_98s_reference_pc() {
+        let differ = compare_drop_with_98("scheme-list.png", Rect::new(24, 300, 197, 171), |w| {
+            w.props.appearance.toggle(appearance::Field::Scheme)
+        });
+        assert_eq!(differ, 0);
+    }
+
+    /// The 98 look's Appearance page with `open` done, its drop-down painted, compared pixel by pixel
+    /// with the capture `name` (the window at 22, 22); `expect` is where the drop-down must be.
+    fn compare_drop_with_98(name: &str, expect: Rect, open: impl FnOnce(&mut DisplayWindow)) -> usize {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../private/refs/vm/win98/appearance-20261221").join(name);
+        let file = std::io::BufReader::new(std::fs::File::open(&path).unwrap());
+        let mut decoder = png::Decoder::new(file);
+        decoder.set_transformations(png::Transformations::EXPAND);
+        let mut reader = decoder.read_info().unwrap();
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut buf).unwrap();
+        let step = if info.color_type == png::ColorType::Rgba { 4 } else { 3 };
+        let capture = |x: i32, y: i32| {
+            let at = (y as usize * info.width as usize + x as usize) * step;
+            0xFF00_0000 | (u32::from(buf[at]) << 16) | (u32::from(buf[at + 1]) << 8) | u32::from(buf[at + 2])
+        };
+        let mut w = window(Era::Win98, Choice::plain());
+        w.props.set_appearance(None);
+        w.props.page = w.props.pages.iter().position(|&p| p == Page::Appearance).unwrap();
+        open(&mut w);
+        relayout(&mut w);
+        let (r, b) = fonts();
+        let fonts = Fonts { regular: &r, bold: &b };
+        let theme = crate::theme::theme(Era::Win98);
+        let drop = w.drop_rect().unwrap();
+        assert_eq!(drop, expect);
+        let mut list = Framebuffer::new(drop.w, drop.h, 0);
+        w.paint_drop(&mut list, theme, &fonts);
+        let mut differ = 0;
+        for y in 0..drop.h {
+            for x in 0..drop.w {
+                let (ours, theirs) = (list.get(x, y), capture(22 + drop.x + x, 22 + drop.y + y));
+                if ours != theirs {
+                    if differ < 60 {
+                        println!("({x}, {y}): ours {:06X}, the PC's {:06X}", ours & 0xFF_FFFF, theirs & 0xFF_FFFF);
+                    }
+                    differ += 1;
+                }
+            }
+        }
+        println!("{name}: {differ} of {} pixels differ", drop.w * drop.h);
+        differ
     }
 }

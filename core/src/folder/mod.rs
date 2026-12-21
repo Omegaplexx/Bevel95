@@ -2120,12 +2120,12 @@ impl FolderWindow {
             }
         }
         if let WebArea::Banner(b) = area {
-            web::paint_banner(fb, fonts, b, &self.place_name);
+            web::paint_banner(fb, &theme.colors, fonts, b, &self.place_name);
         }
         if self.barricaded() {
             let r = self.inside();
             let words = (area == WebArea::None).then(|| web::lay_out_words(self.era, fonts, r.w, &self.web));
-            web::paint_brand(fb, self.era, fonts, r, words.as_ref());
+            web::paint_brand(fb, theme, fonts, r, words.as_ref());
         }
     }
 
@@ -2632,7 +2632,7 @@ impl Form for FolderWindow {
         if list.w > 4 && list.h > 4 {
             if self.xp {
                 // XP's file area: white, no edge.
-                fb.fill(list, crate::desktop_icons::WINDOW);
+                fb.fill(list, c.window);
             } else {
                 fb.frame(list, c.shadow, c.highlight);
                 fb.frame(Rect::new(list.x + 1, list.y + 1, list.w - 2, list.h - 2), c.dark_shadow, c.light);
@@ -2665,7 +2665,7 @@ impl Form for FolderWindow {
                 let header = Rect::new(shown.x, shown.y, shown.w, self.header_h().min(shown.h));
                 let mut strip = Framebuffer::new(header.w, header.h, 0);
                 // 2000's two white rows between the header and the first row.
-                fb.fill(Rect::new(shown.x, shown.y + self.header_h(), shown.w, (self.header_space() - self.header_h()).min((shown.h - self.header_h()).max(0))), crate::desktop_icons::WINDOW);
+                fb.fill(Rect::new(shown.x, shown.y + self.header_h(), shown.w, (self.header_space() - self.header_h()).min((shown.h - self.header_h()).max(0))), c.window);
                 if self.xp {
                     crate::luna::within((header.x, header.y), None, || xp_files::paint_header(&mut strip, fonts.regular, self.view.details, &self.view.columns, Rect::new(0, 0, header.w, header.h), -self.scroll.0, hot_column, pressed, sorted));
                 } else {

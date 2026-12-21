@@ -190,11 +190,12 @@ fn ask_bar(change: Change) {
 }
 
 /// The open window of the bar's own that changes settings itself (Bevel95 Settings, Taskbar
-/// Properties, Date/Time Properties, Display Properties and its two small windows), if any.
+/// Properties, Date/Time Properties, Display Properties and its dialogs), if any.
 fn settings_window() -> Option<HWND> {
     kit::hwnd::<crate::properties_window::SheetHost<true>>()
         .or_else(kit::hwnd::<crate::properties_window::SheetHost<false>>)
         .or_else(kit::hwnd::<crate::datetime_window::DateTimeHost>)
+        .or_else(kit::hwnd::<crate::display_window::SchemeHost>)
         .or_else(kit::hwnd::<crate::display_window::PatternHost>)
         .or_else(kit::hwnd::<crate::display_window::ItemsHost>)
         .or_else(kit::hwnd::<crate::display_window::DisplayHost>)
