@@ -6780,18 +6780,7 @@ pub fn save_appearance(era: Era, palette: bevel_core::appearance::Palette, schem
     let key = bevel_core::appearance::key(era);
     let custom = (palette != bevel_core::appearance::Palette::standard(era)).then_some(palette);
     let path = data_dir().join("settings.txt");
-    if let Err(e) = change_settings(&path, |text| {
-        let text = match custom {
-            Some(p) => config::with_setting(text, key, &p.setting()),
-            None => config::without_setting(text, key),
-        };
-        let names = bevel_core::appearance::schemes_key(era);
-        match schemes {
-            None => text,
-            Some("") => config::without_setting(&text, names),
-            Some(list) => config::with_setting(&text, names, list),
-        }
-    }) {
+    if let Err(e) = change_settings(&path, |text| bevel_core::appearance::settings_with(text, era, palette, schemes)) {
         log(&format!("display: could not save {key}: {e}"));
         return false;
     }

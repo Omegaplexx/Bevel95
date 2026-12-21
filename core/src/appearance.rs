@@ -165,6 +165,23 @@ pub fn schemes_key(era: Era) -> &'static str {
     }
 }
 
+/// What Apply leaves in settings.txt (`text`) for `era`: the colours `palette` on the look's
+/// `appearance_*` line, or no such line at all when they are Windows Standard (the look exactly as
+/// Bevel95 draws it without one); the person's own schemes `schemes` on the `schemes_*` line when
+/// they changed (None: the line as it was; empty: none left, the line goes). Every other line stays.
+pub fn settings_with(text: &str, era: Era, palette: Palette, schemes: Option<&str>) -> String {
+    let text = if palette == Palette::standard(era) {
+        crate::config::without_setting(text, key(era))
+    } else {
+        crate::config::with_setting(text, key(era), &palette.setting())
+    };
+    match schemes {
+        None => text,
+        Some("") => crate::config::without_setting(&text, schemes_key(era)),
+        Some(list) => crate::config::with_setting(&text, schemes_key(era), list),
+    }
+}
+
 /// The look's own Windows' table (`schemes.rs`: read off that Reference PC).
 fn table(era: Era) -> &'static [(&'static str, [u32; COUNT])] {
     match era {

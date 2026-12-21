@@ -120,6 +120,12 @@ pub fn open_program<H: Hosted>(hosted: H, small: bevel_core::fb::Icon, place: im
     open_as(Kind::Program { small: Some(small), big: None }, hosted, bar_look()?, place)
 }
 
+/// Opens a window of kind `H` as an ordinary window with what the bar paints with (`Kind::Window`:
+/// no task button, not above every window; Display Properties).
+pub fn open_window<H: Hosted>(hosted: H, place: impl FnOnce(i32, i32) -> (i32, i32)) -> Option<HWND> {
+    open_as(Kind::Window, hosted, bar_look()?, place)
+}
+
 /// Opens a window of kind `H` as a dialog of `owner`, one of the bar's own windows: it stays
 /// above its owner, which cannot be used until the dialog is closed, and like its owner above
 /// every other window.
@@ -127,17 +133,33 @@ pub fn open_dialog<H: Hosted>(owner: HWND, hosted: H, place: impl FnOnce(i32, i3
     open_dialog_framed(owner, hosted, false, place)
 }
 
+/// `open_dialog` for a dialog of an ordinary window (`open_window`: Display Properties'
+/// Pattern, Save Scheme and Desktop Items windows, 2026-12-21): above its owner only, as Windows
+/// keeps any owned window, never above every window while its owner is not.
+pub fn open_dialog_of_window<H: Hosted>(owner: HWND, hosted: H, place: impl FnOnce(i32, i32) -> (i32, i32)) -> Option<HWND> {
+    let hwnd = open_as(Kind::Dialog { owner }, hosted, bar_look()?, place)?;
+    if above_every_window(owner) {
+        raise(hwnd);
+    }
+    Some(hwnd)
+}
+
 /// `open_dialog` for a window wrapped in `SevenFramed`: in the 7 or Vista dialog look while it has
 /// the frame (`framed`).
 pub fn open_dialog_framed<H: Hosted>(owner: HWND, hosted: H, framed: bool, place: impl FnOnce(i32, i32) -> (i32, i32)) -> Option<HWND> {
     let look = if framed { seven_dialog_look(bar_look()?) } else { bar_look()? };
     let hwnd = open_as(Kind::Dialog { owner }, hosted, look, place)?;
+    raise(hwnd);
+    Some(hwnd)
+}
+
+/// Puts a dialog just made above every window.
+fn raise(hwnd: HWND) {
     // SAFETY: our own window, just made; only its place among the windows changes.
     let raised = unsafe { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
     if raised == 0 {
         crate::log::log("a dialog could not be put above every window (SetWindowPos failed)");
     }
-    Some(hwnd)
 }
 
 /// After the bar's look or size changed: the open window of kind `H` paints with the new fonts

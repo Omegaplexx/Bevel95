@@ -176,6 +176,10 @@ impl Look {
 pub enum Kind {
     /// One of the bar's own windows: above every window, no taskbar button.
     Tool,
+    /// One of the bar's own windows as an ordinary window (Display Properties, 2026-12-21): no
+    /// taskbar button, as the originals' (opened from the desktop) had none, but NOT above every
+    /// window: a window the person clicks comes in front of it, and opening it again brings it back.
+    Window,
     /// As `Tool`, owned by `owner` (a full-screen window that belongs to it: the gray screen behind
     /// a power window). Windows keeps an owned window above its owner whatever is clicked, so the
     /// window can never be lost behind it; `owner` stays usable (not modal).
@@ -2117,6 +2121,28 @@ pub fn open_as<H: Hosted>(
     open_another(kind, hosted, look, place)
 }
 
+/// The extended style, the style and the owner a window of `kind` is made with.
+pub fn styles(kind: &Kind) -> (u32, u32, HWND) {
+    match kind {
+        Kind::Tool => (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WS_POPUP, null_mut()),
+        Kind::ToolOver { owner } => (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WS_POPUP, *owner),
+        Kind::Window => (WS_EX_TOOLWINDOW, WS_POPUP, null_mut()),
+        Kind::Program { .. } => (WS_EX_APPWINDOW, WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU, null_mut()),
+        Kind::ResizableProgram { .. } => (
+            WS_EX_APPWINDOW, WS_POPUP | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_THICKFRAME | WS_SYSMENU, null_mut(),
+        ),
+        Kind::Dialog { owner } | Kind::Owned { owner } => (0, WS_POPUP, *owner),
+    }
+}
+
+/// Whether `hwnd` is above every window (WS_EX_TOPMOST): a dialog of such a window is put there
+/// too, a dialog of an ordinary window is not.
+pub fn above_every_window(hwnd: HWND) -> bool {
+    // SAFETY: a read-only query that accepts any handle.
+    let ex = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(hwnd, windows_sys::Win32::UI::WindowsAndMessaging::GWL_EXSTYLE) } as u32;
+    ex & WS_EX_TOPMOST != 0
+}
+
 /// Whether windows of this kind are sized by the person (a program's resizable main window): those
 /// keep the size they are given.
 fn resizable_kind(kind: &Kind) -> bool {
@@ -2177,15 +2203,7 @@ pub fn open_another<H: Hosted>(
     hosted.form_mut().set_screen(scale.old(x), scale.old(y) + dy);
     let class = wide(KIT_CLASS);
     let title = wide(hosted.form().title());
-    let (ex_style, style, owner) = match &kind {
-        Kind::Tool => (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WS_POPUP, null_mut()),
-        Kind::ToolOver { owner } => (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WS_POPUP, *owner),
-        Kind::Program { .. } => (WS_EX_APPWINDOW, WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU, null_mut()),
-        Kind::ResizableProgram { .. } => (
-            WS_EX_APPWINDOW, WS_POPUP | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_THICKFRAME | WS_SYSMENU, null_mut(),
-        ),
-        Kind::Dialog { owner } | Kind::Owned { owner } => (0, WS_POPUP, *owner),
-    };
+    let (ex_style, style, owner) = styles(&kind);
     // SAFETY: a registered class; top-level so it gets its own focus.
     let hwnd = unsafe {
         CreateWindowExW(ex_style, class.as_ptr(), title.as_ptr(), style, x, y, w, h, owner, null_mut(), GetModuleHandleW(null()), null())

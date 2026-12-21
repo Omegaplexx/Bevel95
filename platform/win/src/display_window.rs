@@ -433,7 +433,7 @@ fn open_items() {
         let s = with_app(|app| app.scale).unwrap_or(bevel_core::scale::Scale::ONE);
         (r.left + s.len(29), r.top + s.len(74))
     };
-    if kit::open_dialog(owner, ItemsHost { form }, place).is_some() {
+    if kit::open_dialog_of_window(owner, ItemsHost { form }, place).is_some() {
         log("opened Desktop Items");
     }
 }
@@ -467,18 +467,32 @@ pub fn open_from_desktop() {
     open();
 }
 
+/// An open Display Properties comes back in front of the other windows (it is an ordinary window
+/// since 2026-12-21, so other windows can cover it): itself first, then the window of its own that
+/// waits for an answer on top (Browse...'s file window, the Pattern, Save Scheme or Desktop Items
+/// window), which gets the keyboard. False when it is not open.
+fn bring_back() -> bool {
+    let Some(display) = kit::hwnd::<DisplayHost>() else { return false };
+    // SAFETY: our own window; only its place among the windows changes.
+    unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
+        SetWindowPos(display, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+    if wallpaper_browse::bring_forward() {
+        return true;
+    }
+    let front = kit::hwnd::<SchemeHost>().or_else(kit::hwnd::<PatternHost>).or_else(kit::hwnd::<ItemsHost>).unwrap_or(display);
+    take_focus(front);
+    true
+}
+
 /// Opens Display Properties on the look's choice in effect (or brings it forward).
 pub fn open() {
     // While the welcome is open it alone decides the settings (W4): it comes forward instead.
     if crate::welcome_window::in_the_way() {
         return;
     }
-    if let Some(hwnd) = kit::hwnd::<SchemeHost>()
-        .or_else(kit::hwnd::<PatternHost>)
-        .or_else(kit::hwnd::<ItemsHost>)
-        .or_else(kit::hwnd::<DisplayHost>)
-    {
-        take_focus(hwnd);
+    if bring_back() {
         return;
     }
     let Some(era) = with_app(|app| app.era) else { return };
@@ -519,7 +533,10 @@ pub fn open() {
         })
         .unwrap_or((0, 0))
     };
-    if kit::open(DisplayHost { form, custom_colors: [0x00ff_ffff; 16] }, place).is_some() {
+    // An ordinary window (2026-12-21): another window clicked comes in front of it, as the
+    // originals' did; no task button, as theirs opened from the desktop had none (the Reference
+    // PCs' captures); the way back is opening it again (`bring_back`).
+    if kit::open_window(DisplayHost { form, custom_colors: [0x00ff_ffff; 16] }, place).is_some() {
         log("opened Display Properties");
         // The look's own picture, for the monitor: read anew if it could not be read before (the
         // drive is there now) or was let go once the desktop had made its picture (a large one).
@@ -729,7 +746,7 @@ fn open_scheme(delete: bool) {
         let name = if delete { Some(h.form.props.appearance.deletable()?) } else { None };
         Some(SchemeDialog::new(name))
     }).flatten() else { return };
-    kit::open_dialog(owner, SchemeHost(form), |w, h| {
+    kit::open_dialog_of_window(owner, SchemeHost(form), |w, h| {
         let mut r = windows_sys::Win32::Foundation::RECT::default();
         // SAFETY: this dialog's owner and a local rectangle.
         unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(owner, &mut r) };
@@ -752,7 +769,7 @@ fn open_pattern() {
         let s = with_app(|app| app.scale).unwrap_or(bevel_core::scale::Scale::ONE);
         (r.left + s.len(3), r.top + s.len(22))
     };
-    if kit::open_dialog(owner, PatternHost { form }, place).is_some() {
+    if kit::open_dialog_of_window(owner, PatternHost { form }, place).is_some() {
         log("opened the Pattern window");
     }
 }

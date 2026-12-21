@@ -183,6 +183,14 @@ impl Appearance {
         }
     }
 
+    /// What the Scheme box shows: the scheme whose colours the sheet shows now (the one chosen or
+    /// saved in this sitting, else the first of the list with exactly these colours: "Windows
+    /// Standard" for the look untouched), or nothing once the colours equal no scheme, as the
+    /// originals' box went blank at the first changed colour.
+    pub fn scheme_name(&self) -> &str {
+        self.name(Scheme, self.selected(Scheme))
+    }
+
     pub(super) fn choose(&mut self, field: Field, i: usize) {
         if i >= self.count(field) {
             return;
@@ -675,5 +683,117 @@ impl Appearance {
         dialog::push_button(fb, theme, font, other, "", false, false, at == OTHER, true, true);
         let x = other.x + (other.w - font.measure("Other...")) / 2;
         font.draw_label(fb, (x, other.y + 2), "&Other...", i32::MAX, c.text, true);
+    }
+}
+
+/// The Scheme box as the originals kept it (the person's brief of 2026-12-21).
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::Depth;
+
+    /// A colour no scheme of any look has.
+    const ODD: u32 = 0x123457;
+
+    fn index(a: &Appearance, name: &str) -> usize {
+        a.schemes.iter().position(|s| s.0 == name).unwrap_or_else(|| panic!("{name} in the list"))
+    }
+
+    /// Untouched, the box shows "Windows Standard" (no saved colours, or saved colours that are
+    /// the look's own).
+    #[test]
+    fn the_look_untouched_shows_windows_standard() {
+        for era in Era::ALL {
+            assert_eq!(Appearance::new(era, None).scheme_name(), "Windows Standard", "{era:?}");
+            assert_eq!(Appearance::new(era, Some(Palette::standard(era))).scheme_name(), "Windows Standard", "{era:?}");
+        }
+    }
+
+    /// Saved colours equal to a scheme show that scheme's name; equal to one of the person's own
+    /// schemes, that scheme's name; one saved in this sitting, its name.
+    #[test]
+    fn colours_equal_to_a_scheme_show_its_name() {
+        for era in Era::ALL {
+            for (name, palette) in schemes(era) {
+                let a = Appearance::new(era, Some(palette));
+                // Equal schemes (a size variant has the colours of its scheme): the first of them.
+                let first = schemes(era).into_iter().find(|s| s.1 == palette).unwrap().0;
+                assert_eq!(a.scheme_name(), first, "{era:?} {name}");
+            }
+            let mut own = Palette::standard(era);
+            own.set(Role::Desktop, ODD);
+            let mut a = Appearance::new(era, Some(own));
+            a.load_schemes(&format!("{} = Mine:{}", crate::appearance::schemes_key(era), own.setting()));
+            assert_eq!(a.scheme_name(), "Mine", "{era:?}: the person's own scheme");
+            // Saved in this sitting: its name, even when a built-in scheme has the same colours.
+            let mut a = Appearance::new(era, None);
+            a.choose(Scheme, index(&a, "Brick"));
+            a.save_as("My Brick");
+            assert_eq!(a.scheme_name(), "My Brick", "{era:?}");
+        }
+    }
+
+    /// One item's colour changed so that the colours equal no scheme: the box is blank at once,
+    /// for every item and colour button of the list, from a built-in scheme and from one's own.
+    #[test]
+    fn a_changed_colour_leaves_the_box_blank() {
+        for era in Era::ALL {
+            for start in ["Windows Standard", "Brick"] {
+                for (item, entry) in ITEMS.iter().enumerate() {
+                    for button in 0..3 {
+                        let mut a = Appearance::new(era, None);
+                        a.choose(Scheme, index(&a, start));
+                        assert_eq!(a.scheme_name(), start);
+                        a.item = item;
+                        let Some(role) = a.role(button) else { continue };
+                        a.shown.set(role, ODD);
+                        assert_eq!(a.scheme_name(), "", "{era:?} {start}: {} colour {button}", entry.0);
+                    }
+                }
+            }
+            // Through the colour button's grid, as a click does: a colour the scheme does not have.
+            let mut a = Appearance::new(era, None);
+            a.item = ITEMS.iter().position(|i| i.0 == "Desktop").unwrap();
+            a.open_colors(0);
+            let pink = CHIPS.iter().position(|&c| c == 0xff00ff).unwrap();
+            assert_eq!(a.take_chip(pink), None);
+            assert_eq!(a.scheme_name(), "");
+            // The person's own scheme, changed: blank too.
+            let mut own = Palette::standard(era);
+            own.set(Role::Desktop, ODD);
+            let mut a = Appearance::new(era, Some(own));
+            a.load_schemes(&format!("{} = Mine:{}", crate::appearance::schemes_key(era), own.setting()));
+            a.shown.set(Role::Window, ODD);
+            assert_eq!(a.scheme_name(), "");
+        }
+    }
+
+    /// Back to "Windows Standard" and Apply: exactly the look as it was (the colours, at every
+    /// colour mode), and settings.txt keeps no appearance line; nothing else in it changes.
+    #[test]
+    fn windows_standard_and_apply_bring_back_the_look_as_it_was() {
+        for era in Era::ALL {
+            let brick = schemes(era).into_iter().find(|s| s.0 == "Brick").unwrap().1;
+            let mut a = Appearance::new(era, Some(brick));
+            assert_eq!(a.scheme_name(), "Brick");
+            a.choose(Scheme, index(&a, "Windows Standard"));
+            assert_eq!(a.scheme_name(), "Windows Standard");
+            assert_eq!(a.shown, Palette::standard(era));
+            assert!(a.changed(), "{era:?}: Apply has something to do");
+            for depth in Depth::ALL {
+                let base = crate::theme::theme_in(era, depth);
+                assert_eq!(a.shown.theme(base).colors, base.colors, "{era:?} {depth:?}: the look exactly as without colours of one's own");
+            }
+            let key = crate::appearance::key(era);
+            let before = format!("look = x\n{key} = {}\ncolors = true\n", brick.setting());
+            let after = crate::appearance::settings_with(&before, era, a.shown, a.edited_schemes().as_deref());
+            assert_eq!(after, "look = x\ncolors = true\n", "{era:?}: the appearance line removed, nothing else");
+            let (cfg, _) = crate::config::parse(&after);
+            assert_eq!(cfg.appearance[era as usize], None);
+            a.mark_applied();
+            assert!(!a.changed());
+            // A new start reads no colours of one's own: the box shows "Windows Standard" again.
+            assert_eq!(Appearance::new(era, cfg.appearance[era as usize]).scheme_name(), "Windows Standard");
+        }
     }
 }

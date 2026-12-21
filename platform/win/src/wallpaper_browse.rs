@@ -3,9 +3,10 @@
 //! style, 98's and 2000's Open window titled "Browse").
 //!
 //! How it runs, and why: on a thread of its own (COM apartment-threaded, as the file window
-//! wants), owned by a hidden window of that thread which stays above other windows (Display
-//! Properties is one of the bar's windows, above every window; the file window must come over
-//! it). Nothing of it is owned by a window of the bar's thread, so the two threads' input is never
+//! wants), owned by a hidden window of that thread at Display Properties' place (until 2026-12-21
+//! that window stayed above every window, as Display Properties did; both are ordinary windows
+//! now, and `bring_forward` brings the file window back when Display Properties is opened again).
+//! Nothing of it is owned by a window of the bar's thread, so the two threads' input is never
 //! joined: a file window held up by something of the shell's (a slow drive, a shell extension)
 //! holds up only this thread, never the bar or the desktop. Display Properties waits behind it,
 //! disabled, as behind the Pattern window, and is enabled again when the answer comes. The answer
@@ -27,7 +28,7 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
     OPENFILENAMEW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, EnumThreadWindows, GetWindowRect, PostMessageW, WM_CLOSE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DestroyWindow, EnumThreadWindows, GetWindowRect, PostMessageW, WM_CLOSE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 use crate::log::log;
@@ -87,10 +88,12 @@ fn run(era: Era, ticket: u64, over: RECT) {
     THREAD.store(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }, Ordering::SeqCst);
     bevel_winkit::com::init();
     let class = wide("Static");
-    // A hidden owner on this thread, above other windows, where Display Properties is.
+    // A hidden owner on this thread, where Display Properties is; not above every window (since
+    // 2026-12-21 Display Properties is an ordinary window, and the file window opens in front of
+    // it like any new window: `bring_forward` brings it back).
     // SAFETY: a system class; the window is this thread's own and destroyed below.
     let owner = unsafe {
-        CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, class.as_ptr(), null(), WS_POPUP, over.left, over.top, 0, 0, null_mut(), null_mut(), null_mut(), null())
+        CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), null(), WS_POPUP, over.left, over.top, 0, 0, null_mut(), null_mut(), null_mut(), null())
     };
     let (title, filter) = title_and_filter(era);
     let (title, filter) = (wide(title), filter.encode_utf16().collect::<Vec<u16>>());
@@ -168,6 +171,31 @@ pub fn close() {
     // SAFETY: the callback only reads about each window and posts to the file window.
     unsafe { EnumThreadWindows(thread, Some(each), 0) };
     log("Browse: its window was asked to close (Display Properties closed)");
+}
+
+/// The file window, while it is open, comes in front of the other windows with the keyboard
+/// (Display Properties opened again while it waits behind it); false when none is open.
+pub fn bring_forward() -> bool {
+    let thread = THREAD.load(Ordering::SeqCst);
+    if thread == 0 {
+        return false;
+    }
+    let mut found: HWND = null_mut();
+    unsafe extern "system" fn each(hwnd: HWND, found: LPARAM) -> windows_sys::core::BOOL {
+        if is_our_file_window(hwnd) {
+            // SAFETY: `found` is the local HWND given to EnumThreadWindows below.
+            unsafe { *(found as *mut HWND) = hwnd };
+            return 0;
+        }
+        1
+    }
+    // SAFETY: the callback only reads about each window and writes the local it is given.
+    unsafe { EnumThreadWindows(thread, Some(each), &mut found as *mut HWND as LPARAM) };
+    if found.is_null() {
+        return false;
+    }
+    crate::util::take_focus(found);
+    true
 }
 
 /// The window class of a dialog, which the file window is.
