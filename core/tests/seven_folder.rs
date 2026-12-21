@@ -788,6 +788,48 @@ fn a_re_sort_keeps_the_rename_box_selection_and_focus_on_their_items() {
     }
 }
 
+/// The live try of 2026-12-20: Large Icons scrolled so that a row stands half out of the list laid
+/// that row's pictures and names at the list picture's own places in the window, over the caption,
+/// the command bar and the pane. Scrolled or not, everything outside the list is the same.
+#[test]
+fn large_icons_scrolled_draw_nothing_outside_the_list() {
+    use bevel_core::desktop_icons::ViewMode;
+    use bevel_core::kit::Form;
+    let mut f = folder(false);
+    let more: Vec<Item> = (0..30)
+        .map(|i| Item {
+            id: format!(r"{DIRECTORY}\Bevel95 test item {i:02}.txt"),
+            name: format!("Bevel95 test item {i:02}.txt"),
+            picture: Picture::Own(None),
+            folder: false,
+            shortcut: false,
+            type_name: "Text Document".into(),
+            size: 1,
+            modified: 133_180_704_000_000_000,
+        })
+        .collect();
+    f.set_items(sample().into_iter().chain(more).collect());
+    f.set_view_mode(ViewMode::Large);
+    for q in [6, 8] {
+        let still = paint(&f, q);
+        f.wheel(-1);
+        let after = paint(&f, q);
+        f.wheel(1);
+        assert!(still.pixels != after.pixels, "the wheel scrolled the list at {q}/4");
+        // Above the list (caption, navigation row, command bar) and left of it (the pane).
+        let list = Scale::from_quarters(q).rect(f.rect(Part::List).unwrap());
+        let mut outside = 0;
+        for y in 0..still.height {
+            for x in 0..still.width {
+                if (y < list.y || x < list.x) && still.get(x, y) != after.get(x, y) {
+                    outside += 1;
+                }
+            }
+        }
+        assert_eq!(outside, 0, "pixels above or left of the list changed at {q}/4");
+    }
+}
+
 fn computer(basic:bool)->FolderWindow {
     use bevel_core::{desktop_art::Art,folder::{art::DriveKind,Space}};
     let mut f=folder(basic);

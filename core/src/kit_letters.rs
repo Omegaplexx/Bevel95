@@ -662,6 +662,7 @@ fn focus_at(big: &mut Framebuffer, r: Rect, scale: Scale, clip: Rect, xor: u32, 
 /// (`x`, `y`): the lines noted in it go with it, moved there and shown only within what was copied
 /// (a list's rows painted into a picture of their own, then laid into the window).
 pub(crate) fn carried(from: &Framebuffer, to: &Framebuffer, part: Rect, x: i32, y: i32) {
+    let from_size = (from.width, from.height);
     let (from, to_ptr) = (from.pixels.as_ptr() as usize, to.pixels.as_ptr() as usize);
     if from == to_ptr {
         return;
@@ -677,10 +678,16 @@ pub(crate) fn carried(from: &Framebuffer, to: &Framebuffer, part: Rect, x: i32, 
                 Some((w, h)) => (op.at.0 + w / 2, op.at.1 + h / 2),
                 None => (op.at.0 + op.width / 2, op.at.1 + op.caps_top + 1),
             };
-            for op in list.iter_mut().filter(|op| op.on == from && {
+            // A picture apart copied WHOLE (the 7 Explorer's Large Icons and Computer, painted into a
+            // list-sized picture and laid into the window) takes every line and picture noted in it,
+            // also one only partly inside it (a row scrolled half out of the list): shown only within
+            // the copy. Left behind, such a line kept the apart picture's own places and was laid at
+            // them in the window, over its caption and pane (the live try of 2026-12-20).
+            let whole = part == Rect::new(0, 0, from_size.0, from_size.1);
+            for op in list.iter_mut().filter(|op| op.on == from && (whole || {
                 let (mx, my) = middle(op);
                 shown.contains(mx, my)
-            }) {
+            })) {
                 let (dx, dy) = (x - part.x, y - part.y);
                 op.clip = crate::luna_masters::meet(op.clip, shown);
                 op.at = (op.at.0 + dx, op.at.1 + dy);
