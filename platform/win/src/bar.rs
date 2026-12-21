@@ -776,6 +776,28 @@ pub struct App {
     pub saved_style: theme::BarStyle,
 }
 
+/// The task key is already the lower-case program path. Resolve the two
+/// supported layouts once, without looking up files from a paint.
+pub(crate) fn seven_folder_key(key: &str) -> bool {
+    static KEYS: std::sync::LazyLock<Option<[String; 2]>> = std::sync::LazyLock::new(|| {
+        let exe = std::env::current_exe().ok()?;
+        let root = exe.parent()?;
+        Some([root.join("programs").join("folders.exe"), root.join("folders.exe")]
+            .map(|path| path.to_string_lossy().to_lowercase()))
+    });
+    KEYS.as_ref().is_some_and(|paths| paths.iter().any(|path| key.eq_ignore_ascii_case(path)))
+}
+
+#[test]
+fn only_our_two_folder_locations_are_explorer_windows() {
+    let exe = std::env::current_exe().unwrap();
+    let root = exe.parent().unwrap();
+    for path in ["programs/folders.exe", "folders.exe", "elsewhere/folders.exe", "programs/notepad.exe"] {
+        let key = root.join(path.replace('/', "\\")).to_string_lossy().to_lowercase();
+        assert_eq!(seven_folder_key(&key), matches!(path, "programs/folders.exe" | "folders.exe"));
+    }
+}
+
 impl App {
     /// Whether the bar is drawn in Windows XP's style (brief 112).
     pub fn xp(&self) -> bool {
@@ -989,7 +1011,11 @@ impl App {
     /// window has a slot of its own (`ClassicWindow::own_group`) and shows its own picture: 7's
     /// Control Panel picture is not among Bevel95's, and today's is 7's design (PROVISIONAL).
     fn classic_of(&self, id: u64) -> Option<window_icons::ClassicWindow> {
-        let kind = self.windows.iter().find(|w| w.id == id).and_then(|w| w.classic)?;
+        let window = self.windows.iter().find(|w| w.id == id)?;
+        if self.bar_style == theme::BarStyle::Seven && seven_folder_key(&window.group) {
+            return Some(window_icons::ClassicWindow::Folder);
+        }
+        let kind = window.classic?;
         let own_picture = self.bar_style.is_seven_like() && kind == window_icons::ClassicWindow::ControlPanel;
         (!own_picture).then_some(kind)
     }

@@ -7,6 +7,7 @@ use crate::aero_controls::{self as aero, Glass};
 
 pub mod commands;
 mod computer;
+mod gauge;
 pub mod context;
 mod headers;
 mod large;

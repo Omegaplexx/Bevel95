@@ -26,6 +26,11 @@ fn size(bytes: u64) -> String {
 }
 
 fn bar(fb: &mut Framebuffer, r: Rect, space: Space) {
+    if crate::kit_letters::picturing() {
+        crate::kit_letters::stock_picture(fb, r, gauge::fraction(space), gauge::picture);
+        return;
+    }
+    // Keep the original pixel mode and its 1x reference unchanged.
     let used = space.capacity.saturating_sub(space.free);
     let width = ((u128::from(used) * r.w as u128 + u128::from(space.capacity) / 2) / u128::from(space.capacity)) as i32;
     let warning = space.free < space.capacity / 10;

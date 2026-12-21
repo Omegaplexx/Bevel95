@@ -444,12 +444,25 @@ fn read((file, size): &Key, stamp: Option<(u64, u64)>) -> Entry {
         let program = if *size == ONE_X { program } else { None };
         return Entry { stamp, program, icon: Some(icon), ..Entry::default() };
     }
+    // Resolve both the plain Explorer pin and shortcuts to our companion
+    // on this worker. Use the 32 px program design for a slot at any scale.
+    let folders = folder_companion(file, program.as_deref());
+    if crate::start_menu::seven_folders_now()
+        && (folders.is_some() || crate::bar::seven_folder_key(program.as_deref().unwrap_or(file)))
+    {
+        let kind = bevel_core::window_icons::ClassicWindow::Folder;
+        let icon = if *size < ONE_X {
+            bevel_core::seven4::icons::window_row(kind, *size)
+        } else {
+            bevel_core::seven4::icons::window_slot(kind, *size)
+        };
+        return Entry { stamp, program, folders, icon: Some(icon), ..Entry::default() };
+    }
     if *size == ONE_X {
         // The large picture averaged down to 32 (the owner, 2026-11-25: the shell's own 32 comes
         // at the screen's scale, 48 at 150%, and was shrunk crudely); the shell's own only for a
         // program with nothing larger.
         let icon = crate::window_list::read_icon_at(file, ONE_X).or_else(|| crate::window_list::read_big_icon(file));
-        let folders = folder_companion(file, program.as_deref());
         Entry { stamp, program, folders, icon, ..Entry::default() }
     } else {
         Entry { stamp, program: None, icon: crate::window_list::read_icon_at(file, *size), ..Entry::default() }
